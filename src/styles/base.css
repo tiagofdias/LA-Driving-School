@@ -1,0 +1,160 @@
+/*
+ * Colours come from the road: guide-sign green, signal yellow, retroreflective white,
+ * and the sky the page drives through. The typeface is Overpass, the open descendant of
+ * Highway Gothic, which is what California's freeway signs are set in.
+ */
+:root {
+  --sign: #006b54;
+  --sign-deep: #00493a;
+  --signal: #ffc72c;
+  --white: #f4f7f2;
+  --ink: #141a36;
+  --alert: #ff5a4a;
+  --go: #3df5b0;
+
+  --font: 'Overpass Variable', Overpass, 'Highway Gothic', system-ui, sans-serif;
+  --step-0: clamp(1.0625rem, 1rem + 0.25vw, 1.25rem);
+  --step-1: clamp(1.25rem, 1.1rem + 0.7vw, 1.625rem);
+  --step-2: clamp(1.75rem, 1.4rem + 1.7vw, 2.75rem);
+  --step-3: clamp(2.5rem, 1.7rem + 3.6vw, 4.75rem);
+  --step-4: clamp(3.1rem, 1.6rem + 6.6vw, 7.25rem);
+  --gutter: clamp(1.25rem, 4.2vw, 4.5rem);
+  --header: 4.75rem;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html {
+  scroll-behavior: smooth;
+  background: #22356f;
+  color-scheme: dark;
+  -webkit-text-size-adjust: 100%;
+}
+html.locked { overflow: hidden; }
+body {
+  margin: 0;
+  color: var(--white);
+  font: 450 var(--step-0) / 1.5 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, p, ul, ol, dl, dd, figure, blockquote, fieldset { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+h1, h2, h3 { font-weight: 800; line-height: 1; letter-spacing: -0.028em; text-wrap: balance; }
+h2 { font-size: var(--step-3); }
+p { text-wrap: pretty; }
+a { color: inherit; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--signal); outline-offset: 3px; }
+::selection { background: var(--signal); color: var(--ink); }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip { position: fixed; z-index: 50; top: 0.75rem; left: 0.75rem; padding: 0.75rem 1rem; border-radius: 0.5rem; background: var(--signal); color: var(--ink); transform: translateY(-200%); }
+.skip:focus { transform: none; }
+
+/* The sky is painted in CSS first, in the same colours the 3D scene opens with. */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(#22356f 0%, #7c4a78 26%, #d9617c 40%, #ffb35c 57%, #6b4358 57.5%, #1d1a2e 100%);
+}
+.backdrop canvas { display: block; width: 100%; height: 100%; opacity: 0; transition: opacity 0.9s; }
+[data-scene='ready'] .backdrop canvas { opacity: 1; }
+/* No 3D: the same sky, later in the evening, so text stays readable over it. */
+[data-scene='off'] .backdrop { background: linear-gradient(#0d1436, #33245c 55%, #7a3560); }
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3.25rem;
+  padding: 0.2rem 1.6rem 0;
+  border: 0;
+  border-radius: 0.6rem;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.18s, box-shadow 0.18s;
+}
+.button-small { min-height: 2.75rem; padding-inline: 1.15rem; font-size: 1rem; }
+.button-signal { background: var(--signal); color: var(--ink); }
+.button-signal:hover { background: #ffd65e; }
+.button-signal:disabled { opacity: 0.6; cursor: progress; }
+.button-ghost { background: rgb(16 18 44 / 0.52); box-shadow: inset 0 0 0 2px rgb(244 247 242 / 0.75); }
+.button-ghost:hover { background: rgb(16 18 44 / 0.8); }
+.text-button { margin-top: 1.25rem; padding: 0.5rem 0; border: 0; background: none; text-decoration: underline; text-underline-offset: 0.25em; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.85rem; }
+
+/* A California guide sign. The one container style on the page. */
+.sign {
+  position: relative;
+  padding: clamp(1.6rem, 2.4vw, 2.5rem);
+  border-radius: 1.15rem;
+  background: var(--sign);
+  box-shadow: 0 1.5rem 4rem rgb(8 6 30 / 0.35);
+}
+.sign::before { content: ''; position: absolute; inset: 0.4rem; border: 3px solid var(--white); border-radius: 0.85rem; pointer-events: none; }
+
+.header {
+  position: fixed;
+  z-index: 20;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  height: var(--header);
+  padding-inline: var(--gutter);
+  transition: transform 0.3s, opacity 0.25s, visibility 0.25s;
+}
+.header[data-away]:not(:focus-within) { transform: translateY(-110%); }
+.wordmark {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.15rem 0.9rem 0;
+  border-radius: 0.6rem;
+  background: var(--sign);
+  box-shadow: inset 0 0 0 0.2rem var(--sign), inset 0 0 0 calc(0.2rem + 2px) var(--white);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.wordmark b { font-weight: 850; }
+.header nav { display: flex; gap: 0.25rem; padding: 0.2rem; border-radius: 0.6rem; background: rgb(16 18 44 / 0.52); }
+.header nav a { padding: 0.55rem 0.95rem 0.4rem; border-radius: 0.45rem; font-size: 1rem; font-weight: 600; text-decoration: none; }
+.header nav a:hover { background: rgb(244 247 242 / 0.16); }
+
+.hud { position: fixed; z-index: 15; left: var(--gutter); bottom: max(1.25rem, env(safe-area-inset-bottom)); display: flex; align-items: flex-end; gap: 1rem; pointer-events: none; opacity: 0; transition: opacity 0.4s; }
+[data-scene='ready'] .hud:not([data-quiet]) { opacity: 1; }
+.speed { min-width: 6.2rem; font-weight: 650; line-height: 1; text-shadow: 0 1px 12px rgb(8 6 30 / 0.6); }
+.speed span { font-size: 2.6rem; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.04em; }
+.limit { display: grid; justify-items: center; width: 3.1rem; padding: 0.35rem 0.2rem 0.1rem; border-radius: 0.4rem; background: var(--white); box-shadow: inset 0 0 0 0.15rem var(--white), inset 0 0 0 0.24rem #111; color: #111; text-align: center; line-height: 1; }
+.limit span { font-size: 0.56rem; font-weight: 800; }
+.limit b { font-size: 1.7rem; font-weight: 850; letter-spacing: -0.04em; }
+.sound { min-height: 2.75rem; padding: 0.2rem 0.9rem 0; border: 0; border-radius: 0.6rem; background: rgb(16 18 44 / 0.52); font-size: 0.95rem; font-weight: 600; pointer-events: auto; }
+.sound:hover { background: rgb(16 18 44 / 0.85); }
+.ease { position: absolute; bottom: calc(100% + 0.8rem); left: 0; padding: 0.6rem 1rem 0.45rem; border-radius: 0.6rem; background: var(--alert); color: #1c0503; font-weight: 750; white-space: nowrap; opacity: 0; transform: translateY(0.5rem); transition: opacity 0.2s, transform 0.2s; }
+.hud[data-fast] .ease { opacity: 1; transform: none; }
+.hud[data-fast] .limit { background: var(--alert); box-shadow: inset 0 0 0 0.15rem var(--alert), inset 0 0 0 0.24rem #111; }
+
+.hud[data-quiet], [data-playing] .header, [data-playing] .hud { opacity: 0; visibility: hidden; }
+
+@media (max-width: 60rem) {
+  .header nav { display: none; }
+}
+@media (max-width: 40rem) {
+  :root { --header: 4.25rem; }
+  .header .button { padding-inline: 0.95rem; }
+  .hud { gap: 0.7rem; }
+  .speed { min-width: 0; }
+  .speed span { font-size: 2rem; }
+  .sound { font-size: 0.85rem; padding-inline: 0.7rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}

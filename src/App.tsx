@@ -1,40 +1,42 @@
-import { Contact } from "./components/contacts";
-import "./App.css";
-import { Faq } from "./components/faq";
-import { Feature } from "./components/feature";
-import { Header } from "./components/header";
-import { Hero } from "./components/hero";
-import { Testimonials } from "./components/testimonials";
-import { Vehicles } from "./components/vehicles";
-import { Footer } from "./components/footer";
-import Starfield from "react-starfield";
-import { Pricing } from "./components/pricing";
-import { ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
+import { useState } from 'react'
+import { Header } from './components/Header'
+import { Hud } from './components/Hud'
+import { useEngine } from './hooks/useEngine'
+import { Booking } from './sections/Booking'
+import { Ending } from './sections/Ending'
+import { Garage } from './sections/Garage'
+import { Hero } from './sections/Hero'
+import { Lessons } from './sections/Lessons'
+import { Parking } from './sections/Parking'
+import { Prices } from './sections/Prices'
+import { Questions } from './sections/Questions'
+import { Reviews } from './sections/Reviews'
+import type { PlanId } from './content'
 
-function App() {
+export interface ParkingResult { time: number; bumps: number }
+
+export default function App() {
+  const { canvas, scene } = useEngine()
+  const [plan, setPlan] = useState<PlanId>('car')
+  const [result, setResult] = useState<ParkingResult | null>(null)
+
   return (
-    <>
-      <div>
-      <ToastContainer />
-        <Starfield
-          starCount={1000}
-          starColor={[255, 255, 255]}
-          speedFactor={0.05}
-          backgroundColor="black"
-        />
-        <Header />
+    <div className="page" data-scene={scene.status} data-playing={scene.parking.playing || undefined}>
+      <a className="skip" href="#book">Skip to booking</a>
+      <div className="backdrop" aria-hidden="true"><canvas ref={canvas} /></div>
+      <Header />
+      <main>
         <Hero />
-        <Feature />
-        <Vehicles />
-        <Testimonials />
-        <Pricing />
-        <Contact />
-        <Faq />
-        <Footer />
-      </div>
-    </>
-  );
+        <Lessons />
+        <Parking scene={scene} onPass={setResult} />
+        <Garage scene={scene} />
+        <Reviews />
+        <Prices onPick={setPlan} />
+        <Booking plan={plan} onPlan={setPlan} result={result} />
+        <Questions />
+      </main>
+      <Ending />
+      <Hud scene={scene} />
+    </div>
+  )
 }
-
-export default App;

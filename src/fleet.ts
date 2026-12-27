@@ -1,0 +1,63 @@
+export type VehicleId = 'centenario' | 'mclaren' | 'aventador' | 'daytona' | 'avenger' | 'cb500x'
+
+export interface Vehicle {
+  id: VehicleId
+  name: string
+  licence: 'Class C' | 'Class M1'
+  file: string
+  /** Paint can only be changed where the model's licence allows edits. */
+  paintable: boolean
+  doors?: boolean
+  seat?: boolean
+  bike?: boolean
+  /** Height of the roof, where the student driver sign sits. */
+  roof: number
+  roofZ: number
+  /** [half track, height, z] of the lamps, for their glow. */
+  head: [number, number, number]
+  tail: [number, number, number]
+  credit: { author: string; url: string; licence: string }
+}
+
+export const FLEET: Vehicle[] = [
+  {
+    id: 'centenario', name: 'Lamborghini Centenario', licence: 'Class C', file: 'centenario.glb', paintable: true, doors: true, seat: true,
+    roof: 1.13, roofZ: 0.25, head: [0.72, 0.58, -1.95], tail: [0.62, 0.72, 2.28],
+    credit: { author: 'SDC Performance', url: 'https://sketchfab.com/3d-models/lamborghini-centenario-lp-770-interior-sdc-d679af35b5694301a185c7454a700c73', licence: 'CC BY 4.0' },
+  },
+  {
+    id: 'mclaren', name: 'McLaren 720S', licence: 'Class C', file: 'mclaren.glb', paintable: true,
+    roof: 1.19, roofZ: 0, head: [0.72, 0.62, -1.75], tail: [0.72, 0.8, 2.15],
+    credit: { author: '_Sheep19', url: 'https://sketchfab.com/3d-models/2017-mclaren-720s-f7bece69400f4640a4a3be746b44998b', licence: 'CC BY 4.0' },
+  },
+  {
+    id: 'aventador', name: 'Lamborghini Aventador Roadster', licence: 'Class C', file: 'aventador.glb', paintable: true,
+    roof: 1.1, roofZ: 0.62, head: [0.76, 0.6, -1.95], tail: [0.74, 0.72, 2.25],
+    credit: { author: '_Sheep19', url: 'https://sketchfab.com/3d-models/2013-lamborghini-aventador-lp700-4-roadster-dbd3e2ccdc2748af957c34310163d848', licence: 'CC BY 4.0' },
+  },
+  {
+    id: 'daytona', name: 'Dodge Charger Daytona', licence: 'Class C', file: 'daytona.glb', paintable: false,
+    roof: 1.24, roofZ: 0.35, head: [0.62, 0.62, -2.1], tail: [0.6, 0.66, 2.5],
+    credit: { author: 'Alex.Ka.', url: 'https://sketchfab.com/3d-models/dodge-charger-daytona-1969-custom-two-612d9f76ee8e4ae49865a88aa0716c45', licence: 'CC BY-NC-ND 4.0' },
+  },
+  {
+    id: 'avenger', name: 'Bajaj Avenger Cruise', licence: 'Class M1', file: 'avenger.glb', paintable: false, bike: true,
+    roof: 1.4, roofZ: 0, head: [0, 0.86, -0.72], tail: [0, 0.72, 1.02],
+    credit: { author: 'raobott', url: 'https://sketchfab.com/3d-models/bajaj-avenger-cruise-200-b8b0aa76835d43e1b0f562a53990bba9', licence: 'Sketchfab Standard' },
+  },
+  {
+    id: 'cb500x', name: 'Honda CB500X', licence: 'Class M1', file: 'cb500x.glb', paintable: false, bike: true,
+    roof: 1.4, roofZ: 0, head: [0, 0.95, -0.72], tail: [0, 0.8, 0.98],
+    credit: { author: 'DevanirGrau', url: 'https://sketchfab.com/3d-models/honda-cb500x-c2e1bff4afa34fc0b1957a5c418d666a', licence: 'CC BY 4.0' },
+  },
+]
+
+export const PAINTS = [
+  { id: 'signal', name: 'Signal yellow', hex: '#ffb700' },
+  { id: 'coral', name: 'Sunset coral', hex: '#f2452f' },
+  { id: 'guide', name: 'Freeway green', hex: '#007a5e' },
+  { id: 'pacific', name: 'Pacific blue', hex: '#0d4fb8' },
+  { id: 'pearl', name: 'Pearl white', hex: '#eef0ee' },
+  { id: 'midnight', name: 'Midnight', hex: '#0c0d12' },
+] as const
+export type PaintId = (typeof PAINTS)[number]['id']

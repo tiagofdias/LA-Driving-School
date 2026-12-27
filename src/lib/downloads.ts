@@ -1,15 +1,13 @@
-import type { ParkingResult } from '../App'
 import { SCHOOL } from '../content'
+import { describeParking, describeTest, type Results } from '../results'
 
-export interface CardDetails { name: string; plan: string; date: string; result: ParkingResult | null }
+export interface CardDetails { name: string; plan: string; date: string; results: Results }
 
 export const formatDay = (iso: string) => {
   const [y, m, d] = iso.split('-').map(Number)
   if (!y) return 'Pick a date'
   return new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
 }
-
-export const describeResult = (r: ParkingResult | null) => (r ? `${r.time.toFixed(1)} s, ${r.bumps || 'no'} bump${r.bumps === 1 ? '' : 's'}` : 'Not tried yet')
 
 function save(blob: Blob, name: string) {
   const a = document.createElement('a')
@@ -20,7 +18,7 @@ function save(blob: Blob, name: string) {
 }
 
 /** Draws the learner card at print size and saves it as a PNG. */
-export async function downloadCard({ name, plan, date, result }: CardDetails) {
+export async function downloadCard({ name, plan, date, results }: CardDetails) {
   const W = 1600, H = 1000, u = W / 400
   const el = document.createElement('canvas')
   el.width = W
@@ -57,12 +55,13 @@ export async function downloadCard({ name, plan, date, result }: CardDetails) {
   let size = 150
   do { font(800, size); size -= 6 } while (c.measureText(name).width > W - 180)
   c.fillText(name, 90, 440)
-  const facts = [['Learning', plan], ['First meeting', formatDay(date)], ['Parallel parking', describeResult(result)]]
+  const facts = [['Learning', plan], ['First meeting', formatDay(date)], ['Parallel parking', describeParking(results.parking)], ['Driving test', describeTest(results.test)]]
   facts.forEach(([k, v], i) => {
-    font(600, 38)
-    c.fillText(k, 90 + i * 480, 850)
-    font(800, 52)
-    c.fillText(v, 90 + i * 480, 916)
+    font(600, 34)
+    c.fillText(k, 90 + i * 365, 850)
+    let fit = 46
+    do { font(800, fit); fit -= 2 } while (c.measureText(v).width > 335)
+    c.fillText(v, 90 + i * 365, 912)
   })
   const blob = await new Promise<Blob | null>((r) => el.toBlob(r, 'image/png'))
   if (blob) save(blob, 'la-driving-school-learner-card.png')

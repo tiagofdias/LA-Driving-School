@@ -1,8 +1,16 @@
 import { SCHOOL } from '../content'
 import { FLEET } from '../fleet'
 
+const CreditList = () => (
+  <>
+    <ul>{FLEET.map((v) => <li key={v.id}><a href={v.credit.url}>{v.name}</a> by {v.credit.author}, {v.credit.licence}{v.paintable && ', customized'}</li>)}</ul>
+    <p>All models were compressed for the web.</p>
+  </>
+)
+export const Credits = () => <div className="credits"><h2>3D model credits</h2><CreditList /></div>
+
 export const Ending = () => (
-  <footer className="ending" data-stop="end">
+  <footer className="ending">
     <div className="ending-copy">
       <h2>The road’s all yours</h2>
       <a className="button button-signal" href="#book">Book a lesson</a>
@@ -14,10 +22,7 @@ export const Ending = () => (
       </address>
       <details className="credits">
         <summary>3D model credits</summary>
-        <ul>
-          {FLEET.map((v) => <li key={v.id}><a href={v.credit.url}>{v.name}</a> by {v.credit.author}, {v.credit.licence}{v.paintable && ', repainted'}</li>)}
-        </ul>
-        <p>All models were compressed for the web.</p>
+        <CreditList />
       </details>
       <p>© {new Date().getFullYear()} {SCHOOL.name}</p>
     </div>

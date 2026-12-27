@@ -1,10 +1,10 @@
 import {
-  AdditiveBlending, BoxGeometry, CanvasTexture, Color, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion,
-  ShaderMaterial, Sprite, SpriteMaterial, SRGBColorSpace, type Material, type Object3D,
+  AdditiveBlending, BoxGeometry, CanvasTexture, Color, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, Raycaster,
+  ShaderMaterial, Sprite, SpriteMaterial, SRGBColorSpace, Vector3, type Material, type Object3D,
 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import type { Vehicle } from '../fleet'
+import { STOCK, type Build, type Vehicle } from '../fleet'
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
 const FULL = 3
@@ -54,6 +54,31 @@ function studentSign() {
   return { sign, face }
 }
 
+/** A California plate: white, dark blue letters, red script on top. */
+function plateTexture(text: string) {
+  const c = document.createElement('canvas')
+  c.width = 512
+  c.height = 256
+  const g = c.getContext('2d')!
+  g.fillStyle = '#f4f5f2'
+  g.fillRect(0, 0, 512, 256)
+  g.strokeStyle = '#c9ccd2'
+  g.lineWidth = 10
+  g.strokeRect(5, 5, 502, 246)
+  g.textAlign = 'center'
+  g.fillStyle = '#c3262f'
+  g.font = '700 44px "Overpass Variable", sans-serif'
+  g.fillText('California', 256, 58)
+  g.fillStyle = '#1c2c5e'
+  let size = 138
+  do g.font = `800 ${size}px "Overpass Variable", sans-serif`
+  while (g.measureText(text).width > 460 && (size -= 4) > 20)
+  g.fillText(text, 256, 196)
+  const map = new CanvasTexture(c)
+  map.colorSpace = SRGBColorSpace
+  return map
+}
+
 export class Car {
   readonly group = new Group()
   readonly spec: Vehicle
@@ -68,6 +93,13 @@ export class Car {
   private readonly time = { value: 0 }
   private readonly holo = new Group()
   private readonly sign: ReturnType<typeof studentSign>
+  private readonly trim: MeshStandardMaterial[] = []
+  private readonly rims: MeshStandardMaterial[] = []
+  private readonly model: Object3D
+  private readonly rest: Record<string, number> = {}
+  private readonly wing = new Group()
+  private readonly plate = new Mesh(new PlaneGeometry(0.31, 0.155), new MeshStandardMaterial({ roughness: 0.5 }))
+  private plateText = ''
   private spin = 0
   readonly wheelRadius: number
 
@@ -78,6 +110,7 @@ export class Car {
 
   private constructor(spec: Vehicle, scene: Object3D) {
     this.spec = spec
+    this.model = scene
     this.group.add(scene)
     const swapped = new Map<Material, Material>()
     const holoMaterial = this.holoMaterial()
@@ -107,6 +140,9 @@ export class Car {
     this.sign.sign.visible = !spec.bike
     this.group.add(this.sign.sign)
 
+    for (const n of ['body', 'door_l', 'door_r']) if (this.parts[n]) this.rest[n] = this.parts[n].position.y
+    if (!spec.bike) this.extras()
+
     glow ??= glowTexture()
     const lamp = ([x, y, z]: [number, number, number], color: string, list: Sprite[]) => {
       for (const s of x ? [-1, 1] : [0]) {
@@ -121,6 +157,32 @@ export class Car {
     lamp(spec.tail, '#ff1a12', this.tails)
   }
 
+  /** A rear wing and a number plate, fitted to whatever shape the tail has. */
+  private extras() {
+    const { tail } = this.spec, body = this.parts.body
+    const hit = (y: number) => {
+      const ray = new Raycaster(new Vector3(0, y, 5), new Vector3(0, 0, -1))
+      return ray.intersectObject(this.model, true)[0]?.point.z ?? tail[2]
+    }
+    const down = new Raycaster(new Vector3(0, 3, tail[2] - 0.42), new Vector3(0, -1, 0)).intersectObject(this.model, true)[0]
+    const deck = down?.point.y ?? tail[1] + 0.15
+    const dark = new MeshPhysicalMaterial({ color: '#0d0e11', roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.1 })
+    const blade = new Mesh(new BoxGeometry(1.72, 0.035, 0.34).rotateX(0.13).translate(0, 0.34, 0), dark)
+    this.wing.add(blade)
+    for (const s of [-1, 1]) {
+      this.wing.add(new Mesh(new BoxGeometry(0.03, 0.2, 0.42).translate(s * 0.87, 0.31, 0), dark))
+      this.wing.add(new Mesh(new BoxGeometry(0.035, 0.42, 0.13).rotateX(-0.25).translate(s * 0.48, 0.13, -0.03), dark))
+    }
+    this.wing.position.set(0, deck, tail[2] - 0.42)
+    this.wing.visible = false
+    const y = Math.max(0.36, tail[1] - 0.27)
+    this.plate.position.set(0, y, hit(y) + 0.012)
+    // Both ride with the body when the suspension changes
+    body.updateWorldMatrix(true, false)
+    body.attach(this.wing)
+    body.attach(this.plate)
+  }
+
   private prepare(source: MeshStandardMaterial): Material {
     let m = source
     if (source.name === 'paint') {
@@ -133,6 +195,9 @@ export class Car {
     } else {
       // One texture fetch less per car, and no per-material sheen passes in motion.
       if (/LIGT_RED|brakelight|Lanterna|RedGlass|Stoplight/i.test(m.name)) { m.emissive = new Color('#ff1a10'); this.red.push(m) }
+      if (/^(rims|CRBN_JANTE)$/.test(m.name)) { this.rims.push(m); m.userData.map = m.map }
+      // The Centenario wears its paint again on the splitter, the sills and a line around each tyre
+      if (this.spec.id === 'centenario' && /^(Material|TIRE32)$/.test(m.name)) this.trim.push(m)
       if (/LIGT_BLC/i.test(m.name)) { m.emissive = new Color('#ffeedd'); this.white.push(m) }
       if (m.transparent || m.opacity < 1) m.depthWrite = false
     }
@@ -174,13 +239,42 @@ export class Car {
     })
   }
 
-  setPaint(hex: string) {
+  /** Applies everything from the workshop. */
+  setBuild(b: Build) {
+    const look = { Gloss: [0.32, 0.2, 1, 0.05], Satin: [0.42, 0.55, 0.35, 0.4], Matte: [0.72, 0.15, 0, 1], Chrome: [0.07, 1, 1, 0.02] }[b.finish]
     for (const p of this.paint) {
-      p.color.set(hex)
+      p.color.set(b.paint)
       const dark = p.color.r + p.color.g + p.color.b < 0.05
-      p.metalness = dark ? 0.6 : 0.2
+      ;[p.roughness, p.metalness, p.clearcoat, p.clearcoatRoughness] = look
+      if (dark && b.finish === 'Gloss') p.metalness = 0.6
     }
+    for (const t of this.trim) t.color.set(b.paint)
+    if (this.spec.paintable) for (const r of this.rims) {
+      // The dark weave only suits dark rims. Any other color needs a plain surface to show.
+      const map = b.rims === STOCK.rims ? r.userData.map : null
+      if (r.map !== map) { r.map = map; r.needsUpdate = true }
+      r.color.set(b.rims)
+      r.metalness = b.rims === '#f2f2f0' ? 0.1 : 0.75
+      r.roughness = 0.28
+    }
+    this.signOn = b.sign
+    this.wing.visible = b.wing && this.spec.paintable
+    const lift = this.spec.paintable ? { Low: -0.055, Stock: 0, High: 0.08 }[b.height] : 0
+    for (const n in this.rest) this.parts[n].position.y = this.rest[n] + lift
+    this.sign.sign.position.y = this.spec.roof - 0.03 + lift
+    if (b.plate !== this.plateText) {
+      this.plateText = b.plate
+      const m = this.plate.material
+      m.map?.dispose()
+      m.map = plateTexture(b.plate || ' ')
+      m.needsUpdate = true
+    }
+    this.plate.visible = this.spec.paintable
   }
+  private signOn = true
+
+  /** Nose dive and roll, in radians. */
+  lean(pitch: number, roll: number) { this.model.rotation.set(pitch, 0, roll) }
 
   /** 0 = pure hologram, 1 = solid. */
   setScan(k: number) {
@@ -193,7 +287,7 @@ export class Car {
     for (const side of ['l', 'r'] as const) this.parts[`door_${side}`]?.quaternion.slerpQuaternions(SHUT, OPEN[side], k * k * (3 - 2 * k))
   }
 
-  showSign(on: boolean) { this.sign.sign.visible = on && !this.spec.bike }
+  showSign(on: boolean) { this.sign.sign.visible = on && this.signOn && !this.spec.bike }
 
   update(input: { travel: number; steer: number; lights: number; flare: number; brake: number; time: number }) {
     this.time.value = input.time

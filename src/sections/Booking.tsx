@@ -1,12 +1,14 @@
 import { useRef, useState, type FormEvent } from 'react'
-import type { ParkingResult } from '../App'
 import { LearnerCard } from '../components/LearnerCard'
 import { downloadCalendar, downloadCard } from '../lib/downloads'
 import { PLANS, SCHOOL, type PlanId } from '../content'
+import type { Results } from '../results'
+
+export interface BookingProps { plan: PlanId; onPlan: (p: PlanId) => void; results: Results }
 
 const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
-export function Booking({ plan, onPlan, result }: { plan: PlanId; onPlan: (p: PlanId) => void; result: ParkingResult | null }) {
+export function Booking({ plan, onPlan, results }: BookingProps) {
   const today = isoDay(new Date())
   const [first, setFirst] = useState('')
   const [last, setLast] = useState('')
@@ -15,7 +17,7 @@ export function Booking({ plan, onPlan, result }: { plan: PlanId; onPlan: (p: Pl
   const [issued, setIssued] = useState(false)
   const form = useRef<HTMLFormElement>(null)
 
-  const card = { name: `${first} ${last}`.trim(), plan: PLANS.find((p) => p.id === plan)!.name, date, result }
+  const card = { name: `${first} ${last}`.trim(), plan: PLANS.find((p) => p.id === plan)!.name, date, results }
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -35,7 +37,7 @@ export function Booking({ plan, onPlan, result }: { plan: PlanId; onPlan: (p: Pl
   const error = (name: 'first' | 'last' | 'date') => errors[name] && <p className="error" id={`book-${name}-error`}>{errors[name]}</p>
 
   return (
-    <section className="book" id="book" data-stop="book" aria-labelledby="book-title">
+    <section className="book" id="book" aria-labelledby="book-title">
       <div className="book-card"><LearnerCard {...card} issued={issued} /></div>
       <div className="book-form">
         <h2 id="book-title">{issued ? `See you soon, ${first.trim()}` : 'Get your learner card'}</h2>

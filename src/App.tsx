@@ -1,42 +1,26 @@
-import { useState } from 'react'
-import { Header } from './components/Header'
-import { Hud } from './components/Hud'
-import { useEngine } from './hooks/useEngine'
-import { Booking } from './sections/Booking'
-import { Ending } from './sections/Ending'
-import { Garage } from './sections/Garage'
-import { Hero } from './sections/Hero'
-import { Lessons } from './sections/Lessons'
-import { Parking } from './sections/Parking'
-import { Prices } from './sections/Prices'
-import { Questions } from './sections/Questions'
-import { Reviews } from './sections/Reviews'
+import { useCallback, useState } from 'react'
+import { CityView } from './CityView'
+import { hasWebGL } from './hooks/useEngine'
+import { PageView } from './PageView'
 import type { PlanId } from './content'
+import type { Results } from './results'
 
-export interface ParkingResult { time: number; bumps: number }
+/** The city needs WebGL and a visitor who is fine with motion. Everyone can switch at any time. */
+function firstView(): 'city' | 'page' {
+  if (new URLSearchParams(location.search).get('view') === 'page') return 'page'
+  return hasWebGL() && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'city' : 'page'
+}
 
 export default function App() {
-  const { canvas, scene } = useEngine()
+  const [view, setView] = useState(firstView)
+  const [canDrive, setCanDrive] = useState(hasWebGL)
   const [plan, setPlan] = useState<PlanId>('car')
-  const [result, setResult] = useState<ParkingResult | null>(null)
+  const [results, setResults] = useState<Results>({ parking: null, test: null })
+  const toPage = useCallback(() => { setView('page'); window.scrollTo(0, 0) }, [])
+  const fail = useCallback(() => { setCanDrive(false); setView('page') }, [])
+  const booking = { plan, onPlan: setPlan, results }
 
-  return (
-    <div className="page" data-scene={scene.status} data-playing={scene.parking.playing || undefined}>
-      <a className="skip" href="#book">Skip to booking</a>
-      <div className="backdrop" aria-hidden="true"><canvas ref={canvas} /></div>
-      <Header />
-      <main>
-        <Hero />
-        <Lessons />
-        <Parking scene={scene} onPass={setResult} />
-        <Garage scene={scene} />
-        <Reviews />
-        <Prices onPick={setPlan} />
-        <Booking plan={plan} onPlan={setPlan} result={result} />
-        <Questions />
-      </main>
-      <Ending />
-      <Hud scene={scene} />
-    </div>
-  )
+  return view === 'city'
+    ? <CityView booking={booking} onResults={setResults} onPage={toPage} onFail={fail} />
+    : <PageView booking={booking} onDrive={canDrive ? () => setView('city') : undefined} />
 }

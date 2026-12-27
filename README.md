@@ -1,19 +1,36 @@
 # LA Driving School
 
-A landing page you drive through. Scrolling moves a car along one continuous 3D street, from sunset, through the night, to the next morning.
+A driving school's website as a small city you drive through. Press W, follow the green line, and the information is where you would expect it: prices on the wall of the school, reviews on billboards.
 
 ![The opening scene](docs/screenshots/hero.jpg)
 
-## What is on the page
-
-| Part | What happens |
+| Driving | Inside the school |
 | --- | --- |
-| Opening | The car pulls in under a hillside sign that spells the school's name. |
-| Lessons | Each stop is a freeway guide sign. A line of light on the road shows the way and turns amber, then red, when you scroll too fast. |
-| Parking | The page demonstrates a parallel park as you scroll, then hands you the wheel (arrow keys, WASD or touch). |
-| Garage | Six vehicles swap with a hologram scan. Some can be repainted, and the Centenario opens its doors and lets you sit inside. The car you pick drives the rest of the page. |
-| Reviews | Quotes on roadside billboards, with the same text available to screen readers. |
-| Prices and booking | Three lanes, then a learner card that fills in as you type and saves as a PNG. |
+| ![Driving](docs/screenshots/drive.jpg) | ![The school hall](docs/screenshots/school.jpg) |
+| **LA Customs** | **Parking practice** |
+| ![LA Customs](docs/screenshots/customs.jpg) | ![Parking practice](docs/screenshots/parking.jpg) |
+
+## What is in the city
+
+| Place | What happens |
+| --- | --- |
+| The streets | Three avenues and four cross streets with traffic, signals and stop signs. |
+| The driving school | Park, get out and walk in. Prices, lessons and common questions hang on the walls, and the desk takes bookings. |
+| LA Customs | Drive in to change the car, paint, finish, rims, ride height, neon, wing and plate. |
+| Parking practice | A parallel park between two cars, seen from above and timed. |
+| The driving test | An examiner gives directions along a fixed route and marks speeding, red lights, stop signs, curbs and collisions. |
+
+The menu jumps straight to any of these. "Read it as a page" shows the same content as a normal page, which is also what people get if they ask for reduced motion or have no WebGL.
+
+| Key | Action |
+| --- | --- |
+| W A S D or arrows | Drive or walk |
+| Space | Handbrake |
+| E | Get in, get out, use |
+| C | Camera |
+| R | Back to the road |
+
+Phones get pedals and steering buttons.
 
 The booking form has no backend. It produces the card and a calendar file, and asks the visitor to call.
 
@@ -29,18 +46,17 @@ npm run deploy   # publish dist to GitHub Pages
 
 ## How it is built
 
-React renders the page. Everything 3D is plain three.js in `src/engine`, loaded after the first paint.
+React renders the interface. Everything 3D is plain three.js in `src/engine`, loaded after the first paint.
 
-- `timeline.ts` is the film: a list of camera shots pinned to page sections with `data-stop`.
-- `world.ts` builds the street. Buildings, palms, lamps and traffic are instanced, and they move on the GPU, so scrolling costs almost no JavaScript.
-- `road.ts` draws the road, its reflections and the guide line.
-- `palette.ts` holds the five times of day. Every colour and light comes from here.
-- `parking.ts` is the driving model and the collision checks, with no rendering in it.
+- `map.ts` is the city plan: streets, lots, signals and routes. Everything else reads its place from here.
+- `physics.ts` is the car (a bicycle model with tyres that can slide) and the collision checks, with no rendering in it.
+- `traffic.ts`, `parking.ts` and `exam.ts` hold the other cars, the parking lesson and the test.
+- `city.ts` and `places.ts` build the streets and the two interiors. Buildings, palms, lamps and traffic are instanced.
+- `road.ts` draws the ground, its reflections and the guide line.
+- `palette.ts` holds the times of day. Every color and light comes from here.
 - `engine.ts` ties it together and lowers resolution, then reflections, if frames take too long.
 
-Useful while developing: `?quality=0` (full detail) to `?quality=3` (lowest) fixes the detail level.
-
-People who ask for reduced motion get still scenes that follow the page. Browsers without WebGL get a normal page with the same content.
+Useful while developing: `?quality=0` (full detail) to `?quality=3` (lowest) fixes the detail level, `?view=page` opens the plain page, and `?debug` puts the engine on `window.engine`.
 
 ## Vehicles
 

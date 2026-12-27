@@ -1,49 +1,49 @@
 import { useEffect, useRef, useState } from 'react'
+import type { PlaceId, Ui } from '../engine/engine'
 import type { EngineSound } from '../engine/sound'
 import type { Scene } from '../hooks/useEngine'
+import { MiniMap } from './MiniMap'
+
+const DAY = ['Sunset', 'Dusk', 'Night', 'Morning']
+const NEXT: Record<PlaceId, string> = {
+  school: 'Follow the green line to the driving school',
+  customs: 'Next up: LA Customs, to make the car yours',
+  parking: 'Next up: parallel parking, on the right curb',
+  exam: 'Ready? Take the driving test',
+}
 
 /** Speed is written straight to the DOM: it changes every frame and React has better things to do. */
-export function Hud({ scene }: { scene: Scene }) {
+export function Hud({ scene, ui, say }: { scene: Scene; ui: Ui; say: string | null }) {
   const speed = useRef<HTMLSpanElement>(null)
   const root = useRef<HTMLDivElement>(null)
   const sound = useRef<EngineSound | null>(null)
   const [audible, setAudible] = useState(false)
-  const { onTelemetry, status } = scene
+  const { onTelemetry, run } = scene
 
   useEffect(() => {
-    let shown = -1, fastUntil = 0, wasFast = false, quietUntil = 0
-    // Jumping with a link is not speeding.
-    const onClick = (e: MouseEvent) => { if ((e.target as Element).closest?.('a[href^="#"]')) quietUntil = performance.now() + 2500 }
-    document.addEventListener('click', onClick)
-    const off = onTelemetry(({ mph, fast }) => {
-      const n = Math.round(mph)
+    let shown = -1, wasOver = false
+    return onTelemetry((t) => {
+      const n = Math.round(t.mph)
       if (n !== shown && speed.current) speed.current.textContent = String((shown = n))
-      const now = performance.now()
-      if (fast && now > quietUntil) fastUntil = now + 1400
-      const isFast = now < fastUntil
-      if (isFast !== wasFast) root.current?.toggleAttribute('data-fast', (wasFast = isFast))
-      sound.current?.update(mph)
+      if (t.over !== wasOver) root.current?.toggleAttribute('data-over', (wasOver = t.over))
+      sound.current?.update(t)
     })
-    return () => { off(); document.removeEventListener('click', onClick) }
   }, [onTelemetry])
-
-  // Forms, prices and answers matter more than the dashboard.
+  useEffect(() => () => { sound.current?.stop(); window.speechSynthesis?.cancel() }, [])
+  // With sound on, the examiner talks.
   useEffect(() => {
-    const busy = new Set<Element>()
-    const watch = new IntersectionObserver((entries) => {
-      for (const e of entries) busy[e.isIntersecting ? 'add' : 'delete'](e.target)
-      root.current?.toggleAttribute('data-quiet', busy.size > 0)
-    }, { rootMargin: '-75% 0px 0px 0px' })
-    document.querySelectorAll('.lanes, .included, .book, .questions-panel').forEach((el) => watch.observe(el))
-    return () => watch.disconnect()
-  }, [status])
-
-  useEffect(() => () => sound.current?.stop(), [])
+    if (!audible || !say || !window.speechSynthesis) return
+    window.speechSynthesis.cancel()
+    const words = new SpeechSynthesisUtterance(say)
+    words.lang = 'en-US'
+    window.speechSynthesis.speak(words)
+  }, [say, audible])
 
   const toggleSound = async () => {
     if (sound.current) {
       sound.current.stop()
       sound.current = null
+      window.speechSynthesis?.cancel()
       return setAudible(false)
     }
     const { EngineSound } = await import('../engine/sound')
@@ -51,13 +51,23 @@ export function Hud({ scene }: { scene: Scene }) {
     setAudible(true)
   }
 
-  if (status === 'off') return null
+  const driving = ui.mode === 'drive'
   return (
-    <div className="hud" ref={root}>
-      <div className="limit" aria-hidden="true"><span>Speed limit</span><b>65</b></div>
-      <p className="speed" aria-hidden="true"><span ref={speed}>0</span> mph</p>
-      <p className="ease" aria-hidden="true">Ease off. Lift your scroll.</p>
-      <button type="button" className="sound" aria-pressed={audible} onClick={toggleSound}>Engine sound {audible ? 'on' : 'off'}</button>
+    <div className="hud" ref={root} data-mode={ui.mode}>
+      <div className="dash">
+        {driving && <><div className="limit" aria-hidden="true"><span>Speed limit</span><b>35</b></div>
+          <p className="speed" aria-hidden="true"><span ref={speed}>0</span> mph</p></>}
+        <div className="tools">
+          <button type="button" className="tool" aria-pressed={audible} onClick={toggleSound}>Sound {audible ? 'on' : 'off'}</button>
+          <button type="button" className="tool" onClick={() => run((g) => g.nextDay())} aria-label={`Time of day: ${DAY[ui.day]}. Change it.`}>{DAY[ui.day]}</button>
+          {driving && <button type="button" className="tool" onClick={() => run((g) => g.cycleView())}>Camera<kbd>C</kbd></button>}
+          {driving && <button type="button" className="tool" onClick={() => run((g) => g.recover())}>Reset<kbd>R</kbd></button>}
+        </div>
+      </div>
+      <div className="guide">
+        {driving && ui.goal && !ui.exam.active && <p>{NEXT[ui.goal]}</p>}
+        <MiniMap scene={scene} goal={ui.goal} />
+      </div>
     </div>
   )
 }

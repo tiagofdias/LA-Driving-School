@@ -60,8 +60,6 @@ button { cursor: pointer; }
 }
 .backdrop canvas { display: block; width: 100%; height: 100%; opacity: 0; transition: opacity 0.9s; }
 [data-scene='ready'] .backdrop canvas { opacity: 1; }
-/* No 3D: the same sky, later in the evening, so text stays readable over it. */
-[data-scene='off'] .backdrop { background: linear-gradient(#0d1436, #33245c 55%, #7a3560); }
 
 .button {
   display: inline-flex;
@@ -96,6 +94,8 @@ button { cursor: pointer; }
 }
 .sign::before { content: ''; position: absolute; inset: 0.4rem; border: 3px solid var(--white); border-radius: 0.85rem; pointer-events: none; }
 
+kbd { display: inline-grid; place-items: center; min-width: 1.75em; height: 1.75em; margin-right: 0.3em; padding: 0.12em 0.45em 0; border-radius: 0.3em; background: var(--white); box-shadow: 0 0.16em 0 #aeb6b0; color: var(--ink); font: 750 0.85em / 1 var(--font); }
+
 .header {
   position: fixed;
   z-index: 20;
@@ -106,9 +106,7 @@ button { cursor: pointer; }
   gap: 1.5rem;
   height: var(--header);
   padding-inline: var(--gutter);
-  transition: transform 0.3s, opacity 0.25s, visibility 0.25s;
 }
-.header[data-away]:not(:focus-within) { transform: translateY(-110%); }
 .wordmark {
   display: flex;
   align-items: center;
@@ -124,35 +122,19 @@ button { cursor: pointer; }
   white-space: nowrap;
 }
 .wordmark b { font-weight: 850; }
-.header nav { display: flex; gap: 0.25rem; padding: 0.2rem; border-radius: 0.6rem; background: rgb(16 18 44 / 0.52); }
-.header nav a { padding: 0.55rem 0.95rem 0.4rem; border-radius: 0.45rem; font-size: 1rem; font-weight: 600; text-decoration: none; }
-.header nav a:hover { background: rgb(244 247 242 / 0.16); }
+.header nav { display: flex; gap: 0.15rem; padding: 0.2rem; border-radius: 0.6rem; background: rgb(16 18 44 / 0.62); }
+.header nav :is(a, button), .places-button { padding: 0.55rem 0.9rem 0.4rem; border: 0; border-radius: 0.45rem; background: none; font-size: 1rem; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.header nav :is(a, button):hover, .places-button:hover { background: rgb(244 247 242 / 0.16); }
+.header button:disabled { opacity: 0.55; cursor: progress; }
+.header-end { display: flex; gap: 0.6rem; }
+.places-button { min-height: 2.75rem; border-radius: 0.6rem; background: rgb(16 18 44 / 0.62); }
 
-.hud { position: fixed; z-index: 15; left: var(--gutter); bottom: max(1.25rem, env(safe-area-inset-bottom)); display: flex; align-items: flex-end; gap: 1rem; pointer-events: none; opacity: 0; transition: opacity 0.4s; }
-[data-scene='ready'] .hud:not([data-quiet]) { opacity: 1; }
-.speed { min-width: 6.2rem; font-weight: 650; line-height: 1; text-shadow: 0 1px 12px rgb(8 6 30 / 0.6); }
-.speed span { font-size: 2.6rem; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.04em; }
-.limit { display: grid; justify-items: center; width: 3.1rem; padding: 0.35rem 0.2rem 0.1rem; border-radius: 0.4rem; background: var(--white); box-shadow: inset 0 0 0 0.15rem var(--white), inset 0 0 0 0.24rem #111; color: #111; text-align: center; line-height: 1; }
-.limit span { font-size: 0.56rem; font-weight: 800; }
-.limit b { font-size: 1.7rem; font-weight: 850; letter-spacing: -0.04em; }
-.sound { min-height: 2.75rem; padding: 0.2rem 0.9rem 0; border: 0; border-radius: 0.6rem; background: rgb(16 18 44 / 0.52); font-size: 0.95rem; font-weight: 600; pointer-events: auto; }
-.sound:hover { background: rgb(16 18 44 / 0.85); }
-.ease { position: absolute; bottom: calc(100% + 0.8rem); left: 0; padding: 0.6rem 1rem 0.45rem; border-radius: 0.6rem; background: var(--alert); color: #1c0503; font-weight: 750; white-space: nowrap; opacity: 0; transform: translateY(0.5rem); transition: opacity 0.2s, transform 0.2s; }
-.hud[data-fast] .ease { opacity: 1; transform: none; }
-.hud[data-fast] .limit { background: var(--alert); box-shadow: inset 0 0 0 0.15rem var(--alert), inset 0 0 0 0.24rem #111; }
-
-.hud[data-quiet], [data-playing] .header, [data-playing] .hud { opacity: 0; visibility: hidden; }
-
-@media (max-width: 60rem) {
-  .header nav { display: none; }
-}
+@media (max-width: 68rem) { .header nav { display: none; } }
 @media (max-width: 40rem) {
   :root { --header: 4.25rem; }
-  .header .button { padding-inline: 0.95rem; }
-  .hud { gap: 0.7rem; }
-  .speed { min-width: 0; }
-  .speed span { font-size: 2rem; }
-  .sound { font-size: 0.85rem; padding-inline: 0.7rem; }
+  .header, .header-end { gap: 0.4rem; }
+  .header .button, .places-button { padding-inline: 0.7rem; font-size: 0.95rem; }
+  .header .wordmark { padding-inline: 0.65rem; font-size: 0.92rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }

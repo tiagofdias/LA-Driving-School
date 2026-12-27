@@ -1,82 +1,90 @@
 import {
-  AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, ExtrudeGeometry, Group,
-  InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, PlaneGeometry, Quaternion, ShaderMaterial, Shape, SRGBColorSpace, Vector3,
-  type Object3D,
+  AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CircleGeometry, Color, CylinderGeometry, DoubleSide, Group,
+  InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, PlaneGeometry, Quaternion, ShaderMaterial, SRGBColorSpace, Vector3,
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import type { Review } from '../content'
 import { buildSign } from './letters'
-import { COMMON, LAMP_GAP, shared, STREET } from './shared'
+import { BLOCK_X, BLOCK_Z, BOARDS, CLEAR, COLS, isClear, LAMP_GAP, NORTH, ROWS, signal, type Lamp, type Rect } from './map'
+import { COMMON, END, shared } from './shared'
 
 /** Small seeded generator, so the city looks the same on every visit. */
-function seeded(seed: number) {
+export function seeded(seed: number) {
   return () => {
     seed = (seed * 16807) % 2147483647
     return (seed - 1) / 2147483646
   }
 }
 
-const END = /* glsl */ `
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>`
-
-/** Wraps an instance around the repeating street. All movement happens on the GPU. */
-const TREADMILL = /* glsl */ `
-vec3 tread(vec4 p, float speed) {
-  float g = instanceMatrix[3].z;
-  float edge = STREET - uBehind;
-  float z = mod(g + uDist + uTime * speed + edge, STREET) - edge;
-  p.z += z - g;
-  if (speed == 0.0 && abs(instanceMatrix[3].x) < 14.0) {
-    for (int i = 0; i < 5; i++) {
-      float d = z - uBoards[i].x;
-      if (instanceMatrix[3].x * uBoards[i].y > 0.0 && d > -4.0 && d < 24.0) return vec3(0.0, -80.0, 0.0);
-    }
-  }
-  return bend(p.xyz);
-}`
-
-function instanced(geometry: BufferGeometry, material: ShaderMaterial, matrices: Matrix4[]) {
+export function instanced(geometry: BufferGeometry, material: ShaderMaterial, matrices: Matrix4[]) {
   const mesh = new InstancedMesh(geometry, material, matrices.length)
   matrices.forEach((m, i) => mesh.setMatrixAt(i, m))
   mesh.frustumCulled = false
   return mesh
 }
 
-const place = (x: number, y: number, z: number, yaw = 0, sx = 1, sy = sx, sz = sx) =>
+export const place = (x: number, y: number, z: number, yaw = 0, sx = 1, sy = sx, sz = sx) =>
   new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw), new Vector3(sx, sy, sz))
 
 /* ---------------------------------------------------------------- buildings */
 
-function buildings(rand: () => number) {
+function buildings(rand: () => number, solids: Rect[]) {
   const list: Matrix4[] = [], tint: number[] = []
   const stucco = ['#d98f76', '#e2b08c', '#c9797f', '#8fa7a6', '#e6cfae', '#b9738e', '#7f8fb0'].map((c) => new Color(c))
-  for (const side of [-1, 1]) {
-    for (let row = 0; row < 2; row++) {
-      let z = 0
-      while (z < STREET - 8) {
-        const w = 9 + rand() * 12
-        const h = row ? 6 + rand() * 6 : 4.2 + rand() * 2.8
-        const d = 12
-        list.push(place(side * ((row ? 36 : 21) + rand() * 1.5), 0, z + w / 2, 0, d, h, w - (rand() < 0.3 ? 3 : 0.3)))
-        const c = stucco[Math.floor(rand() * stucco.length)]
-        tint.push(c.r, c.g, c.b)
-        z += w
-      }
+  const add = (x: number, z: number, w: number, d: number, h: number) => {
+    const r: Rect = { x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 }
+    if (CLEAR.some(({ r: c }) => r.x1 > c.x0 && r.x0 < c.x1 && r.z1 > c.z0 && r.z0 < c.z1)) return
+    list.push(place(x, 0, z, 0, w, h, d))
+    const c = stucco[Math.floor(rand() * stucco.length)]
+    tint.push(c.r, c.g, c.b)
+    solids.push(r)
+  }
+  /** Shops shoulder to shoulder along a street. `north` lines run in z, the others in x. */
+  const line = (north: boolean, at: number, from: number, to: number, low = 4.2, high = 2.8) => {
+    for (let s = from; s < to - 5;) {
+      const w = Math.min(9 + rand() * 12, to - s), gap = rand() < 0.3 ? 3 : 0.3, h = low + rand() * high
+      if (north) add(at + rand() * 0.02, s + w / 2, 12, w - gap, h)
+      else add(s + w / 2, at + rand() * 0.02, w - gap, 12, h)
+      s += w
     }
+  }
+  for (const c of COLS) for (const k of [0, 1, 2]) {
+    const z1 = -BLOCK_Z * k - 15, z0 = -BLOCK_Z * (k + 1) + 15
+    for (const side of [-1, 1]) {
+      if (c * side > 0) continue
+      line(true, c * BLOCK_X + side * 21, z0, z1)
+      line(true, c * BLOCK_X + side * 36, z0 + 14, z1 - 14, 6, side > 0 && c === 0 ? 3 : 9)
+    }
+  }
+  for (const r of ROWS) for (const c of [0, 1]) for (const side of [-1, 1]) {
+    if ((r === 0 && side > 0) || (r === -3 && side < 0)) continue
+    line(false, r * BLOCK_Z + side * 21, (c - 1) * BLOCK_X + 28, c * BLOCK_X - 28, 5, 6)
+  }
+  // The city goes on behind the outer streets
+  for (const side of [-1, 1]) {
+    line(true, side * (BLOCK_X + 21), NORTH - 28, 28, 5, 6)
+    line(true, side * (BLOCK_X + 38), NORTH - 40, 40, 8, 14)
+    line(false, side > 0 ? 21 : NORTH - 21, -BLOCK_X - 14, BLOCK_X + 14, 5, 5)
+    line(false, side > 0 ? 38 : NORTH - 38, -BLOCK_X - 30, BLOCK_X + 30, 8, side > 0 ? 14 : 6)
+  }
+  // Taller blocks in the middle, higher towards downtown in the west
+  for (const k of [0, 1, 2]) for (const c of [-1, 1]) for (let i = 0; i < 7; i++) {
+    const w = 14 + rand() * 9, x = c * (62 + (i % 2) * 34 + rand() * 6), z = -BLOCK_Z * k - 46 - i * 17
+    add(x, z, w, w - 2, c < 0 ? 16 + rand() * rand() * 62 : 7 + rand() * 9)
   }
   const geometry = new BoxGeometry(1, 1, 1).translate(0, 0.5, 0)
   geometry.setAttribute('aTint', new InstancedBufferAttribute(new Float32Array(tint), 3))
   const material = new ShaderMaterial({
     uniforms: shared,
     vertexShader: /* glsl */ `
-      ${COMMON} ${TREADMILL}
+      ${COMMON}
       attribute vec3 aTint;
       varying vec3 vTint, vWorld, vNormalW, vLocal; flat varying float vId; varying float vHeight;
       void main() {
         vec3 size = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
         vLocal = position * size; vHeight = size.y;
         vNormalW = normal; vTint = aTint; vId = float(gl_InstanceID);
-        vWorld = tread(instanceMatrix * vec4(position, 1.0), 0.0);
+        vWorld = (instanceMatrix * vec4(position, 1.0)).xyz;
         gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
       }`,
     fragmentShader: /* glsl */ `
@@ -156,22 +164,29 @@ function palmGeometry(rand: () => number) {
 
 function palms(rand: () => number) {
   const list: Matrix4[] = []
-  for (const side of [-1, 1]) for (let z = 4; z < STREET; z += 13.33) {
-    if (rand() < 0.12) continue
-    list.push(place(side * (11.6 + rand() * 0.5), 0, z + rand() * 5, rand() * 6.28, 1, 0.72 + rand() * 0.5, 1))
+  const add = (x: number, z: number) => { if (isClear(x, z)) list.push(place(x, 0, z, rand() * 6.28, 1, 0.72 + rand() * 0.5, 1)) }
+  for (const c of COLS) for (const side of [-1, 1]) for (let z = NORTH; z < 0; z += 13.33) {
+    const off = Math.abs(((z % BLOCK_Z) + BLOCK_Z) % BLOCK_Z - 0)
+    if (off > 18 && off < BLOCK_Z - 18 && rand() > 0.12) add(c * BLOCK_X + side * (12.3 + rand() * 0.4), z + rand() * 5)
   }
+  for (const r of ROWS) for (const side of [-1, 1]) for (let x = -BLOCK_X; x < BLOCK_X; x += 20) {
+    const off = ((x % BLOCK_X) + BLOCK_X) % BLOCK_X
+    if (off > 18 && off < BLOCK_X - 18) add(x + rand() * 8, r * BLOCK_Z + side * (12.3 + rand() * 0.4))
+  }
+  // Mixed up, so that drawing fewer of them thins the rows evenly
+  list.sort(() => rand() - 0.5)
   const material = new ShaderMaterial({
     side: DoubleSide,
     uniforms: shared,
     vertexShader: /* glsl */ `
-      ${COMMON} ${TREADMILL}
+      ${COMMON}
       varying vec3 vWorld; varying float vCrown;
       void main() {
         vCrown = smoothstep(11.0, 12.5, position.y);
         vec4 p = instanceMatrix * vec4(position, 1.0);
         float sway = position.y * position.y * 0.0011;
         p.x += sin(uTime * 0.8 + instanceMatrix[3].z) * sway + vCrown * sin(uTime * 2.1 + position.x * 2.0) * 0.05;
-        vWorld = tread(p, 0.0);
+        vWorld = p.xyz;
         gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
       }`,
     fragmentShader: /* glsl */ `
@@ -194,7 +209,13 @@ function palms(rand: () => number) {
 
 function lamps() {
   const list: Matrix4[] = []
-  for (const side of [-1, 1]) for (let z = 0; z < STREET; z += LAMP_GAP) list.push(place(side * 10.4, 0, z, side > 0 ? Math.PI : 0))
+  const add = (x: number, z: number, yaw: number) => { if (isClear(x, z)) list.push(place(x, 0, z, yaw)) }
+  for (const c of COLS) for (const side of [-1, 1]) for (let z = NORTH; z <= 0; z += LAMP_GAP) {
+    if (z % BLOCK_Z) add(c * BLOCK_X + side * 11.9, z, side > 0 ? Math.PI : 0)
+  }
+  for (const r of ROWS) for (const side of [-1, 1]) for (let x = -BLOCK_X; x <= BLOCK_X; x += LAMP_GAP) {
+    if (x % BLOCK_X) add(x, r * BLOCK_Z + side * 11.9, side > 0 ? Math.PI / 2 : -Math.PI / 2)
+  }
   const pole = mergeGeometries([
     new CylinderGeometry(0.06, 0.11, 8, 6).translate(0, 4, 0),
     new CylinderGeometry(0.045, 0.045, 3, 5).rotateZ(Math.PI / 2 - 0.12).translate(1.45, 8.05, 0),
@@ -203,18 +224,18 @@ function lamps() {
   const group = new Group()
   group.add(instanced(pole, new ShaderMaterial({
     uniforms: shared,
-    vertexShader: `${COMMON} ${TREADMILL} varying vec3 vWorld; void main() { vWorld = tread(instanceMatrix * vec4(position, 1.0), 0.0); gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0); }`,
+    vertexShader: `${COMMON} varying vec3 vWorld; void main() { vWorld = (instanceMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0); }`,
     fragmentShader: `${COMMON} varying vec3 vWorld; void main() { gl_FragColor = vec4(haze(uAmbient * 0.16, vWorld), 1.0); ${END} }`,
   }), list))
   const glow = instanced(new PlaneGeometry(1, 1), new ShaderMaterial({
     uniforms: shared, transparent: true, depthWrite: false, blending: AdditiveBlending,
     vertexShader: /* glsl */ `
-      ${COMMON} ${TREADMILL} varying vec2 vUv; varying float vFade;
+      ${COMMON} varying vec2 vUv; varying float vFade;
       void main() {
         vUv = uv - 0.5;
-        vec3 w = tread(instanceMatrix * vec4(3.1, 8.1, 0.0, 1.0), 0.0);
+        vec3 w = (instanceMatrix * vec4(3.1, 8.1, 0.0, 1.0)).xyz;
         vec4 v = viewMatrix * vec4(w, 1.0);
-        vFade = exp(v.z * 0.006) * (1.0 - uStudio);
+        vFade = exp(v.z * 0.006);
         v.xy += position.xy * 3.4;
         gl_Position = projectionMatrix * v;
       }`,
@@ -229,63 +250,6 @@ function lamps() {
   }), list)
   glow.renderOrder = 5
   group.add(glow)
-  return group
-}
-
-/* ------------------------------------------------------------------ traffic */
-
-function traffic(rand: () => number) {
-  const cars: Matrix4[] = []
-  for (const x of [-5.4]) for (let z = 0; z < STREET; z += 40) cars.push(place(x, 0, z + rand() * 26))
-  // A sedan, cut out from its side profile. It is only ever seen in passing.
-  const side = new Shape()
-  side.moveTo(-2.2, 0.32)
-  for (const [x, y] of [[-2.25, 0.72], [-1.9, 0.95], [-1.15, 1.02], [-0.55, 1.42], [0.75, 1.45], [1.4, 1.02], [2.1, 0.86], [2.28, 0.6], [2.2, 0.3]]) side.lineTo(x, y)
-  const shell = new ExtrudeGeometry(side, { depth: 1.5, bevelSize: 0.13, bevelThickness: 0.14, bevelSegments: 2 }).translate(0, 0, -0.75).rotateY(-Math.PI / 2)
-  const wheel = (x: number, z: number) => new CylinderGeometry(0.33, 0.33, 0.24, 14).rotateZ(Math.PI / 2).translate(x, 0.33, z).toNonIndexed()
-  const body = mergeGeometries([shell, wheel(0.8, 1.4), wheel(-0.8, 1.4), wheel(0.8, -1.4), wheel(-0.8, -1.4)])
-  const group = new Group()
-  group.add(instanced(body, new ShaderMaterial({
-    uniforms: shared,
-    vertexShader: `${COMMON} ${TREADMILL} varying vec3 vWorld, vN, vP; void main() { vN = normal; vP = position; vWorld = tread(instanceMatrix * vec4(position, 1.0), 13.0); gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0); }`,
-    fragmentShader: /* glsl */ `
-      ${COMMON} varying vec3 vWorld, vN, vP;
-      void main() {
-        vec3 r = reflect(normalize(vWorld - cameraPosition), normalize(vN));
-        vec3 c = mix(uHorizon, uMid, clamp(r.y * 3.0, 0.0, 1.0)) * 0.22 + uAmbient * 0.05;
-        c *= mix(0.25, 1.0, smoothstep(0.3, 0.6, vP.y));
-        float lamp = smoothstep(0.42, 0.5, abs(vP.x)) * step(0.6, vP.y) * step(vP.y, 0.76);
-        c += lamp * step(2.12, vP.z) * vec3(1.0, 0.9, 0.75) * 4.0;
-        c += lamp * step(vP.z, -2.1) * vec3(1.0, 0.06, 0.05) * 2.0;
-        gl_FragColor = vec4(haze(c, vWorld), 1.0);
-        ${END}
-      }`,
-  }), cars))
-  const flare = instanced(new PlaneGeometry(1, 1), new ShaderMaterial({
-    uniforms: shared, transparent: true, depthWrite: false, blending: AdditiveBlending,
-    vertexShader: /* glsl */ `
-      ${COMMON} ${TREADMILL} varying vec2 vUv; varying vec3 vC;
-      void main() {
-        vUv = uv - 0.5;
-        vec3 w = tread(instanceMatrix * vec4(0.0, 0.68, 0.0, 1.0), 13.0);
-        float front = step(w.z, cameraPosition.z);
-        w.z += front > 0.5 ? 2.3 : -2.3;
-        vec4 v = viewMatrix * vec4(w, 1.0);
-        vC = mix(vec3(0.9, 0.06, 0.05), vec3(1.0, 0.86, 0.68), front) * (0.25 + 0.75 * uNight) * exp(v.z * 0.008) * (1.0 - uStudio);
-        v.xy += position.xy * vec2(4.6, 2.4);
-        gl_Position = projectionMatrix * v;
-      }`,
-    fragmentShader: /* glsl */ `
-      ${COMMON} varying vec2 vUv; varying vec3 vC;
-      void main() {
-        vec2 p = vUv * vec2(4.6, 2.4);
-        float a = exp(-length(p - vec2(0.7, 0.0)) * 4.5) + exp(-length(p + vec2(0.7, 0.0)) * 4.5);
-        gl_FragColor = vec4(vC * a * 1.3 * smoothstep(0.5, 0.3, max(abs(vUv.x), abs(vUv.y))), 1.0);
-        ${END}
-      }`,
-  }), cars)
-  flare.renderOrder = 6
-  group.add(flare)
   return group
 }
 
@@ -316,7 +280,7 @@ function backdrop() {
     g.setIndex(idx)
     const m = new Mesh(g, new ShaderMaterial({
       uniforms: { ...shared, uLayer: { value: layer } },
-      vertexShader: `varying vec3 vW; void main() { vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`,
+      vertexShader: `varying vec3 vW; void main() { vW = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: /* glsl */ `
         ${COMMON} uniform float uLayer; varying vec3 vW;
         void main() {
@@ -328,7 +292,7 @@ function backdrop() {
           vec2 cell = floor(vW.xy * vec2(0.3, 0.42)), f = fract(vW.xy * vec2(0.3, 0.42)) - 0.5;
           float house = step(0.88, hash(cell + uLayer * 17.0)) * smoothstep(0.24, 0.05, length(f)) * smoothstep(60.0, 8.0, vW.y);
           c += house * vec3(1.0, 0.68, 0.36) * uNight * (0.9 - far * 0.5);
-          gl_FragColor = vec4(c * (1.0 - uStudio), 1.0);
+          gl_FragColor = vec4(c, 1.0);
           ${END}
         }`,
     }))
@@ -341,14 +305,14 @@ function backdrop() {
     buildSign('LA DRIVING SCHOOL', 14, (x) => hillTop(x + signX, FRONT) * 0.86 - 2).translate(signX, 0, FRONT.z + 7),
     new ShaderMaterial({
       uniforms: shared,
-      vertexShader: `varying vec3 vN, vW; void main() { vN = normal; vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`,
+      vertexShader: `varying vec3 vN, vW; void main() { vN = normal; vW = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: /* glsl */ `
         ${COMMON} varying vec3 vN, vW;
         void main() {
           float face = max(vN.z, 0.0);
           // Real floodlights at night, warm bounce from the west at sunset
           vec3 c = uAmbient * (0.5 + 0.5 * face) + uSun * uSunPower * 0.2 * (0.4 + face) + face * vec3(1.0, 0.95, 0.86) * uNight * 0.75;
-          gl_FragColor = vec4(mix(c, uFog, 0.12) * (1.0 - uStudio), 1.0);
+          gl_FragColor = vec4(mix(c, uFog, 0.12), 1.0);
           ${END}
         }`,
     }),
@@ -372,8 +336,8 @@ function backdrop() {
       void main() {
         vL = position * vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
         vN = mat3(instanceMatrix) * normal; vId = float(gl_InstanceID);
-        vW = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;
-        gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
+        vW = (instanceMatrix * vec4(position, 1.0)).xyz;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(vW, 1.0);
       }`,
     fragmentShader: /* glsl */ `
       ${COMMON} varying vec3 vW, vN, vL; flat varying float vId;
@@ -385,38 +349,58 @@ function backdrop() {
         vec2 f = fract(g);
         float pane = step(0.25, f.x) * step(0.3, f.y);
         c += pane * step(0.6, hash(floor(g) + vId * 5.1)) * vec3(1.0, 0.78, 0.5) * smoothstep(0.25, 1.0, uNight) * (0.15 + 0.5 * hash(floor(g) * 1.3 + vId));
-        gl_FragColor = vec4(c * (1.0 - uStudio), 1.0);
+        gl_FragColor = vec4(c, 1.0);
         ${END}
       }`,
   }), towers)
   group.add(city)
+
+  // Low hills all the way round, for when the car turns back
+  const N = 120, p: number[] = [], idx: number[] = []
+  for (let i = 0; i <= N; i++) {
+    const a = (i / N) * Math.PI * 2, R = 620, k = i === N ? 0 : i
+    const h = 34 + 16 * Math.sin(k * 0.31) * Math.sin(k * 0.13 + 1) + 7 * Math.sin(k * 0.9)
+    p.push(Math.sin(a) * R, -8, Math.cos(a) * R, Math.sin(a) * R, h, Math.cos(a) * R)
+    if (i < N) { const v = i * 2; idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2) }
+  }
+  const g = new BufferGeometry()
+  g.setAttribute('position', new BufferAttribute(new Float32Array(p), 3))
+  g.setIndex(idx)
+  const ring = new Mesh(g, new ShaderMaterial({
+    side: DoubleSide, uniforms: shared,
+    vertexShader: `varying vec3 vW; void main() { vW = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `${COMMON} varying vec3 vW; void main() { gl_FragColor = vec4(mix(uAmbient * 0.3, uFog, 0.62 + 0.3 * smoothstep(30.0, 0.0, vW.y)), 1.0); ${END} }`,
+  }))
+  ring.frustumCulled = false
+  group.add(ring)
+  group.scale.setScalar(4)
   return group
 }
 
 /* ---------------------------------------- things with a fixed place by the road */
 
-function panelMaterial(map: CanvasTexture, glow: number) {
+export function panelMaterial(map: CanvasTexture, glow: number) {
   return new ShaderMaterial({
     side: DoubleSide,
-    uniforms: { ...shared, uMap: { value: map }, uGlow: { value: glow } },
-    vertexShader: `${COMMON} varying vec2 vUv; varying vec3 vW; void main() { vUv = uv; vW = bend((modelMatrix * vec4(position, 1.0)).xyz); gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`,
+    uniforms: { ...shared, uMap: { value: map }, uLit: { value: glow } },
+    vertexShader: `${COMMON} varying vec2 vUv; varying vec3 vW; void main() { vUv = uv; vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`,
     fragmentShader: /* glsl */ `
-      ${COMMON} uniform sampler2D uMap; uniform float uGlow; varying vec2 vUv; varying vec3 vW;
+      ${COMMON} uniform sampler2D uMap; uniform float uLit; varying vec2 vUv; varying vec3 vW;
       void main() {
         vec3 t = gl_FrontFacing ? texture2D(uMap, vUv).rgb : vec3(0.05);
-        vec3 c = t * (uAmbient * 0.9 + uSun * uSunPower * 0.15 + uGlow * uNight);
+        vec3 c = t * (uAmbient * 0.9 + uSun * uSunPower * 0.15 + uLit * uNight);
         gl_FragColor = vec4(haze(c, vW), 1.0);
         ${END}
       }`,
   })
 }
-const steel = new ShaderMaterial({
+export const steel = new ShaderMaterial({
   uniforms: shared,
-  vertexShader: `${COMMON} varying vec3 vW, vN; void main() { vN = normal; vW = bend((modelMatrix * vec4(position, 1.0)).xyz); gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`,
+  vertexShader: `${COMMON} varying vec3 vW, vN; void main() { vN = normal; vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`,
   fragmentShader: `${COMMON} varying vec3 vW, vN; void main() { gl_FragColor = vec4(haze(uAmbient * (0.2 + 0.2 * abs(vN.x)), vW), 1.0); ${END} }`,
 })
 
-function canvas(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
+export function canvas(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
   const el = document.createElement('canvas')
   el.width = w
   el.height = h
@@ -426,7 +410,7 @@ function canvas(w: number, h: number, draw: (c: CanvasRenderingContext2D) => voi
   t.anisotropy = 8
   return t
 }
-const FONT = '"Overpass Variable", Overpass, sans-serif'
+export const FONT = '"Overpass Variable", Overpass, sans-serif'
 
 export function wrapText(c: CanvasRenderingContext2D, text: string, width: number) {
   const lines = ['']
@@ -438,8 +422,16 @@ export function wrapText(c: CanvasRenderingContext2D, text: string, width: numbe
   return lines
 }
 
-/** An overhead freeway sign that names the next part of the page. */
-export function createGantry(title: string, detail: string) {
+/** Draws one line of text and makes it smaller until it fits. Nothing painted in the city may run off its sign. */
+export function fitText(c: CanvasRenderingContext2D, text: string, x: number, y: number, width: number, size: number, weight = 800) {
+  do c.font = `${weight} ${size}px ${FONT}`
+  while (c.measureText(text).width > width && (size -= 2) > 10)
+  c.fillText(text, x, y)
+  return size
+}
+
+/** An overhead freeway sign over the northbound lanes. */
+function createGantry(title: string, detail: string) {
   const map = canvas(1024, 384, (c) => {
     c.fillStyle = '#006b54'
     c.fillRect(0, 0, 1024, 384)
@@ -449,10 +441,8 @@ export function createGantry(title: string, detail: string) {
     c.roundRect(16, 16, 992, 352, 34)
     c.stroke()
     c.fillStyle = '#f4f7f2'
-    c.font = `800 134px ${FONT}`
-    c.fillText(title, 64, 176)
-    c.font = `600 76px ${FONT}`
-    c.fillText(detail, 64, 300)
+    fitText(c, title, 64, 176, 896, 134)
+    fitText(c, detail, 64, 300, 896, 80, 650)
   })
   const g = new Group()
   const panel = new Mesh(new PlaneGeometry(8.4, 3.15).translate(4.4, 6.9, 0.25), panelMaterial(map, 0.95))
@@ -467,8 +457,6 @@ export function createGantry(title: string, detail: string) {
   return g
 }
 
-export interface Review { quote: string; title: string; author: string }
-
 const POSTERS = [
   { sky: ['#ffb35c', '#f0697a'], ink: '#2b1038' },
   { sky: ['#f7c948', '#f08a24'], ink: '#231436' },
@@ -476,8 +464,8 @@ const POSTERS = [
   { sky: ['#f4f1ea', '#f9b8a0'], ink: '#3a1639' },
 ]
 
-export function createBillboard(review: Review, index: number, portrait: boolean) {
-  const [w, h] = portrait ? [900, 1100] : [1600, 800]
+function createBillboard(review: Review, index: number) {
+  const [w, h] = [1600, 800]
   const look = POSTERS[index % POSTERS.length]
   const map = canvas(w, h, (c) => {
     const g = c.createLinearGradient(0, 0, 0, h)
@@ -494,7 +482,7 @@ export function createBillboard(review: Review, index: number, portrait: boolean
     c.lineTo(w * 0.5, h)
     c.fill()
     c.fillStyle = look.ink
-    let size = portrait ? 104 : 118
+    let size = 118
     let lines: string[]
     do {
       c.font = `800 ${size}px ${FONT}`
@@ -502,10 +490,9 @@ export function createBillboard(review: Review, index: number, portrait: boolean
       size -= 4
     } while (lines.length * size * 1.04 > h - 260)
     lines.forEach((l, i) => c.fillText(l, 70, 70 + size + i * size * 1.06))
-    c.font = `600 ${portrait ? 52 : 50}px ${FONT}`
-    c.fillText(review.author, 70, h - 70)
+    fitText(c, review.author, 70, h - 70, w * 0.4, 50, 600)
   })
-  const [W, H] = portrait ? [6.4, 7.8] : [11, 5.5]
+  const [W, H] = [11, 5.5]
   const g = new Group()
   g.add(
     new Mesh(new PlaneGeometry(W, H).translate(0, 3.2 + H / 2, 0.16), panelMaterial(map, 1.15)),
@@ -519,38 +506,116 @@ export function createBillboard(review: Review, index: number, portrait: boolean
   return g
 }
 
-/* --------------------------------------------------------------------- world */
+/* ------------------------------------------------------- signals and stop signs */
 
-export class World {
+const LAMPS: Record<Lamp, [on: Color, index: number]> = { stop: [new Color('#ff2a1a'), 0], slow: [new Color('#ffb21e'), 1], go: [new Color('#22ffa0'), 2] }
+
+/** Traffic lights along the main avenue. Each arriving street gets a mast on the far side. */
+class Signals {
   readonly group = new Group()
-  /** Hills, sign and skyline. Phones see them lower, clear of the headline. */
-  readonly backdrop = backdrop()
-  /** Objects at a fixed distance along the drive. */
-  private stops: { object: Object3D; at: number }[] = []
+  private readonly heads: { row: number; ns: boolean; at: number }[] = []
+  private readonly lamps: InstancedMesh
+  private readonly shown = new Map<string, Lamp>()
+  private readonly off = new Color('#120d0b')
 
   constructor() {
-    const rand = seeded(20413)
-    this.group.add(this.backdrop, buildings(rand), palms(rand), lamps(), traffic(rand))
-  }
-
-  addStop(object: Object3D, at: number) {
-    this.stops.push({ object, at })
-    this.group.add(object)
-  }
-
-  removeStop(object: Object3D) {
-    this.stops = this.stops.filter((s) => s.object !== object)
-    this.group.remove(object)
-  }
-
-  /** Tells the roadside where the billboards are, plus a gap that keeps the hillside sign in view at the start. */
-  update(dist: number, studio: number, boards: { object: Object3D; at: number }[]) {
-    this.group.visible = studio < 0.97
-    boards.forEach((b, i) => shared.uBoards.value[i].set(dist - b.at, Math.sign(b.object.position.x)))
-    shared.uBoards.value[4].set(dist - 38, 1)
-    for (const s of this.stops) {
-      s.object.position.z = dist - s.at
-      s.object.visible = s.object.position.z > -230 && s.object.position.z < 24 && studio < 0.98
+    const masts: Matrix4[] = [], discs: Matrix4[] = []
+    for (const r of ROWS) for (let q = 0; q < 4; q++) {
+      // q quarter turns to the left of northbound; no mast where no street arrives
+      if ((q === 0 && r === 0) || (q === 2 && r === -3)) continue
+      const base = new Matrix4().makeTranslation(0, 0, r * BLOCK_Z).multiply(new Matrix4().makeRotationY((q * Math.PI) / 2))
+      masts.push(base.clone())
+      this.heads.push({ row: r, ns: q % 2 === 0, at: discs.length })
+      for (const x of [3.6, 11.2]) for (let i = 0; i < 3; i++) {
+        discs.push(base.clone().multiply(new Matrix4().makeTranslation(x, (x > 5 ? 3.5 : 6.3) - i * 0.4, -11.6 + 0.24)))
+      }
     }
+    const head = (x: number, y: number) => new BoxGeometry(0.46, 1.36, 0.36).translate(x, y - 0.4, -11.6)
+    this.group.add(instanced(mergeGeometries([
+      new CylinderGeometry(0.09, 0.13, 6.8, 8).translate(11.6, 3.4, -11.6).toNonIndexed(),
+      new CylinderGeometry(0.06, 0.08, 8.3, 6).rotateZ(Math.PI / 2).translate(7.5, 6.6, -11.75).toNonIndexed(),
+      head(3.6, 6.3).toNonIndexed(), head(11.2, 3.5).toNonIndexed(),
+    ]), instancedSteel, masts))
+    this.lamps = instanced(new CircleGeometry(0.15, 18), new ShaderMaterial({
+      vertexShader: 'varying vec3 vC; varying vec2 vUv; void main() { vC = instanceColor; vUv = uv - 0.5; gl_Position = projectionMatrix * viewMatrix * instanceMatrix * vec4(position, 1.0); }',
+      fragmentShader: `varying vec3 vC; varying vec2 vUv; void main() { gl_FragColor = vec4(vC * (1.7 - length(vUv) * 1.6), 1.0); ${END} }`,
+    }), discs)
+    discs.forEach((_, i) => this.lamps.setColorAt(i, this.off))
+    this.group.add(this.lamps)
+  }
+
+  update(time: number) {
+    for (const h of this.heads) {
+      const now = signal(h.row, h.ns, time), key = `${h.at}`
+      if (this.shown.get(key) === now) continue
+      this.shown.set(key, now)
+      const [color, lit] = LAMPS[now]
+      for (let i = 0; i < 6; i++) this.lamps.setColorAt(h.at + i, i % 3 === lit ? color : this.off)
+      this.lamps.instanceColor!.needsUpdate = true
+    }
+  }
+}
+
+const instancedSteel = new ShaderMaterial({
+  uniforms: shared,
+  vertexShader: `${COMMON} varying vec3 vW, vN; void main() { vN = mat3(instanceMatrix) * normal; vW = (instanceMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`,
+  fragmentShader: `${COMMON} varying vec3 vW, vN; void main() { gl_FragColor = vec4(haze(uAmbient * (0.2 + 0.2 * abs(vN.x)), vW), 1.0); ${END} }`,
+})
+
+function stopSigns() {
+  const map = canvas(256, 256, (c) => {
+    const eight = (r: number) => { c.beginPath(); for (let i = 0; i < 8; i++) c.lineTo(128 + r * Math.cos((i + 0.5) * Math.PI / 4), 128 + r * Math.sin((i + 0.5) * Math.PI / 4)); c.closePath(); c.fill() }
+    c.fillStyle = '#c1121f'; c.fillRect(0, 0, 256, 256)
+    c.fillStyle = '#f7f7f2'; eight(130)
+    c.fillStyle = '#c1121f'; eight(119)
+    c.fillStyle = '#f7f7f2'; c.textAlign = 'center'
+    fitText(c, 'STOP', 128, 158, 176, 90)
+  })
+  const list: Matrix4[] = []
+  for (const col of [-1, 1]) for (const r of ROWS) for (let q = 0; q < 4; q++) {
+    if ((q === 0 && r === 0) || (q === 2 && r === -3) || (q === 1 && col === 1) || (q === 3 && col === -1)) continue
+    list.push(new Matrix4().makeTranslation(col * BLOCK_X, 0, r * BLOCK_Z).multiply(new Matrix4().makeRotationY((q * Math.PI) / 2)).multiply(new Matrix4().makeTranslation(10.5, 0, 14.6)))
+  }
+  const face = new ShaderMaterial({
+    side: DoubleSide, uniforms: { ...shared, uMap: { value: map } },
+    vertexShader: `${COMMON} varying vec2 vUv; varying vec3 vW; void main() { vUv = uv; vW = (instanceMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`,
+    fragmentShader: `${COMMON} uniform sampler2D uMap; varying vec2 vUv; varying vec3 vW; void main() { vec3 t = gl_FrontFacing ? texture2D(uMap, vUv).rgb : vec3(0.12); gl_FragColor = vec4(haze(t * (uAmbient * 0.9 + uSun * uSunPower * 0.15 + 0.55 * uNight), vW), 1.0); ${END} }`,
+  })
+  const g = new Group()
+  g.add(
+    instanced(new CircleGeometry(0.52, 8, Math.PI / 8).translate(0, 2.7, 0.05), face, list),
+    instanced(new CylinderGeometry(0.04, 0.04, 3, 6).translate(0, 1.5, 0), instancedSteel, list),
+  )
+  return g
+}
+
+/* ---------------------------------------------------------------------- city */
+
+export class City {
+  readonly group = new Group()
+  /** Everything too solid to walk or look through. */
+  readonly solids: Rect[] = []
+  /** Hills, sign and skyline. They follow the car most of the way, so they never come close. */
+  private readonly backdrop = backdrop()
+  private readonly signals = new Signals()
+  private readonly palms: InstancedMesh
+  private readonly allPalms: number
+
+  constructor(reviews: Review[]) {
+    const rand = seeded(20413)
+    this.palms = palms(rand)
+    this.allPalms = this.palms.count
+    this.group.add(this.backdrop, buildings(rand, this.solids), this.palms, lamps(), this.signals.group, stopSigns())
+    const stand = (o: Group, x: number, z: number, yaw = 0) => { o.position.set(x, 0, z); o.rotation.y = yaw; this.group.add(o) }
+    stand(createGantry('LA Customs', 'Next right, drive in'), 0, -238)
+    stand(createGantry('Parking practice', 'Right curb ahead'), 0, -446)
+    reviews.slice(0, BOARDS.length).forEach((r, i) => stand(createBillboard(r, i), BOARDS[i].x, BOARDS[i].z, BOARDS[i].yaw))
+  }
+
+  thin(share: number) { this.palms.count = Math.round(this.allPalms * share) }
+
+  update(time: number, x: number, z: number) {
+    this.backdrop.position.set(x * 0.75, 0, z * 0.75)
+    this.signals.update(time)
   }
 }

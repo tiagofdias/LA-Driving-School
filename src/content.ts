@@ -1,4 +1,4 @@
-import type { Review } from './engine/world'
+export interface Review { quote: string; title: string; author: string }
 
 export const SCHOOL = {
   name: 'LA Driving School',
@@ -12,13 +12,7 @@ export const STEPS = [
   { title: 'We pick you up', text: 'Every plan includes pick up and drop off, so your first lesson starts at your own front door.' },
   { title: 'Learn the rules', text: 'Start in a supportive classroom with an expert instructor, then put what you learned into action on the road.' },
   { title: 'Drive real streets', text: 'Quiet residential blocks first, busy business districts next. Your instructor is beside you the whole way.' },
-  { title: 'Reverse, park, read the signs', text: 'The part everyone worries about. Watch how it is done up ahead, then try it yourself on this page.' },
-]
-
-export const MANOEUVRE = [
-  { title: 'Pull up alongside', text: 'Stop level with the car in front of the space.' },
-  { title: 'Full lock, reverse slowly', text: 'Turn toward the curb and let the back of the car swing in.' },
-  { title: 'Swap locks and straighten', text: 'Turn the other way as the nose clears the bumper ahead.' },
+  { title: 'Reverse, park, read the signs', text: 'The part everyone worries about. Practice it here first, in the 3D city, then do it for real.' },
 ]
 
 export const REVIEWS: Review[] = [

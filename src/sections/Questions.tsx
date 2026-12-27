@@ -1,7 +1,7 @@
 import { FAQ, SCHOOL } from '../content'
 
 export const Questions = () => (
-  <section className="questions" id="questions" data-stop="faq" aria-labelledby="questions-title">
+  <section className="questions" id="questions" aria-labelledby="questions-title">
     <div className="questions-panel">
       <div>
         <h2 id="questions-title">Questions before you go</h2>

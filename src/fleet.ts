@@ -53,11 +53,41 @@ export const FLEET: Vehicle[] = [
 ]
 
 export const PAINTS = [
-  { id: 'signal', name: 'Signal yellow', hex: '#ffb700' },
-  { id: 'coral', name: 'Sunset coral', hex: '#f2452f' },
-  { id: 'guide', name: 'Freeway green', hex: '#007a5e' },
-  { id: 'pacific', name: 'Pacific blue', hex: '#0d4fb8' },
-  { id: 'pearl', name: 'Pearl white', hex: '#eef0ee' },
-  { id: 'midnight', name: 'Midnight', hex: '#0c0d12' },
+  { name: 'Signal yellow', hex: '#ffb700' },
+  { name: 'Sunset coral', hex: '#f2452f' },
+  { name: 'Freeway green', hex: '#007a5e' },
+  { name: 'Pacific blue', hex: '#0d4fb8' },
+  { name: 'Jacaranda', hex: '#6a3fc4' },
+  { name: 'Pearl white', hex: '#eef0ee' },
+  { name: 'Midnight', hex: '#0c0d12' },
 ] as const
-export type PaintId = (typeof PAINTS)[number]['id']
+export const RIMS = [
+  { name: 'Black', hex: '#101114' },
+  { name: 'Silver', hex: '#c9ced4' },
+  { name: 'Gold', hex: '#d29a2e' },
+  { name: 'Bronze', hex: '#7c5236' },
+  { name: 'White', hex: '#f2f2f0' },
+] as const
+export const GLOWS = [
+  { name: 'Off', hex: '' },
+  { name: 'Mint', hex: '#1dffa2' },
+  { name: 'Pink', hex: '#ff2f8a' },
+  { name: 'Blue', hex: '#2f7bff' },
+  { name: 'Violet', hex: '#9a3dff' },
+  { name: 'Amber', hex: '#ff9a1d' },
+] as const
+export const FINISHES = ['Gloss', 'Satin', 'Matte', 'Chrome'] as const
+export const HEIGHTS = ['Low', 'Stock', 'High'] as const
+
+/** Everything LA Customs can change. */
+export interface Build {
+  paint: string
+  finish: (typeof FINISHES)[number]
+  rims: string
+  glow: string
+  wing: boolean
+  height: (typeof HEIGHTS)[number]
+  sign: boolean
+  plate: string
+}
+export const STOCK: Build = { paint: PAINTS[0].hex, finish: 'Gloss', rims: RIMS[0].hex, glow: '', wing: false, height: 'Stock', sign: true, plate: 'LA DRIVE' }

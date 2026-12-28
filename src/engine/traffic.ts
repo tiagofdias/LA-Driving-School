@@ -63,9 +63,12 @@ function lap(c0: number, c1: number, r0: number, r1: number): Loop {
 }
 
 const PAINTS = ['#c9ccd1', '#1b1d22', '#8b1f24', '#1f3f73', '#e9e6df', '#4b5058', '#0f4f41', '#b98a2e', '#6e7175', '#33373d', '#dadcd8', '#7b2f1c'].map((c) => new Color(c))
-const MOVING = 18, ROOM = 34, SEEN = 165, NEAR = 55
+const MOVING = 18, ROOM = 34, SEEN = 165, NEAR = 42
 /** The speed that keeps a safe distance to something `gap` metres ahead. */
 const follow = (gap: number) => Math.max(0, gap - 6.6) * 0.9
+
+/** What drives around: mclaren, aventador, centenario, ghost and porsche, in the order of the file. */
+const MIX = [0, 0, 1, 1, 2, 3, 3, 3, 4, 4, 4, 4]
 
 export class Traffic {
   readonly group = new Group()
@@ -93,12 +96,17 @@ export class Traffic {
     const materials = models.map((t) => this.material(t))
     this.bodies = [...models, ...models].map((t, i) => {
       const far = i >= models.length, geometry = far ? t.far : t.geometry
-      const mesh = new InstancedMesh(geometry, materials[i % models.length], ROOM)
-      const paint = new InstancedBufferAttribute(new Float32Array(ROOM * 4), 4), state = new InstancedBufferAttribute(new Float32Array(ROOM * 4), 4)
+      const mesh = new InstancedMesh(geometry, materials[i % models.length], ROOM * 2)
+      const paint = new InstancedBufferAttribute(new Float32Array(ROOM * 8), 4), state = new InstancedBufferAttribute(new Float32Array(ROOM * 8), 4)
       for (const a of [paint, state, mesh.instanceMatrix]) a.setUsage(DynamicDrawUsage)
       geometry.setAttribute('aPaint', paint)
       geometry.setAttribute('aState', state)
-      mesh.castShadow = !far
+      // The simple cars also throw the shadows of the detailed ones, which follow them in the list
+      mesh.castShadow = far
+      if (far) {
+        mesh.onBeforeShadow = () => { mesh.count = this.bodies[i].n + this.bodies[i - models.length].n }
+        mesh.onAfterShadow = () => { mesh.count = this.bodies[i].n }
+      }
       mesh.receiveShadow = true
       mesh.frustumCulled = false
       this.group.add(mesh)
@@ -197,7 +205,7 @@ export class Traffic {
 
   make(change: Partial<Other>): Other {
     return {
-      model: Math.floor(this.rand() * 2.2), paint: pick(PAINTS, this.rand), loop: null, s: 0, v: 0, pose: { x: 0, z: 0, yaw: 0 }, roll: 0, brake: 0, waited: 0, cleared: -1, stunned: 0,
+      model: pick(MIX, this.rand), paint: pick(PAINTS, this.rand), loop: null, s: 0, v: 0, pose: { x: 0, z: 0, yaw: 0 }, roll: 0, brake: 0, waited: 0, cleared: -1, stunned: 0,
       shift: 0, shiftTo: 0, cruise: 9.5 + this.rand() * 2.2, blink: 0, ...change,
     }
   }
@@ -335,6 +343,11 @@ export class Traffic {
       this.blob.setMatrixAt(all++, this.m)
       if (c.loop) this.flare.setMatrixAt(lit++, this.m)
       if (c.siren) { this.bar.visible = true; this.bar.position.set(pose.x, 0, pose.z); this.bar.rotation.y = pose.yaw }
+    }
+    const half = this.bodies.length / 2
+    for (let k = 0; k < half; k++) {
+      const near = this.bodies[k], far = this.bodies[k + half]
+      for (let i = 0; i < near.n; i++) { near.mesh.getMatrixAt(i, this.m); far.mesh.setMatrixAt(far.n + i, this.m) }
     }
     for (const b of this.bodies) { b.mesh.count = b.n; for (const a of [b.mesh.instanceMatrix, b.paint, b.state]) a.needsUpdate = true }
     this.blob.count = all

@@ -26,6 +26,8 @@ const CARS = {
     ratio: (part, mat) => part.startsWith('wheel') ? (/JANTE/.test(mat) ? 0.12 : 0.15) : /paint/.test(mat) ? 0.42 : /plastique|chrome|MIROR|Carbon/.test(mat) ? 0.22 : 0.2,
     skip: /pneu|Display|LOGO|CENTENARIO|Vents|Plastic_Dash|Seat_Belt|Steering_Wheel_Logo|material_19|Material\.01[34]|material_2[1457]|CUIR|PLAS$/,
   },
+  ghost: { ratio: (part, mat) => part.startsWith('wheel') ? 0.3 : mat === 'paint' ? 0.32 : 0.16, skip: /^int_|_glass_shad$|inner|beam|^brake_shad/ },
+  porsche: { ratio: (part, mat) => part.startsWith('wheel') ? 0.16 : mat === 'paint' ? 0.2 : 0.12, skip: /^(glass|logo|license|Material\.001)$/ },
 }
 /** The same car for the distance: only the triangles that still matter there. */
 function far(car, triangles) {
@@ -54,7 +56,7 @@ for (const [name, spec] of Object.entries(CARS)) {
   for (const node of parts) for (const prim of node.getMesh().listPrimitives()) {
     const m = prim.getMaterial(), mat = m?.getName() ?? '', key = m
     const uv = prim.getAttribute('TEXCOORD_0'), t = m?.getBaseColorTexture()
-    let tile = !!uv && !!t && mat !== 'paint' && !/glass|GLS|Glass/.test(mat), lo = [0, 0], hi = [1, 1]
+    let tile = !!uv && !!t && mat !== 'paint' && !/glass|GLS|Glass|windshield|^window$/.test(mat), lo = [0, 0], hi = [1, 1]
     if (tile) { lo = uv.getMinNormalized([]); hi = uv.getMaxNormalized([]); if (hi[0] - lo[0] > 1.02 || hi[1] - lo[1] > 1.02) tile = false }
     let look = looks.get(key)
     if (!look) {
@@ -71,8 +73,8 @@ for (const [name, spec] of Object.entries(CARS)) {
         }
       }
       if (m?.getMetallicRoughnessTexture()) { look.rough = 0.4; look.metal = Math.min(look.metal, 0.5) }
-      if (/glass|GLS/i.test(mat)) Object.assign(look, { color: [0.012, 0.014, 0.017], rough: 0.04, metal: 0, cell: null, mean: null, glass: true })
-      if (/tyre|tire|pneu/i.test(mat)) Object.assign(look, { color: [0.018, 0.018, 0.02], rough: 0.9, metal: 0, mean: null, cell: look.cell })
+      if (/glass|GLS|windshield|^window$/i.test(mat)) Object.assign(look, { color: [0.012, 0.014, 0.017], rough: 0.04, metal: 0, cell: null, mean: null, glass: true })
+      if (/tyre|tire|pneu|rubber/i.test(mat)) Object.assign(look, { color: [0.018, 0.018, 0.02], rough: 0.9, metal: 0, mean: null, cell: look.cell })
       if (/rims|JANTE/i.test(mat)) Object.assign(look, { rough: 0.3, metal: 0.8 })
       if (/silver|chrome|mirror|MIROR/i.test(mat)) Object.assign(look, { rough: 0.2, metal: 0.9 })
       if (/black|mesh|carbon|plastique|Material$/i.test(mat)) Object.assign(look, { metal: Math.min(look.metal, 0.3), rough: Math.max(look.rough, 0.35) })
@@ -99,7 +101,7 @@ for (const [name, spec] of Object.entries(CARS)) {
         const n = [0, 1, 2].map((k) => world[k] * v[0] + world[4 + k] * v[1] + world[8 + k] * v[2]), l = Math.hypot(...n) || 1
         out.P.push(...p); out.N.push(...n.map((x) => x / l))
         // Lamps: the red ones by name, or by where they sit when a model keeps all lights in one material
-        const lamp = /^lights$/.test(mat), red = /LIGT_RED/.test(mat) || (lamp && p[2] > 0) ? 1 : 0, white = /LIGT_BLC/.test(mat) || (lamp && p[2] < 0) ? 1 : 0
+        const lamp = /^lights$/.test(mat), red = /LIGT_RED|tailight_red/.test(mat) || (mat === 'tex_shiny' && p[2] > 1.6) || (lamp && p[2] > 0) ? 1 : 0, white = /LIGT_BLC|^ext_light|^small_light/.test(mat) || (lamp && p[2] < 0) ? 1 : 0
         out.F.push(look.rough, look.metal, red, white)
         out.C.push(...(paint ? [1, 1, 1, 1] : [...color, 0]))
         out.A.push(wheel ? 1 : 0, at[1], at[2])

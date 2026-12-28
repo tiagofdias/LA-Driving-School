@@ -21,10 +21,13 @@ export interface Assets {
 }
 
 /** Everyone who can turn up in the city. */
-export const CAST = ['examiner', 'instructor', 'desk', 'mechanic', 'worker', 'w1', 'w2', 'w3', 'w4', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7'] as const
+export const CAST = ['examiner', 'instructor', 'desk', 'mechanic', 'worker', 'w1', 'w2', 'w3', 'w4', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7',
+  'w5', 'm8', 'w6', 'm9', 'w7', 'm10', 'w8', 'm11', 'w9', 'm12', 'w10', 'm13', 'guard', 'medic'] as const
 export type Role = (typeof CAST)[number]
 
 export const loadPerson = async (base: string, role: Role) => (await gltf.loadAsync(`${base}models/people/${role}.glb`)).scene
+
+export const loadProps = async (base: string) => (await gltf.loadAsync(`${base}models/props.glb`)).scene
 
 /** Loads the city before the first drive, so nothing big has to arrive while the car is moving. */
 export async function loadAssets(base: string, progress: (share: number) => void): Promise<Assets> {
@@ -59,7 +62,7 @@ export async function loadAssets(base: string, progress: (share: number) => void
       const parts = part(trees.scene, name), leaf = parts.find((m) => m.material.alphaTest > 0 || m.material.transparent || /leaf/i.test(m.material.name)) ?? parts[1], bark = parts.find((m) => m !== leaf)!
       return { bark: bark.geometry, leaf: leaf.geometry, barkMap: bark.material.map, leafMap: leaf.material.map }
     }),
-    traffic: ['mclaren', 'aventador', 'centenario'].map((name) => { const [m] = part(traffic.scene, name); return { name, geometry: m.geometry, far: part(traffic.scene, `${name}_far`)[0].geometry, map: m.material.map } }),
+    traffic: ['mclaren', 'aventador', 'centenario', 'ghost', 'porsche'].map((name) => { const [m] = part(traffic.scene, name); return { name, geometry: m.geometry, far: part(traffic.scene, `${name}_far`)[0].geometry, map: m.material.map } }),
     clips: new Map(clips.animations.map((clip) => [clip.name, { clip, speed: Number((clip.userData as { speed?: number }).speed ?? 0) }])),
     people: new Map<Role, Group>(people.map((g, i) => [FIRST_CAST[i], g])),
   }

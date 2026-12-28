@@ -10,6 +10,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "models": "node scripts/build-models.mjs",
+    "props": "node scripts/build-props.mjs",
+    "relief": "node scripts/build-relief.mjs",
     "people": "node scripts/build-people.mjs",
     "traffic": "node scripts/build-traffic.mjs",
     "trees": "node scripts/build-trees.mjs",

@@ -58,6 +58,11 @@
 .prompt:hover { background: #ffd65e; }
 .prompt kbd { margin-right: 0.6em; }
 
+/* Something hidden has turned up */
+.egg-slot { position: absolute; inset: calc(var(--header) + 1rem) var(--gutter) auto; display: grid; justify-items: center; }
+.egg { max-width: 27rem; padding: 0.95rem 1.5rem 0.75rem; border-radius: 1rem; background: #ffd34d; color: #221405; font-weight: 600; line-height: 1.35; text-align: center; text-wrap: balance; box-shadow: 0 0.8rem 2.4rem rgb(8 6 30 / 0.4); animation: raise 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.1); }
+.egg b { display: block; font-size: var(--step-1); font-weight: 850; line-height: 1.25; }
+
 /* Workshop */
 .customs { position: absolute; right: var(--gutter); top: 50%; translate: 0 -46%; display: grid; gap: 1.15rem; width: 23.5rem; padding: 1.7rem; border-radius: 1.15rem; background: rgb(12 14 20 / 0.84); pointer-events: auto; }
 .customs h2 { font-size: var(--step-2); }
@@ -189,6 +194,7 @@
   .gauges { flex-direction: row-reverse; }
   .speed { min-width: 0; }
   .prompt { bottom: 12.5rem; }
+  .egg-slot { top: 37%; }
   .lesson-leave { top: 11.5rem; bottom: auto; }
   [data-lesson] .dash { top: 8.6rem; }
 }

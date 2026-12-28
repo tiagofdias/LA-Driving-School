@@ -197,11 +197,11 @@ export class Car {
       m = p
     } else {
       // One texture fetch less per car, and no per-material sheen passes in motion.
-      if (/LIGT_RED|brakelight|Lanterna|RedGlass|Stoplight/i.test(m.name)) { m.emissive = new Color('#ff1a10'); this.red.push(m) }
+      if (/LIGT_RED|brakelight|Lanterna|RedGlass|Stoplight|tailight_red|^brake_light/i.test(m.name)) { m.emissive = new Color('#ff1a10'); this.red.push(m) }
       if (/^(rims|CRBN_JANTE)$/.test(m.name)) { this.rims.push(m); m.userData.map = m.map }
       // The Centenario wears its paint again on the splitter, the sills and a line around each tyre
       if (this.spec.id === 'centenario' && /^(Material|TIRE32)$/.test(m.name)) this.trim.push(m)
-      if (/LIGT_BLC/i.test(m.name)) { m.emissive = new Color('#ffeedd'); this.white.push(m) }
+      if (/LIGT_BLC|^Headlight$|^ext_light|^small_light/i.test(m.name)) { m.emissive = new Color('#ffeedd'); this.white.push(m) }
       if (m.transparent || m.opacity < 1) { m.depthWrite = false; if (/^(Glass|GLS_AR|material_31)$/.test(m.name)) this.glass.push({ m, opacity: m.opacity }) }
     }
     m.envMapIntensity = 1

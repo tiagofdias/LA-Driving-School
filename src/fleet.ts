@@ -1,4 +1,4 @@
-export type VehicleId = 'centenario' | 'mclaren' | 'aventador' | 'daytona' | 'avenger' | 'cb500x'
+export type VehicleId = 'centenario' | 'mclaren' | 'aventador' | 'porsche' | 'ghost' | 'concept' | 'daytona' | 'avenger' | 'cb500x'
 
 export interface Vehicle {
   id: VehicleId
@@ -34,6 +34,21 @@ export const FLEET: Vehicle[] = [
     id: 'aventador', name: 'Lamborghini Aventador Roadster', licence: 'Class C', file: 'aventador.glb', paintable: true,
     roof: 1.1, roofZ: 0.62, head: [0.76, 0.6, -1.95], tail: [0.74, 0.72, 2.25],
     credit: { author: '_Sheep19', url: 'https://sketchfab.com/3d-models/2013-lamborghini-aventador-lp700-4-roadster-dbd3e2ccdc2748af957c34310163d848', licence: 'CC BY 4.0' },
+  },
+  {
+    id: 'ghost', name: 'Rolls-Royce Ghost', licence: 'Class C', file: 'ghost.glb', paintable: true,
+    roof: 1.5, roofZ: 0.3, head: [0.72, 0.8, -2.4], tail: [0.74, 0.88, 2.5],
+    credit: { author: 'kurojishi', url: 'https://sketchfab.com/3d-models/rolls-royce-ghost-1f614e803fc24946b83bdc2dd9926d62', licence: 'CC BY 4.0' },
+  },
+  {
+    id: 'porsche', name: 'Porsche 911 Carrera 4S', licence: 'Class C', file: 'porsche.glb', paintable: true,
+    roof: 1.27, roofZ: 0.2, head: [0.74, 0.7, -1.85], tail: [0.72, 0.72, 2.1],
+    credit: { author: 'Karol Miklas', url: 'https://sketchfab.com/3d-models/free-porsche-911-carrera-4s-d01b254483794de3819786d93e0e1ebf', licence: 'CC BY-SA 4.0' },
+  },
+  {
+    id: 'concept', name: 'Concept GT', licence: 'Class C', file: 'concept.glb', paintable: true,
+    roof: 1.19, roofZ: 0.2, head: [0.76, 0.69, -2.05], tail: [0.6, 1.0, 1.85],
+    credit: { author: 'Eric Chadwick, Khronos Group', url: 'https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept', licence: 'CC BY 4.0' },
   },
   {
     id: 'daytona', name: 'Dodge Charger Daytona', licence: 'Class C', file: 'daytona.glb', paintable: false,

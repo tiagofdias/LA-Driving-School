@@ -23,6 +23,9 @@ const PEOPLE = {
   w1: ['Adults/Female_Adult_01', 0.45], w2: ['Adults/Female_Adult_03', 0.45], w3: ['Adults/Female_Adult_05', 0.45], w4: ['Adults/Female_Adult_11', 0.45],
   m1: ['Adults/Male_Adult_05', 0.45], m2: ['Adults/Male_Adult_07', 0.45], m3: ['Adults/Male_Adult_08', 0.45], m4: ['Adults/Male_Adult_09', 0.45],
   m5: ['Adults/Male_Adult_12', 0.45], m6: ['Adults/Male_Adult_16', 0.45], m7: ['Professions/Business_Male_02', 0.45],
+  w5: ['Adults/Female_Adult_06', 0.4], w6: ['Adults/Female_Adult_08', 0.4], w7: ['Adults/Female_Adult_13', 0.4], w8: ['Adults/Female_Adult_17', 0.4], w9: ['Adults/Female_Adult_12', 0.4], w10: ['Professions/Business_Female_02', 0.4],
+  m8: ['Adults/Male_Adult_04', 0.4], m9: ['Adults/Male_Adult_10', 0.4], m10: ['Adults/Male_Adult_17', 0.4], m11: ['Adults/Male_Adult_18', 0.4], m12: ['Professions/Delivery_Male_01', 0.4], m13: ['Adults/Male_Adult_01', 0.4],
+  guard: ['Professions/Security_Male_01', 0.4], medic: ['Professions/Medical_Female_01', 0.4],
 }
 const CLIPS = {
   idle_m: 'static/m_idle_neutral_01', idle_f: 'static/f_idle_neutral_01', look_m: 'static/m_idle_look_around_01',

@@ -7,6 +7,8 @@ const CreditList = () => (
     <ul>
       <li><a href="https://github.com/microsoft/Microsoft-Rocketbox">Microsoft Rocketbox</a>, the people and how they move, MIT license</li>
       <li><a href="https://github.com/dgreenheck/ez-tree">EZ-Tree</a> by Daniel Greenheck, the street trees, MIT license</li>
+      <li><a href="https://polyhaven.com/models">Poly Haven</a>, the furniture, tools and street furniture, CC0</li>
+      <li><a href="https://ambientcg.com">ambientCG</a>, walls, rooms and shop windows, CC0</li>
     </ul>
     <p>All models were simplified and compressed for the web.</p>
   </>

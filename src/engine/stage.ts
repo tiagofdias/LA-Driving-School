@@ -2,11 +2,13 @@ import { Color, DirectionalLight, Group, Mesh, MeshBasicMaterial, Object3D, Plan
 import type { Review } from '../content'
 import type { Assets } from './assets'
 import { Backdrop } from './backdrop'
-import { createBuildings } from './buildings'
+import { createBuildings, type Relief } from './buildings'
 import { Ground } from './ground'
+import { landmarks } from './landmarks'
 import type { Rect } from './map'
 import { createLight, mixLight, type Light } from './palette'
 import { Places } from './places'
+import { Props } from './props'
 import { shared } from './shared'
 import { createSky } from './sky'
 import { Street } from './street'
@@ -17,14 +19,16 @@ const SHADOW = { size: 2048, half: 46, away: 170 }
 export class Stage {
   readonly scene = new Scene()
   readonly ground: Ground
-  readonly places = new Places()
   /** Everything too solid to walk or look through. */
   readonly solids: Rect[] = []
+  readonly props = new Props(this.solids)
+  readonly places = new Places(this.props)
   readonly light: Light = createLight()
   look = 0
   private readonly street: Street
   private readonly city: Object3D[]
   private readonly backdrop: Backdrop
+  private readonly relief: Relief
   private readonly sun = new DirectionalLight('#fff', 1)
   private readonly pmrem: PMREMGenerator
   private readonly envScene = new Scene()
@@ -39,12 +43,13 @@ export class Stage {
   constructor(private readonly renderer: WebGLRenderer, assets: Assets, reviews: Review[]) {
     this.pmrem = new PMREMGenerator(renderer)
     this.ground = new Ground(assets.asphalt, assets.concrete)
-    this.street = new Street(reviews, assets, this.solids)
+    this.street = new Street(reviews, assets, this.solids, this.props)
     this.backdrop = new Backdrop(assets.facades)
     this.solids.push(...this.places.solids)
-    const buildings = createBuildings(assets.facades, this.solids)
-    this.city = [createSky(), this.backdrop.group, buildings, this.street.group]
-    this.scene.add(...this.city, this.places.group, this.ground.group, this.sun, this.sun.target)
+    const { group: buildings, relief } = createBuildings(assets.facades, this.solids)
+    this.relief = relief
+    this.city = [createSky(), this.backdrop.group, buildings, this.street.group, landmarks(this.solids)]
+    this.scene.add(...this.city, this.places.group, this.props.group, this.ground.group, this.sun, this.sun.target)
 
     const s = this.sun.shadow
     this.sun.castShadow = true
@@ -81,6 +86,8 @@ export class Stage {
   }
   /** Nothing of the city can be seen from the workshop while its door is down. */
   setCity(on: boolean) { for (const o of this.city) o.visible = on }
+
+  renameSign() { this.backdrop.rename() }
 
   setLook(i: number, now = false) {
     this.from = now ? i : this.look
@@ -140,6 +147,8 @@ export class Stage {
     this.sun.position.copy(this.focus).addScaledVector(d, SHADOW.away)
 
     this.backdrop.update(eye.x, eye.z)
+    this.relief.update(eye)
+    this.props.update(eye)
     this.street.update(time)
   }
 

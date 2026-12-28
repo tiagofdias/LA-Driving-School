@@ -1,9 +1,10 @@
-import { ACESFilmicToneMapping, Color, Frustum, MathUtils, Matrix4, PCFShadowMap, PerspectiveCamera, Sphere, Vector3, WebGLRenderer, type Light, type Mesh, type Object3D, type Texture } from 'three'
+import { ACESFilmicToneMapping, Color, Frustum, type Group, MathUtils, Matrix4, PCFShadowMap, PerspectiveCamera, Sphere, Vector3, WebGLRenderer, type Light, type Mesh, type Object3D, type Texture } from 'three'
 import type { Review } from '../content'
 import { FLEET, STOCK, type Build, type VehicleId } from '../fleet'
-import { CAST, loadAssets, loadPerson } from './assets'
+import { CAST, loadAssets, loadPerson, loadProps } from './assets'
 import { Car } from './car'
 import { Cones } from './cones'
+import { Eggs, type Found, type Trick } from './eggs'
 import { DrillRun, fits, IDLE, type DrillId, type DrillState } from './drills'
 import { Tyres } from './effects'
 import { allProps } from './events'
@@ -57,6 +58,8 @@ export interface Ui {
   drill: DrillState
   exam: ExamState
   waypoint: { x: number; z: number } | null
+  /** Something hidden that has just been found. */
+  egg: Found | null
 }
 export interface EngineOptions {
   canvas: HTMLCanvasElement
@@ -88,13 +91,18 @@ export class Engine {
   private exam!: Exam
   private line!: GuideLine
   private mark!: SpaceMark
+  /** The motorcycles in the school. Heavy models, so only there when someone could see them. */
+  private readonly bikes: Group[] = []
   private readonly tyres = new Tyres()
   private readonly cones = new Cones()
+  private readonly eggs = new Eggs((found, trick) => this.reveal(found, trick))
+  private eggLeft = 0
+  private party = false
   private ready = false
 
   private readonly ui: Ui = {
     mode: 'drive', intro: true, veil: false, film: false, prompt: null, view: 'chase', vehicle: 'centenario', loading: true, build: { ...STOCK }, doors: false, look: 0, blink: 0,
-    drill: { ...IDLE }, exam: QUIET, waypoint: null,
+    drill: { ...IDLE }, exam: QUIET, waypoint: null, egg: null,
   }
 
   private time = 0
@@ -188,13 +196,13 @@ export class Engine {
     if (this.disposed) return
     this.stage = new Stage(this.renderer, assets, reviews)
     this.traffic = new Traffic(assets.traffic)
-    this.people = new People(assets, coarse ? 8 : 14)
+    this.people = new People(assets, coarse ? 8 : 20)
     this.exam = new Exam(this.traffic, this.people, this.cones)
     this.line = new GuideLine(this.stage.ground.guide)
     this.mark = new SpaceMark(this.stage.ground)
     const { scene } = this.stage
     this.traffic.seen = (x, z) => { this.ball.center.set(x, 0.7, z); return this.frustum.intersectsSphere(this.ball) }
-    scene.add(this.traffic.group, this.people.group, this.tyres.group, this.cones.mesh, this.line.mesh, this.mark.group, this.exam.props)
+    scene.add(this.traffic.group, this.people.group, this.tyres.group, this.cones.mesh, this.line.mesh, this.mark.group, this.exam.props, this.eggs.group)
     car.setBuild(this.ui.build)
     scene.add(car.group)
     this.car = car
@@ -215,6 +223,16 @@ export class Engine {
   /** The rest of the city, in small steps between frames: more people, the motorcycles, and the cars LA Customs can bring out. */
   private async finish(coarse: boolean) {
     const { base } = this.options, { people } = this
+    const props = await loadProps(base)
+    await this.upload(props)
+    if (this.disposed) return
+    const group = this.stage.props.fill(props)
+    this.stage.props.update(this.camera.position)
+    await this.renderer.compileAsync(group, this.camera, this.stage.scene)
+    await this.frameEnd()
+    if (this.disposed) return
+    this.sketch(group)
+    this.stage.props.group.add(group)
     for (const role of CAST) {
       if (people.has(role)) continue
       const scene = await loadPerson(base, role)
@@ -231,6 +249,7 @@ export class Engine {
       bike.group.rotation.y = b.yaw
       bike.update({ travel: 0, steer: 0.25, lights: 0, flare: 0, brake: 0, time: 0 })
       this.stage.scene.add(bike.group)
+      this.bikes.push(bike.group)
     }
     for (const v of FLEET) if (!v.bike && !this.disposed) await this.prepare(v.id)
   }
@@ -326,6 +345,7 @@ export class Engine {
     const down = e.type === 'keydown', key = KEYS[e.code]
     if (!down) { if (key) this.held.delete(key); return }
     if (this.reel && !e.repeat) this.hurry = 4
+    if (this.ready && !this.paused && !e.repeat && this.free) this.eggs.key(e.code)
     const el = e.target as HTMLElement
     if (!this.ready || this.paused || e.metaKey || e.ctrlKey || e.altKey || el.closest?.('input, textarea, select, [role="dialog"]')) return
     // Space and Enter belong to a focused button until the visitor starts to drive.
@@ -389,6 +409,16 @@ export class Engine {
     const views: View[] = this.car?.spec.seat ? ['chase', 'hood', 'inside'] : ['chase', 'hood']
     this.cut()
     this.emit({ view: views[(views.indexOf(this.ui.view) + 1) % views.length] })
+  }
+  /** Driving or walking about with nothing else going on. */
+  private get free() { return !this.ui.intro && !this.ui.veil && !this.ui.film && this.ui.mode !== 'customs' && !this.exam.state.active && !this.exam.state.report && !this.drill.state.id }
+  private reveal(egg: Found, trick?: Trick) {
+    this.eggLeft = 7
+    this.emit({ egg })
+    if (trick === 'gold') this.setBuild({ paint: '#d9a21b', rims: '#d9a21b', finish: 'Chrome', glow: '#ffb400' })
+    if (trick === 'sign') this.stage.renameSign()
+    if (trick === 'party') this.party = !this.party
+    if (trick === 'warp') { this.shake = 1; this.setLook(this.ui.look === 3 ? 1 : 3) }
   }
   nextLook() { this.setLook((this.ui.look + 1) % LOOKS.length) }
   private setLook(look: number, now = false) { this.stage.setLook(look, now); this.emit({ look }) }
@@ -754,6 +784,8 @@ export class Engine {
     const hard = h.has('gas') && d.speed > 0 && d.speed < 5 && mode === 'drive' && !this.careful
     this.slip = mode === 'drive' ? clamp(Math.abs(d.slide) / 5 + (h.has('hand') && Math.abs(d.speed) > 4 ? 0.4 : 0) + (hard ? 0.25 : 0) + (d.pull < -11 ? 0.3 : 0), 0, 1) : 0
     this.tyres.update(dt, d.pose, this.slip)
+    this.eggs.update(dt, this.time, d.pose, Math.abs(d.speed) * MPH, mode === 'drive' && h.has('left') !== h.has('right'), mode === 'walk' ? this.foot : null, this.free)
+    if (this.eggLeft > 0 && (this.eggLeft -= dt) <= 0) this.emit({ egg: null })
 
     if (berth && berth.t < 1) {
       const b = berth
@@ -850,6 +882,7 @@ export class Engine {
       const { glow } = this.ui.build
       if (glow && car.spec.paintable) { const c = new Color(glow); shared.uGlow.value.set(c.r, c.g, c.b, 0.9 + 1.5 * night) }
       else shared.uGlow.value.w = 0
+      if (this.party) { const c = new Color().setHSL((this.time * 0.45) % 1, 1, 0.5); shared.uGlow.value.set(c.r, c.g, c.b, 1.6 + Math.sin(this.time * 13) * 0.9) }
       shared.uCar.value.set(pose.x, pose.z, pose.yaw, lights * (1 - this.studio * 0.8))
     }
     this.travel = 0
@@ -872,6 +905,7 @@ export class Engine {
     this.focus.copy(this.look).sub(cam).setY(0)
     this.focus.setLength(mode === 'drive' && !this.careful ? 27 : 8).add(cam).setY(0)
     stage.update(dt, this.time, cam, this.focus, this.studio)
+    for (const b of this.bikes) b.visible = b.position.distanceToSquared(cam) < 45 * 45
 
     const mph = Math.abs(d.speed) * MPH, walking = mode === 'walk'
     const police = this.traffic.cars.find((c) => c.siren)

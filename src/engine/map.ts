@@ -44,6 +44,10 @@ export const BOARDS: { x: number; z: number; yaw: number }[] = [
   { x: 19, z: -172, yaw: -0.5 }, { x: -19, z: -270, yaw: 0.5 }, { x: 19, z: -346, yaw: -0.5 }, { x: -19, z: -556, yaw: 0.5 },
 ]
 
+/** Two places everybody knows: the round tower like a stack of records, and the shop with the big doughnut. */
+export const RECORDS = { x: -34, z: -372, r: 13 }
+export const DONUT = rect(18, 31, -432, -419)
+
 /** Stretches of roadside with no trees, lamps or shops. */
 export const CLEAR: { r: Rect; tall: boolean }[] = [
   { r: rect(8, 72, -142, -78), tall: true },
@@ -51,6 +55,8 @@ export const CLEAR: { r: Rect; tall: boolean }[] = [
   { r: rect(-76, -8, -148, -60), tall: true },
   { r: rect(8, 60, -308, -282), tall: true },
   { r: rect(8, 14, -340, -262), tall: false },
+  { r: rect(-50, -15, -384.8, -356), tall: true },
+  { r: rect(12, 36, -437, -414), tall: true },
   ...BOARDS.map((b) => ({ r: rect(b.x - 8, b.x + 8, b.z - 2, b.z + 24), tall: false })),
 ]
 export const isClear = (x: number, z: number, tall = false) => !CLEAR.some((c) => (c.tall || !tall) && inside(c.r, x, z))

@@ -11,5 +11,6 @@ export function preload(base: string) {
   }
   for (const m of MODELS) add(`${base}models/${m}.glb`, 'fetch')
   for (const f of ['color', 'shape']) add(`${base}textures/facade-${f}.webp`, 'fetch')
+  add(`${base}models/relief.bin`, 'fetch')
   for (const t of TEXTURES) add(`${base}textures/${t}.webp`, 'image')
 }

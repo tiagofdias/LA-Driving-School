@@ -1,4 +1,4 @@
-import { ACESFilmicToneMapping, Color, MathUtils, PCFShadowMap, PerspectiveCamera, Vector3, WebGLRenderer, WebGLRenderTarget, type Object3D } from 'three'
+import { ACESFilmicToneMapping, Color, Frustum, MathUtils, Matrix4, PCFShadowMap, PerspectiveCamera, Sphere, Vector3, WebGLRenderer, WebGLRenderTarget, type Object3D } from 'three'
 import type { Review } from '../content'
 import { FLEET, STOCK, type Build, type VehicleId } from '../fleet'
 import { loadAssets } from './assets'
@@ -9,7 +9,7 @@ import { Tyres } from './effects'
 import { allProps } from './events'
 import { Exam, QUIET, type ExamState } from './exam'
 import { GuideLine } from './ground'
-import { BAY_FLOOR, BLOCK_X, BLOCK_Z, CUSTOMS, findRoute, inside, LIMIT, nearest, offset, PARK_Z, REACH, SCHOOL, YARD, type P2, type Rect } from './map'
+import { BAY_FLOOR, BLOCK_X, BLOCK_Z, CUSTOMS, findRoute, inside, LIMIT, nearest, offset, onRoad, PARK_Z, REACH, SCHOOL, YARD, type P2, type Rect } from './map'
 import { LOOKS } from './palette'
 import { People, type Person } from './people'
 import { CAR, corners, Drive, MPH, placeFrom, walkClear, type Impact, type Pose } from './physics'
@@ -18,6 +18,9 @@ import { along, lotAt, turnIn } from './route'
 import { shared } from './shared'
 import { Stage } from './stage'
 import { Traffic } from './traffic'
+
+/** The way the street runs that a car stands on, in the direction the car faces. */
+const streetYaw = (p: Pose) => { const [dx, dz] = offset(p.x, p.z), base = Math.abs(dx) < Math.abs(dz) ? 0 : Math.PI / 2; return Math.cos(p.yaw - base) < 0 ? base + Math.PI : base }
 
 export type Mode = 'drive' | 'walk' | 'customs'
 export type View = 'chase' | 'hood' | 'inside'
@@ -174,6 +177,7 @@ export class Engine {
     this.exam = new Exam(this.traffic, this.people, this.cones)
     this.line = new GuideLine(this.stage.ground.guide)
     const { scene } = this.stage
+    this.traffic.seen = (x, z) => { this.ball.center.set(x, 0.7, z); return this.frustum.intersectsSphere(this.ball) }
     scene.add(this.traffic.group, this.people.group, this.tyres.group, this.cones.mesh, this.line.mesh, this.exam.props)
     bikes.forEach((bike, i) => {
       if (!bike) return
@@ -478,6 +482,7 @@ export class Engine {
       this.drill.start(id)
       this.cones.set(this.drill.drill.cones)
       this.drive.place(this.drill.drill.start)
+      if (id === 'parallel') this.traffic.makeRoom(this.drive.pose, 0, true)
       this.camYaw = this.drive.pose.yaw
       this.emit({ mode: 'drive', intro: false, prompt: null, view: 'chase', blink: 0, drill: { ...this.drill.state } })
     })
@@ -569,9 +574,25 @@ export class Engine {
     const moving = this.traffic.cars.filter((c) => Math.abs(c.pose.x - at.x) < 110 && Math.abs(c.pose.z - at.z) < 110).map((c) => ({ x: c.pose.x, z: c.pose.z, v: c.v }))
     if (this.ui.mode === 'drive') moving.push({ x: pose.x, z: pose.z, v: Math.abs(this.drive.speed) })
     this.people.update(part, this.time, at.x, at.z, moving, this.traffic.obstacles)
+    this.keepClear(part)
     this.traffic.update(part, this.time, pose)
     this.traffic.obstacles.length = 0
     this.folk = this.people.near(at.x, at.z, 7)
+  }
+
+  private readonly frustum = new Frustum()
+  private readonly ball = new Sphere(new Vector3(), 4)
+  private readonly sight = new Matrix4()
+  /** Seconds since the car last rolled back. */
+  private forward = 9
+
+  /** Nobody drives up behind a car that is parking or reversing. */
+  private keepClear(dt: number) {
+    const { pose, speed } = this.drive, { traffic } = this, drive = this.ui.mode === 'drive'
+    this.forward = speed < -0.3 ? 0 : this.forward + dt
+    this.frustum.setFromProjectionMatrix(this.sight.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse))
+    if (drive && (this.drill.state.id === 'parallel' || this.exam.maneuvering || this.forward < 4) && onRoad(pose.x, pose.z)) traffic.makeRoom(pose, streetYaw(pose))
+    else traffic.giveBack(pose)
   }
 
   private simulate(dt: number) {

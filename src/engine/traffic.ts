@@ -5,7 +5,7 @@ import type { TrafficModel } from './assets'
 import { Builder, pick, seeded } from './build'
 import { BLOCK_X, BLOCK_Z, broken, COLS, isClear, layLanes, MID_AVENUE, MID_STREET, offset, PARK_Z, ROWS, SCHOOL, signal, type P2 } from './map'
 import { world } from './materials'
-import { corners, type Pose } from './physics'
+import { corners, seenFrom, type Pose } from './physics'
 import { COMMON, END, shared } from './shared'
 
 interface Line { at: number; row: number; ns: boolean; lights: boolean }
@@ -34,6 +34,8 @@ export interface Other {
   siren?: boolean
   /** Told to stand still by an event. */
   hold?: boolean
+  /** Waits for the visitor to finish a maneuver. */
+  yields?: boolean
   gone?: boolean
 }
 export interface Obstacle { x: number; z: number; r: number }
@@ -49,6 +51,8 @@ export function stopsOf(path: P2[]): Line[] {
   }
   return stops
 }
+/** The point in the middle of the street next to someone, on a street that runs along `yaw`. */
+const middle = (p: Pose, yaw: number) => { const [dx, dz] = offset(p.x, p.z); return Math.abs(Math.cos(yaw)) > 0.7 ? { x: p.x - dx, z: p.z } : { x: p.x, z: p.z - dz } }
 /** A lap around some blocks that only ever turns right. */
 function lap(c0: number, c1: number, r0: number, r1: number): Loop {
   const W = c0 * BLOCK_X, E = c1 * BLOCK_X, S = r0 * BLOCK_Z, N = r1 * BLOCK_Z, mid = S - BLOCK_Z * 0.5
@@ -71,6 +75,10 @@ export class Traffic {
   obstacles: Obstacle[] = []
   /** A closed stretch of a right lane. Cars pass it on the left. */
   works: { x: number; z: number; ns: boolean; dir: number } | null = null
+  /** Is this place in the picture right now? */
+  seen: (x: number, z: number) => boolean = () => false
+  /** Cars taken off the road while the visitor needs it. */
+  private readonly away: Other[] = []
   private readonly rand = seeded(991)
   private readonly bodies: { mesh: InstancedMesh; paint: InstancedBufferAttribute; state: InstancedBufferAttribute; n: number }[]
   private readonly flare: InstancedMesh
@@ -236,8 +244,36 @@ export class Traffic {
     this.obstacles = []
     this.parked.length = 0
     this.park()
+    this.cars.push(...this.away.splice(0))
     for (let i = this.cars.length; i--;) if (!this.cars[i].loop?.closed) this.cars.splice(i, 1)
     for (const c of this.cars) c.shiftTo = 0
+  }
+
+  /**
+   * Keeps the visitor's side of the street free behind them, so there is room to reverse.
+   * Cars nobody can see are taken away, others wait at a distance. `yaw` is the way the street runs.
+   */
+  makeRoom(player: Pose, yaw: number, all = false) {
+    const street = { ...player, yaw }
+    for (let i = this.cars.length; i--;) {
+      const c = this.cars[i]
+      c.yields = false
+      if (!c.loop?.closed || Math.cos(c.pose.yaw - yaw) < 0.5) continue
+      const [right, ahead] = seenFrom(street, c.pose.x, c.pose.z), side = seenFrom({ ...middle(player, yaw), yaw }, c.pose.x, c.pose.z)[0]
+      if (Math.abs(right) > 12 || side < 0.4 || ahead < -80 || ahead > (all ? 45 : 5)) continue
+      if (all || !this.seen(c.pose.x, c.pose.z)) this.away.push(...this.cars.splice(i, 1))
+      else c.yields = ahead < -5
+    }
+  }
+  /** The maneuver is over. Cars come back where nobody is looking. */
+  giveBack(player: Pose) {
+    for (const c of this.cars) c.yields = false
+    for (let i = this.away.length; i--;) {
+      const c = this.away[i], { x, z } = c.pose
+      if (Math.hypot(x - player.x, z - player.z) < 60 || this.seen(x, z) || this.cars.some((o) => Math.hypot(o.pose.x - x, o.pose.z - z) < 16)) continue
+      c.v = Math.min(c.v, 6)
+      this.cars.push(...this.away.splice(i, 1))
+    }
   }
 
   /** Someone drove into a car. */
@@ -344,7 +380,7 @@ export class Traffic {
       if (gap < Infinity && !(i > this.cars.indexOf(c) && this.gap(o, c.pose.x, c.pose.z) < Infinity)) want = Math.min(want, follow(gap))
     })
     c.stunned = Math.max(0, c.stunned - dt)
-    if (c.stunned || c.hold) want = 0
+    if (c.stunned || c.hold || c.yields) want = 0
     const dv = Math.max(-9 * dt, Math.min(3 * dt, want - c.v))
     c.v = Math.max(0, c.v + dv)
     c.brake += ((dv < -1.2 * dt || c.v < 0.2 ? 1 : 0) - c.brake) * Math.min(1, dt * 12)

@@ -12,6 +12,9 @@ export const STREET = 9.7
 export const REACH = 11.3
 export const LAMP_GAP = 40
 export const LIMIT = 35
+/** Fire hydrants. Nobody may park within 15 feet of one. */
+export const HYDRANTS: P2[] = []
+export const byHydrant = (x: number, z: number) => HYDRANTS.some((h) => Math.hypot(h[0] - x, h[1] - z) < 7.2)
 
 export interface Rect { x0: number; x1: number; z0: number; z1: number }
 export type P2 = [number, number]
@@ -85,7 +88,8 @@ export const broken = { row: 9 }
 /** Lights stand along the main avenue. Every other crossing has stop signs. */
 export function signal(row: number, northSouth: boolean, time: number): Lamp {
   const t = (((time + row * 7 + (northSouth ? 0 : 15)) % CYCLE) + CYCLE) % CYCLE
-  return t < 11.5 ? 'go' : t < 14 ? 'slow' : 'stop'
+  // Yellow lasts 4.3 seconds, the California minimum for a street signed 35, then all sides are red for one
+  return t < 9.7 ? 'go' : t < 14 ? 'slow' : 'stop'
 }
 /** People may set off across an avenue just after the lights along the street turn green, and the other way round. */
 export const walkSign = (row: number, acrossAvenue: boolean, time: number) => {

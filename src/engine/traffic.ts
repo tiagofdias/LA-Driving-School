@@ -3,7 +3,7 @@ import {
 } from 'three'
 import type { TrafficModel } from './assets'
 import { Builder, pick, seeded } from './build'
-import { BLOCK_X, BLOCK_Z, broken, COLS, isClear, layLanes, MID_AVENUE, MID_STREET, offset, PARK_Z, ROWS, SCHOOL, signal, type P2 } from './map'
+import { BLOCK_X, BLOCK_Z, broken, byHydrant, COLS, isClear, layLanes, MID_AVENUE, MID_STREET, offset, PARK_Z, ROWS, SCHOOL, signal, type P2 } from './map'
 import { world } from './materials'
 import { corners, seenFrom, type Pose } from './physics'
 import { COMMON, END, shared } from './shared'
@@ -36,6 +36,8 @@ export interface Other {
   hold?: boolean
   /** Waits for the visitor to finish a maneuver. */
   yields?: boolean
+  /** Has pulled over for a siren. */
+  aside?: boolean
   gone?: boolean
 }
 export interface Obstacle { x: number; z: number; r: number }
@@ -206,13 +208,13 @@ export class Traffic {
     const add = (pose: Pose) => this.parked.push(this.make({ pose }))
     for (const c of COLS) for (const side of [-1, 1]) for (let z = PARK_Z - 98; z < 0; z += 7) {
       const x = c * BLOCK_X + side * 8.4
-      if (near(z, BLOCK_Z) < 27 || MID_AVENUE.some((m) => Math.abs(z - m) < 15) || !isClear(x + side * 2, z) || r() > (c === 0 ? 0.42 : 0.55)) continue
+      if (near(z, BLOCK_Z) < 27 || MID_AVENUE.some((m) => Math.abs(z - m) < 15) || !isClear(x + side * 2, z) || byHydrant(x, z) || r() > (c === 0 ? 0.42 : 0.55)) continue
       if (c === 0 && side > 0 && Math.abs(z - PARK_Z) < 30) continue
       add({ x: x + (r() - 0.5) * 0.16, z: z + (r() - 0.5) * 0.9, yaw: (side > 0 ? 0 : Math.PI) + (r() - 0.5) * 0.05 })
     }
     for (const row of ROWS) for (const side of [-1, 1]) for (let x = -BLOCK_X + 27; x < BLOCK_X; x += 7) {
       const z = row * BLOCK_Z + side * 8.4
-      if (near(x, BLOCK_X) < 27 || MID_STREET.some((m) => Math.abs(x - m) < 15) || !isClear(x, z + side * 2) || r() > 0.5) continue
+      if (near(x, BLOCK_X) < 27 || MID_STREET.some((m) => Math.abs(x - m) < 15) || !isClear(x, z + side * 2) || byHydrant(x, z) || r() > 0.5) continue
       add({ x: x + (r() - 0.5) * 0.9, z: z + (r() - 0.5) * 0.16, yaw: (side > 0 ? -1 : 1) * (Math.PI / 2) + (r() - 0.5) * 0.05 })
     }
     // Around the practice space, and outside the school
@@ -357,7 +359,7 @@ export class Traffic {
 
   /**
    * Is a car coming from the left, in the way of a right turn? `x, z` is at the line and `fx, fz` points over the crossing.
-   * With `time`, a car that stands at a green light counts too: it is about to set off.
+   * With `time`, a car that stands at a light counts too when it is green, or will be in a moment.
    */
   fromLeft(x: number, z: number, fx: number, fz: number, far: number, time?: number, except?: Other, player?: Pose) {
     const [ox, oz] = offset(x + fx * 14, z + fz * 14), cx = x + fx * 14 - ox, cz = z + fz * 14 - oz
@@ -365,8 +367,8 @@ export class Traffic {
       const dx = p.x - cx, dz = p.z - cz, along = dx * -fz + dz * fx
       return along > -far && along < 8 && Math.abs(dx * fx + dz * fz) < 10 && Math.sin(p.yaw) * fz - Math.cos(p.yaw) * fx > 0.7
     }
-    const green = time !== undefined && signal(Math.round(cz / BLOCK_Z), Math.abs(fx) > 0.7, time) === 'go'
-    return this.cars.some((o) => o !== except && (green || o.v > 1) && comes(o.pose)) || !!(player && this.playerMoves && comes(player))
+    const green = time !== undefined && [0, 3].some((s) => signal(Math.round(cz / BLOCK_Z), Math.abs(fx) > 0.7, time + s) === 'go')
+    return this.cars.some((o) => o !== except && (green || o.v > 1) && comes(o.pose)) || !!(player && (green || this.playerMoves) && comes(player))
   }
 
   private move(c: Other, loop: Loop, dt: number, time: number, player: Pose) {
@@ -387,8 +389,10 @@ export class Traffic {
       if (working && (lamp === 'go' || (lamp === 'slow' && gap < 7))) { c.waited = 0; continue }
       want = Math.min(want, Math.sqrt(Math.max(0, gap - 0.5) * 2 * 3.2))
       // California lets cars turn right on red after a full stop, when nobody is coming
-      const may = !working || (lamp === 'stop' && c.blink === -1 && !this.fromLeft(c.pose.x, c.pose.z, fx, fz, 42, time, c, player))
-      if (may && gap < 1.4 && c.v < 0.5) { c.waited += dt; if (c.waited > 1.1 && !((this.playerMoves || c.waited < 4.5) && Math.hypot(c.pose.x + fx * 16 - player.x, c.pose.z + fz * 16 - player.z) < 22)) { c.cleared = s.at; c.waited = 0 } }
+      const may = !working || (lamp === 'stop' && c.blink === -1 && !this.fromLeft(c.pose.x, c.pose.z, fx, fz, 60, time, c, player))
+      // At a stop sign they take turns: nobody sets off while another car is still on the crossing
+      const taken = () => { const [ox, oz] = offset(c.pose.x, c.pose.z), x = c.pose.x - ox, z = c.pose.z - oz; return !working && (((this.playerMoves || c.waited < 4.5) && Math.hypot(player.x - x, player.z - z) < 24) || this.cars.some((o) => o !== c && (o.cleared >= 0 || o.v > 3) && Math.hypot(o.pose.x - x, o.pose.z - z) < 23)) }
+      if (may && gap < 1.4 && c.v < 0.5) { c.waited += dt; if (c.waited > 1.1 && !taken()) { c.cleared = s.at; c.waited = 0 } }
     }
     if (c.cleared >= 0) { const past = closed ? (c.s - c.cleared + n) % n : c.s - c.cleared; if (past > 30 && past < 60) c.cleared = -1 }
 
@@ -396,6 +400,12 @@ export class Traffic {
     if (this.works && closed) {
       const w = this.works, along = w.ns ? (w.z - c.pose.z) * w.dir : (w.x - c.pose.x) * w.dir, across = w.ns ? Math.abs(c.pose.x - w.x) : Math.abs(c.pose.z - w.z)
       c.shiftTo = across < 5 && (w.ns ? fz : fx) * w.dir > 0.9 && along < 34 && along > -14 ? 3.5 : 0
+    }
+    // Everyone drives to the right and stops for a siren behind them, but never on a crossing
+    if (closed) {
+      const [ox, oz] = offset(c.pose.x, c.pose.z)
+      const siren = Math.max(Math.abs(ox), Math.abs(oz)) > 19 && this.cars.some((o) => { if (!o.siren || Math.cos(o.pose.yaw - c.pose.yaw) < 0.7) return false; const [right, ahead] = seenFrom(o.pose, c.pose.x, c.pose.z); return Math.abs(right) < 12 && ahead > -6 && ahead < 60 })
+      if (siren) { c.aside = true; c.shiftTo = -0.9; want = Math.min(want, c.shift < -0.7 ? 0 : 3) } else if (c.aside) { c.aside = false; c.shiftTo = 0 }
     }
     c.shift += Math.max(-1.9 * dt, Math.min(1.9 * dt, c.shiftTo - c.shift)) * Math.min(1, c.v / 4)
 

@@ -267,7 +267,7 @@ export function works(at: number): Happening {
 
 /** A police car with its siren on comes up from behind. */
 export function siren(at: number): Happening {
-  let car: Other | null = null, clock = 0, judged = false
+  let car: Other | null = null, clock = 0, judged = false, stopped = false, moved = false
   return {
     name: 'siren', at, early: 0,
     begin(s) {
@@ -279,10 +279,17 @@ export function siren(at: number): Happening {
       if (!car || car.gone) return true
       clock += dt
       const gap = car.s - s.index
-      if (!judged && gap > -9) {
-        const aside = laneOf(s.pose) > 6.1 || s.speed < 2
-        if (aside && gap > 0) { judged = true; s.praise('Made way for the police car') }
-        else if (gap > 3 || clock > 14) { judged = true; s.fault('Didn’t make way for the police car') }
+      // The law: drive to the right edge of the road, and stop until it has passed. Parked cars leave little room
+      if (!judged) {
+        const right = laneOf(s.pose) > 5.7
+        if (right && s.speed < 0.6) stopped = true
+        if (right || s.speed < 2) moved = true
+        if (gap > 4 || clock > 14) {
+          judged = true
+          if (stopped) s.praise('Pulled over for the police car')
+          else if (moved) s.fault('Didn’t pull over and stop for the police car')
+          else s.fault('Ignored a police car with its siren on', true)
+        }
       }
       // Whoever refuses to move gets overtaken on the wrong side
       if (clock > 13) car.shiftTo = 7

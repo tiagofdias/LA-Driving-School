@@ -338,6 +338,8 @@ export class Exam {
     }
   }
 
+  /** Busy with something that needs the lane to itself. */
+  get maneuvering() { return this.state.active && !this.state.report && (this.task?.phase === 'do' || this.task?.phase === 'back') }
   /** The line to show for a space, drawn from the lane into it. */
   get guide(): P2[] | null { return this.space ? parkPath(this.space) : null }
 }

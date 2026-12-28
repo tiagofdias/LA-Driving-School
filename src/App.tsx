@@ -15,7 +15,7 @@ export default function App() {
   const [view, setView] = useState(firstView)
   const [canDrive, setCanDrive] = useState(hasWebGL)
   const [plan, setPlan] = useState<PlanId>('car')
-  const [results, setResults] = useState<Results>({ drills: {}, test: null })
+  const [results, setResults] = useState<Results>({ test: null })
   const toPage = useCallback(() => { setView('page'); window.scrollTo(0, 0) }, [])
   const fail = useCallback(() => { setCanDrive(false); setView('page') }, [])
   const booking = { plan, onPlan: setPlan, results }

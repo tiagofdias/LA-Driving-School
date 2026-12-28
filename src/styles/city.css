@@ -234,6 +234,8 @@
 }
 
 @media (min-width: 40.01rem) and (max-width: 72rem) {
+  /* The speed stands on the right here */
+  .exam-end { right: auto; left: 0.3rem; }
   .lesson .voice { max-width: 36vw; }
   .lesson-bumps:not([data-hit]) { display: none; }
 }

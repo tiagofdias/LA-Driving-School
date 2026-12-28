@@ -1,8 +1,8 @@
 import { Group } from 'three'
 import type { Cones } from './cones'
-import { fits, parkPath, type Space } from './drills'
+import { DrillRun, fits, parkPath, type Drill, type DrillId, type Space } from './drills'
 import { blackout, braker, crosswalk, puller, runner, siren, works, type Happening, type Scene } from './events'
-import { BAY_FLOOR, BLOCK_X, broken, byHydrant, CUSTOMS, findRoute, inside, LIMIT, LOTS, nearest, offset, onRoad, signal, type P2 } from './map'
+import { BAY_FLOOR, BLOCK_X, broken, byHydrant, CUSTOMS, findRoute, inside, LIMIT, LOTS, nearest, offset, onRoad, signal, YARD, type P2 } from './map'
 import type { People } from './people'
 import { MPH, placeFrom, seenFrom, type Impact, type Pose } from './physics'
 import { along, drawRoute, laneOf, turnIn, type ExamRoute } from './route'
@@ -30,6 +30,15 @@ type Phase = 'ask' | 'do' | 'back' | 'done'
 /** Something the examiner asks for on the way. */
 interface Task { kind: 'park' | 'pull' | 'stop' | 'turn'; at: number; phase: Phase; space?: Space; clock: number; from: P2; seen: number; yaw: number }
 
+type Street = Task['kind']
+/** Maneuvers that happen on the street, and those that need the cones and cars of the practice yard. */
+const STREET: Street[] = ['park', 'pull', 'stop', 'turn']
+const OFF_STREET: DrillId[] = ['left', 'nose', 'angled', 'garage', 'turn', 'uturn', 'side', 'slalom', 'reverse', 'eight']
+/** How many the examiner asks for in one exam. */
+const ASKED = 3
+/** A maneuver in the practice yard: announced, on the way there, driven, and on the way back. */
+interface Trip { id: DrillId; at: number; phase: 'plan' | 'soon' | 'go' | 'drive' | 'over' | 'back'; clock: number }
+
 /** One driving test. Every start draws another route and other things that happen on it. */
 export class Exam {
   state: ExamState = { ...QUIET }
@@ -47,6 +56,11 @@ export class Exam {
   private readonly cool = new Map<string, number>()
   private happenings: { h: Happening; on: boolean; over: boolean }[] = []
   private task: Task | null = null
+  private queue: Task[] = []
+  private trips: Trip[] = []
+  private readonly run = new DrillRun()
+  /** What the last exam asked for. The next one asks for something else first. */
+  private recent = new Set<string>()
   private passed = 0
   private slowest = 99
   /** Metres before the line where the signal came on, and where the examiner asked for the turn. */
@@ -65,9 +79,15 @@ export class Exam {
 
   /** `wish` picks events by name, for trying things out. */
   start(wish?: string[]): Pose {
-    this.stop()
     const rand = Math.random
-    this.route = drawRoute(rand)
+    // Draws until everything fits: the maneuvers, someone at a crosswalk, and something nobody expects
+    for (let k = 0; k < 120; k++) {
+      this.stop()
+      this.route = drawRoute(rand)
+      this.plan(rand, wish)
+      if (wish || (this.queue.length && this.queue.length + this.trips.length === ASKED && this.happenings.length > 1 && this.happenings.some((e) => e.h.name === 'crosswalk'))) break
+    }
+    this.recent = new Set([...this.queue.map((t) => t.kind as string), ...this.trips.map((t) => `yard ${t.id}`)])
     this.faults = []
     this.praise = []
     this.cool.clear()
@@ -75,7 +95,6 @@ export class Exam {
     this.index = this.passed = this.clock = this.top = this.idle = this.wrong = this.hush = this.lead = this.asked = this.slow = 0
     this.slowest = 99
     this.pulled = false
-    this.plan(rand, wish)
     const { start } = this.route
     // Room to pull out: nobody should meet a parked car in the first seconds
     for (const ahead of [3, 18, 33]) this.traffic.clear(...placeFrom(start, 0, ahead), 9, 26)
@@ -89,6 +108,8 @@ export class Exam {
     const shuffled = <T,>(list: T[]) => list.map((v): [number, T] => [rand(), v]).sort((a, b) => a[0] - b[0]).map((v) => v[1])
     this.happenings = []
     this.task = null
+    this.queue = []
+    this.trips = []
     const add = (h: Happening) => this.happenings.push({ h, on: false, over: false })
     // A place on a leg that keeps clear of its crosswalk and both crossings
     const room = (i: number, before = 34, after = 34, skip = 24) => {
@@ -99,25 +120,26 @@ export class Exam {
     const free = shuffled(legs.map((_, i) => i))
     const take = (use: (i: number) => boolean) => { const k = free.findIndex((i) => use(i)); if (k >= 0) free.splice(k, 1) }
 
-    // One maneuver
-    const kinds = shuffled((wish ?? ['park', 'pull', 'stop', 'turn']).filter((k): k is Task['kind'] => ['park', 'pull', 'stop', 'turn'].includes(k)))
+    // Maneuvers: one or two on the street, the rest in the practice yard, anywhere along the way
+    const fresh = <T extends string>(list: T[], sort: string) => { const l = shuffled(list); return [...l.filter((k) => !this.recent.has(sort + k)), ...l.filter((k) => this.recent.has(sort + k))] }
+    const kinds = wish ? STREET.filter((k) => wish.includes(k)) : fresh(STREET, '').slice(0, rand() < 0.5 ? 1 : 2)
     // Turning around changes the way, so it comes last and nothing is planned behind it
     let end = Infinity
     // Streets with shops only allow a U-turn at a crossing. From a left turn, the way is in the correct lane already
-    if (kinds[0] === 'turn') {
+    if (kinds.includes('turn')) {
       const fit = crossings.map((_, i) => i).filter((i) => i > 0), i = fit.reverse().find((k) => crossings[k].turn > 0) ?? fit[0]
       if (i) {
         const { at } = crossings[i]
         crossings[i].turn = 1
         crossings[i].back = true
-        this.task = { kind: 'turn', at, phase: 'ask', clock: 0, from: [0, 0], seen: 0, yaw: along(this.route.path, at - 4).yaw }
+        this.queue.push({ kind: 'turn', at, phase: 'ask', clock: 0, from: [0, 0], seen: 0, yaw: along(this.route.path, at - 4).yaw })
         end = at
         free.splice(0, free.length, ...free.filter((k) => k < i))
       }
     }
     // Someone always wants to cross
     if (!wish || wish.includes('crosswalk')) take((i) => { const z = legs[i].zebra; if (z === null || z < 70) return false; add(crosswalk(z, rand)); return true })
-    for (const kind of kinds.filter((k) => k !== 'turn').slice(0, this.task ? 0 : 1)) take((i) => {
+    for (const kind of kinds.filter((k) => k !== 'turn')) take((i) => {
       let at: number | null = null
       for (let k = 0; k < 20 && at === null; k++) {
         const place = room(i, 50, kind === 'stop' ? 40 : 46)
@@ -128,15 +150,18 @@ export class Exam {
       if (at === null) return false
       // Before a left turn the way runs in the left lane, further from the curb
       const lane = along(this.route.path, at), curb = along(this.route.path, at, 8.35 - laneOf(lane))
-      this.task = { kind, at, phase: 'ask', clock: 0, from: [0, 0], seen: 0, yaw: lane.yaw }
+      const task: Task = { kind, at, phase: 'ask', clock: 0, from: [0, 0], seen: 0, yaw: lane.yaw }
+      this.queue.push(task)
       if (kind === 'park') {
         const p = curb, bay: Space = { ...p, half: 1.3, long: 3.45 }
         this.traffic.clear(p.x, p.z, 17, 0)
         for (const d of [-7.1, 7.1]) { const [x, z] = placeFrom(p, 0, d); this.traffic.parked.push(this.traffic.make({ model: d > 0 ? 1 : 0, pose: { x, z, yaw: p.yaw } })) }
-        this.task.space = bay
-      } else if (kind === 'pull') { this.task.space = { ...curb, half: 1.3, long: 8.5 }; this.traffic.clear(curb.x, curb.z, 34, 0) }
+        task.space = bay
+      } else if (kind === 'pull') { task.space = { ...curb, half: 1.3, long: 8.5 }; this.traffic.clear(curb.x, curb.z, 34, 0) }
       return true
     })
+    this.queue.sort((a, b) => a.at - b.at)
+    const away = wish ? OFF_STREET.filter((id) => wish.includes(`yard ${id}`)) : fresh(OFF_STREET, 'yard ').slice(0, ASKED - this.queue.length)
     const others: Record<string, (at: number, i: number) => Happening | null> = {
       runner: (at) => runner(at, rand), braker: (at) => braker(at, rand), puller: (at) => puller(at), 
       // Only where the way really runs through the closed lane
@@ -150,6 +175,13 @@ export class Exam {
     })
     const dark = crossings.filter((c) => c.lights && c.at < end)
     if (dark.length && (wish ? wish.includes('blackout') : rand() < 0.3)) { const c = dark[Math.floor(rand() * dark.length)]; add(blackout(c.at, c.node[1])) }
+    // The yard comes in quiet moments
+    const quiet = () => this.route.path.map((_, k) => k).filter((k) => k > 70 && k < Math.min(end, this.route.path.length - 160)
+      && crossings.every((c) => c.at - k > 80 || k - c.at > 16)
+      && this.queue.every((t) => t.at - k > 112 || k - t.at > 45)
+      && this.happenings.every(({ h }) => h.at - Math.max(h.early, 0) - k > 52 || k - h.at > 30))
+    const pickSpots = () => { const out: number[] = []; for (const k of shuffled(quiet())) if (out.length < away.length && out.every((o) => Math.abs(o - k) > 50)) out.push(k); return out }
+    this.trips = pickSpots().map((at, i): Trip => ({ id: away[i], at, phase: 'plan', clock: 0 })).sort((a, b) => a.at - b.at)
   }
 
   stop() {
@@ -157,6 +189,8 @@ export class Exam {
     for (const e of this.happenings) if (e.on && !e.over) e.h.end(s)
     this.happenings = []
     this.task = null
+    this.queue = []
+    this.trips = []
     this.space = this.curb = null
     this.careful = false
     broken.row = 9
@@ -199,6 +233,7 @@ export class Exam {
     const old = this.state
     if (!old.active || old.report) return false
     const v = Math.abs(speed), mph = v * MPH, { path, crossings } = this.route
+    if (this.trip) { this.clock += dt; this.away(dt, pose, mph, input.throttle !== 0, impact, hits); return this.state !== old }
     const [i, off] = nearest(path, pose.x, pose.z, Math.max(0, this.index - 3), 45)
     if (off < 11) this.index = i
     if (v > 0.5 || this.pulled) this.clock += dt
@@ -222,7 +257,9 @@ export class Exam {
       if (e.on && e.h.update(dt, s)) { e.over = true; e.h.end(s) }
       if (this.state.report) return true
     }
+    if (!this.task || this.task.phase === 'done') this.task = this.queue.shift() ?? null
     this.perform(dt, pose, v, speed, input)
+    this.leaveSoon(dt)
 
     /* Where to go */
     const next = crossings[this.passed]
@@ -237,7 +274,7 @@ export class Exam {
       if (gap < -1.2 && off < 9) this.cross(next, time, pose, input.blink)
     } else if (this.index > path.length - 128 && !this.said.has('end') && this.hush <= 0 && this.task?.phase !== 'do') {
       this.said.add('end')
-      this.say('LA Customs is coming up on the right. Signal, turn in and park inside.')
+      this.say('LA Customs is coming up on the right. Signal and turn in.')
     }
 
     /* How it is done */
@@ -313,11 +350,72 @@ export class Exam {
     const s = this.scene(pose, 0, 0, 0)
     for (const e of this.happenings) if (!e.over) { if (e.on) e.h.end(s); e.over = true }
     this.task = null
+    this.queue = []
+    // What was still to come in the yard comes on the new way
+    for (const t of this.trips) { t.at = 20; if (t.phase === 'soon') t.phase = 'plan' }
     this.space = this.curb = null
     this.route = { ...old, path: way, crossings: crossingsOn(way), legs: [] }
     this.index = this.passed = 0
     this.said.clear()
     this.slowest = 99
+  }
+
+  /** Picks a quiet stretch to go to the practice yard: no crossing close by, and nothing else going on. */
+  private leaveSoon(dt: number) {
+    const t = this.trips.find((o) => o.phase !== 'over')
+    if (!t) return
+    if (t.phase === 'soon') {
+      if ((t.clock += dt) > 1.7) t.phase = 'go'
+      return
+    }
+    const next = this.route.crossings[this.passed], last = this.route.crossings[this.passed - 1], { index } = this
+    const busy = (this.task && (this.task.phase !== 'ask' || this.task.at - index < 95) && this.task.phase !== 'done' && this.task.at - index > -20)
+      || this.happenings.some((e) => !e.over && (e.on || (e.h.at > index && e.h.at - Math.max(e.h.early, 0) - index < 35)))
+    if (!this.pulled || busy || index < t.at || (next ? next.at - index < 62 : index > this.route.path.length - 150) || (last && index - last.at < 14)) return
+    t.phase = 'soon'
+    this.say('Now something different. We’ll do the next maneuver in the practice yard.', 3)
+  }
+  /** The way to the yard, the maneuver there, or the way back. */
+  private get trip() { return this.trips.find((t) => t.phase === 'go' || t.phase === 'drive' || t.phase === 'back') }
+  /** Where the car has to be taken now, if anywhere. */
+  get move(): 'yard' | 'street' | null { const t = this.trip; return !this.state.active || this.state.report ? null : t?.phase === 'go' ? 'yard' : t?.phase === 'back' && t.clock > 1.6 ? 'street' : null }
+  /** The maneuver in the yard, while it lasts. */
+  get yard(): Drill | null { const t = this.trip; return this.state.active && t && t.phase !== 'go' ? this.run.drill : null }
+  /** The car stands at the start of the maneuver. */
+  enterYard(): Drill {
+    const t = this.trip!
+    t.phase = 'drive'
+    t.clock = 0
+    this.run.start(t.id)
+    this.careful = this.run.drill.careful
+    this.state = { ...this.state, say: this.run.drill.brief }
+    return this.run.drill
+  }
+  /** Back to the place on the way where the examiner interrupted the drive. */
+  leaveYard(): Pose {
+    this.trip!.phase = 'over'
+    this.careful = false
+    const p = along(this.route.path, this.index)
+    this.traffic.clear(p.x, p.z, 9, 24)
+    // The next turn is announced again
+    this.said.delete(`c${this.passed}`)
+    this.hush = 0
+    this.idle = this.slow = 0
+    this.say('Back on the road. Drive on when it’s clear.', 3)
+    return p
+  }
+  private away(dt: number, pose: Pose, mph: number, moving: boolean, impact: Impact | null, hits: number) {
+    const t = this.trip!, { drill } = this.run, name = drill.name.toLowerCase()
+    t.clock += dt
+    if (t.phase !== 'drive') return
+    this.run.step(dt, pose, mph, moving, hits)
+    if (hits) this.fault(`Hit a cone: ${name}`, false, 2)
+    if (impact?.what === 'car' && impact.speed > 0.4) this.fault(`Hit a parked car: ${name}`, impact.speed > 2, 3)
+    if (this.state.report) return
+    const end = (text: string) => { t.phase = 'back'; t.clock = 0; this.say(text) }
+    if (this.run.state.done) { this.praise.push(`${drill.name}${this.run.state.hits ? '' : ' without touching anything'}`); end('Good, that’s it. Let’s go back to the street.') }
+    else if (!inside(YARD.lot, pose.x, pose.z, 2)) { this.fault(`Left the practice yard: ${name}`); end('We weren’t finished, but let’s go back to the street.') }
+    else if (t.clock > drill.par[1] * 2 + 25) { this.fault(`Took too long: ${name}`); end('Let’s leave it there and go back to the street.') }
   }
 
   /** Parking, pulling over, emergency stop. */

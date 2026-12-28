@@ -28,7 +28,7 @@ export function drawRoute(rand = Math.random): ExamRoute {
   // Backwards from the last crossing, never straight back and never twice through the same crossing
   const last: Node = [0, -1], nodes: Node[] = [last]
   let behind: Node = [0, -2]
-  const count = 3 + Math.floor(rand() * 2)
+  const count = 3 + Math.floor(rand() * 3)
   while (nodes.length <= count) {
     const [c, r] = nodes[0], ways = ([[c + 1, r], [c - 1, r], [c, r + 1], [c, r - 1]] as Node[])
       .filter((n) => Math.abs(n[0]) <= 1 && n[1] <= 0 && n[1] >= -3 && !same(n, behind) && !nodes.some((m) => same(m, n)) && !(same(n, [0, -2]) && nodes.length === 1))

@@ -63,7 +63,7 @@ function lap(c0: number, c1: number, r0: number, r1: number): Loop {
 }
 
 const PAINTS = ['#c9ccd1', '#1b1d22', '#8b1f24', '#1f3f73', '#e9e6df', '#4b5058', '#0f4f41', '#b98a2e', '#6e7175', '#33373d', '#dadcd8', '#7b2f1c'].map((c) => new Color(c))
-const MOVING = 18, ROOM = 34, SEEN = 165, NEAR = 42
+const MOVING = 18, ROOM = 34, SEEN = 360, NEAR = 60
 /** The speed that keeps a safe distance to something `gap` metres ahead. */
 const follow = (gap: number) => Math.max(0, gap - 6.6) * 0.9
 

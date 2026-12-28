@@ -14,7 +14,7 @@ export function hasWebGL() {
  * Owns the 3D city. The engine is a separate download that starts after the first paint,
  * so the headline and buttons never wait for it.
  */
-export function useEngine(onOpen: (spot: SpotId | 'drills') => void, onFail: () => void) {
+export function useEngine(onOpen: (spot: SpotId) => void, onFail: () => void) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const engine = useRef<Engine | null>(null)
   const listeners = useRef(new Set<(t: Telemetry) => void>())

@@ -16,12 +16,12 @@ A driving school's website as a small city you drive through. You start behind t
 
 | Place | What happens |
 | --- | --- |
-| The driving exam | A new route every time, always to LA Customs. People step onto the crosswalk, cars pull out or brake, someone runs after a ball, roadworks close a lane, a police car wants past, the traffic lights fail. The examiner asks for one maneuver. You only see how many errors you made. What they were comes at the end. |
-| Thirteen maneuvers | Five ways to park, four ways to turn the car around, slaloms forwards and backwards, figure eight and emergency stop, with an instructor, cones, parked cars and medals. |
+| The driving exam | A new route every time, always to LA Customs. People step onto the crosswalk, cars pull out or brake, someone runs after a ball, roadworks close a lane, a police car wants past, the traffic lights fail. The examiner asks for three maneuvers, drawn at random: some on the street, some in the practice yard. You only see how many errors you made. What they were comes at the end. |
+| The practice yard | Drive in and an instructor picks a maneuver: parking, turning around, slaloms, a figure eight and more, with cones, parked cars and medals. |
 | The streets | Three avenues and four cross streets with traffic, people, signals and stop signs. Click the map to mark a spot and a green line shows the way. |
 | Los Angeles | Downtown towers, City Hall, the observatory, a record tower, a giant donut and a walk of fame. Seven golden cones and a few other surprises are hidden in the city (`eggs.ts` knows where). |
 | The driving school | Park, get out and walk in. Prices, lessons and common questions hang on the walls, and the desk takes bookings. |
-| LA Customs | Change the car, paint, finish, rims, ride height, neon, wing and plate. |
+| LA Customs | A short film takes the car in and out. Change the car, paint, finish, rims, ride height, neon, wing and plate. |
 
 The menu jumps straight to any of these. "Read it as a page" shows the same content as a normal page, which is also what people get if they ask for reduced motion or have no WebGL.
 
@@ -59,7 +59,8 @@ React renders the interface. Everything 3D is plain three.js in `src/engine`, lo
 - `exam.ts` marks the exam, `route.ts` draws its way and `events.ts` holds what can happen on it. `drills.ts` has the maneuvers.
 - `stage.ts` puts the scene together from `ground.ts`, `buildings.ts`, `street.ts`, `backdrop.ts`, `landmarks.ts`, `places.ts`, `props.ts` and `sky.ts`. Buildings, trees, lamps, furniture, cars and cones are instanced.
 - `materials.ts` gives every material the same air and street light. `palette.ts` holds the times of day.
-- `engine.ts` ties it together. It loads and compiles everything before the first frame, so nothing has to be prepared while driving. The buildings start with small pictures (`facade-*-small.webp`) and get the sharp ones a moment later. It also lowers the resolution if frames take too long.
+- Shadows close to the car are drawn all the time. Those of the rest of the city are drawn once for every position of the sun (`drawCity` in `stage.ts`). Windows sink into the flat wall with distance, so nothing pops in.
+- `engine.ts` ties it together. It loads and compiles everything before the first frame, so nothing has to be prepared while driving. The buildings start with small pictures (`facade-*-small.webp`) and get the sharp ones a moment later. It also lowers the resolution if frames take too long, and takes that back if it did not help.
 
 Useful while developing: `?quality=0` (full detail) to `?quality=4` (lowest) fixes the detail level, `?view=page` opens the plain page, and `?debug` puts the engine on `window.engine`.
 

@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { Ui } from '../engine/engine'
-import { drill, DRILLS, KINDS, type DrillId, type Medal } from '../engine/drills'
+import { drill, type Medal } from '../engine/drills'
 import type { Report } from '../engine/exam'
 import type { Scene } from '../hooks/useEngine'
-import type { Results } from '../results'
 
 const MEDAL: Record<Medal, string> = { gold: 'Gold', silver: 'Silver', bronze: 'Bronze' }
 const seconds = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
@@ -51,8 +50,8 @@ export function ExamReport({ report, allowed, onBook, onAgain, onDone, done }: {
   )
 }
 
-export function DrillPanel({ scene, ui, onList }: { scene: Scene; ui: Ui; onList: () => void }) {
-  const s = ui.drill, d = drill(s.id!), next = DRILLS[(DRILLS.indexOf(d) + 1) % DRILLS.length]
+export function DrillPanel({ scene, ui }: { scene: Scene; ui: Ui }) {
+  const s = ui.drill, d = drill(s.id!)
   const [open, setOpen] = useState(true)
   // The first words explain the maneuver. They make room once the car moves.
   useEffect(() => { const t = s.started ? setTimeout(() => setOpen(false), 5000) : setTimeout(() => setOpen(true)); return () => clearTimeout(t) }, [s.started, s.id])
@@ -74,27 +73,12 @@ export function DrillPanel({ scene, ui, onList }: { scene: Scene; ui: Ui; onList
           <h2>{(s.time + s.hits * 2).toFixed(1)} seconds</h2>
           <p>{s.hits ? `${s.time.toFixed(1)} s driving and ${s.hits * 2} s for ${s.hits} hit${s.hits > 1 ? 's' : ''}. ` : 'Nothing hit. '}{s.medal === 'gold' ? 'That is as good as it gets.' : `Gold needs ${d.par[0]} seconds.`}</p>
           <div className="actions">
-            <button type="button" className="button button-signal" onClick={() => scene.run((g) => g.startDrill(s.medal === 'gold' ? next.id : d.id))}>{s.medal === 'gold' ? `Next: ${next.name}` : 'Try again'}</button>
-            <button type="button" className="button button-ghost" onClick={onList}>All maneuvers</button>
+            <button type="button" className="button button-signal" onClick={() => scene.run((g) => g.anyDrill())}>Another maneuver</button>
+            <button type="button" className="button button-ghost" onClick={() => scene.run((g) => g.startDrill(d.id))}>Try again</button>
             <button type="button" className="text-button" onClick={() => scene.run((g) => g.stopDrill())}>Drive on</button>
           </div>
         </div>
       )}
-    </div>
-  )
-}
-
-export function DrillList({ results, onPick }: { results: Results; onPick: (id: DrillId) => void }) {
-  return (
-    <div className="places">
-      <h2>Pick a maneuver</h2>
-      <p>Your instructor sits beside you. Hitting something costs two seconds.</p>
-      {KINDS.map((kind) => <section key={kind}><h3>{kind}</h3><ul>
-        {DRILLS.filter((d) => d.kind === kind).map((d) => {
-          const best = results.drills[d.id]
-          return <li key={d.id}><button type="button" onClick={() => onPick(d.id)}><b>{d.name}</b>{best ? <span className="medal" data-medal={best.medal}>{MEDAL[best.medal]}, {(best.time + best.hits * 2).toFixed(1)} s</span> : `Gold in ${d.par[0]} seconds`}</button></li>
-        })}
-      </ul></section>)}
     </div>
   )
 }

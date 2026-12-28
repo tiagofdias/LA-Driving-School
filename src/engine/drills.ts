@@ -188,7 +188,6 @@ export const DRILLS: Drill[] = [
     gates: [], space: { x: -45, z: -124, yaw: Math.PI, half: 8, long: 11 }, path: between([-45, -69], [-45, -114], 46),
   },
 ]
-export const KINDS: Kind[] = ['Parking', 'Turning around', 'Car control']
 export const drill = (id: DrillId) => DRILLS.find((d) => d.id === id)!
 
 const turnTo = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a))

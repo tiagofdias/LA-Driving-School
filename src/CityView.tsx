@@ -2,14 +2,13 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'rea
 import { Customs } from './components/Customs'
 import { FullMap } from './components/FullMap'
 import { Hud } from './components/Hud'
-import { DrillList, DrillPanel, Errors, ExamReport, Voice } from './components/Lesson'
+import { DrillPanel, Errors, ExamReport, Voice } from './components/Lesson'
 import { Pads } from './components/Pads'
 import { Panel } from './components/Panel'
-import type { DrillId } from './engine/drills'
 import type { PlaceId } from './engine/engine'
 import type { SpotId } from './engine/places'
 import { useEngine } from './hooks/useEngine'
-import { addDrill, type Results } from './results'
+import type { Results } from './results'
 import { Booking, type BookingProps } from './sections/Booking'
 import { Credits } from './sections/Ending'
 import { Lessons } from './sections/Lessons'
@@ -17,17 +16,16 @@ import { Prices } from './sections/Prices'
 import { Questions } from './sections/Questions'
 import type { PlanId } from './content'
 
-type Sheet = SpotId | 'places' | 'credits' | 'drills' | 'map'
-interface Stop { name: string; note: string; place?: PlaceId; spot?: SpotId; sheet?: Sheet }
+type Sheet = SpotId | 'places' | 'credits' | 'map'
+interface Stop { name: string; note: string; place: PlaceId; spot?: SpotId }
 const STOPS: Stop[] = [
-  { name: 'Driving exam', note: 'A new route every time', place: 'exam' },
-  { name: 'Maneuvers', note: 'Thirteen to master, with an instructor', sheet: 'drills' },
+  { name: 'Driving exam', note: 'A new route and other maneuvers every time', place: 'exam' },
   { name: 'LA Customs', note: 'Paint, wheels, neon and more', place: 'customs' },
   { name: 'Prices', note: 'Walk into the school', place: 'school', spot: 'prices' },
   { name: 'Lessons', note: 'How it works, on the school wall', place: 'school', spot: 'lessons' },
   { name: 'Questions', note: 'Answers before you book', place: 'school', spot: 'questions' },
 ]
-const LABELS: Record<Sheet, string> = { prices: 'Prices', book: 'Book a lesson', questions: 'Questions', lessons: 'Lessons', places: 'Places', credits: '3D model credits', drills: 'Maneuvers', map: 'Map' }
+const LABELS: Record<Sheet, string> = { prices: 'Prices', book: 'Book a lesson', questions: 'Questions', lessons: 'Lessons', places: 'Places', credits: '3D model credits', map: 'Map' }
 
 export function CityView({ booking, onResults, onPage, onFail }: { booking: BookingProps; onResults: (change: (r: Results) => Results) => void; onPage: () => void; onFail: () => void }) {
   const [sheet, setSheet] = useState<Sheet | null>(null)
@@ -50,12 +48,8 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
     return onTelemetry((t) => { metres += t.mph * 0.0075; if (metres > 55) setMoved(true) })
   }, [moved, onTelemetry])
 
-  const done = drill?.done ? drill : null
   useEffect(() => {
-    if (done?.id && done.medal) { const { id, time, hits, medal } = done; onResults((r) => addDrill(r, id, { time, hits, medal })) }
-  }, [done, onResults])
-  useEffect(() => {
-    if (report) onResults((r) => ({ ...r, test: r.test === 'pass' ? 'pass' : report.result }))
+    if (report) onResults((r) => ({ test: r.test === 'pass' ? 'pass' : report.result }))
   }, [report, onResults])
 
   // M opens and closes the map
@@ -70,11 +64,9 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
   }, [canMap])
 
   const go = (s: Stop) => {
-    if (s.sheet) return setSheet(s.sheet)
     setSheet(null)
-    run((g) => { g.pause(false); g.visit(s.place!, s.spot) })
+    run((g) => { g.pause(false); g.visit(s.place, s.spot) })
   }
-  const train = (id: DrillId) => { setSheet(null); run((g) => { g.pause(false); g.startDrill(id) }) }
   const book = (plan?: PlanId) => { if (plan) booking.onPlan(plan); setSheet('book') }
 
   const down = (e: PointerEvent<HTMLDivElement>) => {
@@ -133,7 +125,7 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
             <button type="button" className="text-button exam-end" onClick={() => run((g) => g.stopExam())}>End the exam</button>
           </div>
         )}
-        {ui?.drill.id && outside && <DrillPanel scene={scene} ui={ui} onList={() => setSheet('drills')} />}
+        {ui?.drill.id && outside && <DrillPanel scene={scene} ui={ui} />}
 
         {outside && mode === 'drive' && !moved && !drill?.id && !report && (
           <ul className="keys keys-only">
@@ -169,7 +161,6 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
           {sheet === 'questions' && <Questions />}
           {sheet === 'lessons' && <Lessons />}
           {sheet === 'credits' && <Credits />}
-          {sheet === 'drills' && <DrillList results={booking.results} onPick={train} />}
           {sheet === 'map' && <FullMap scene={scene} waypoint={ui?.waypoint ?? null} onClose={close} />}
           {sheet === 'places' && (
             <div className="places">

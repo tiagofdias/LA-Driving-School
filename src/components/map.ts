@@ -4,7 +4,7 @@ import { BLOCK_X, BLOCK_Z, COLS, CUSTOMS, NORTH, PARK_Z, ROWS, SCHOOL, YARD, typ
 export const PINS = [
   { id: 'school', name: 'Driving school', note: 'Prices, lessons and booking', x: 40, z: -110, to: { x: SCHOOL.stall.x, z: SCHOOL.stall.z }, color: '#35d69b' },
   { id: 'customs', name: 'LA Customs', note: 'Paint, wheels, neon and more', x: 42, z: -295, to: { ...CUSTOMS.spot }, color: '#ff9d4d' },
-  { id: 'yard', name: 'Practice yard', note: 'Six maneuvers with an instructor', x: -45, z: -104, to: { x: -6, z: (YARD.gate.z0 + YARD.gate.z1) / 2 }, color: '#ffc72c' },
+  { id: 'yard', name: 'Practice yard', note: 'A surprise maneuver with an instructor', x: -45, z: -104, to: { x: -6, z: (YARD.gate.z0 + YARD.gate.z1) / 2 }, color: '#ffc72c' },
   { id: 'parking', name: 'Parallel parking', note: 'One space, two parked cars', x: 8, z: PARK_Z, to: { x: 5.35, z: PARK_Z + 9 }, color: '#7db7ff' },
 ] as const
 /** The part of the world the full map shows. */

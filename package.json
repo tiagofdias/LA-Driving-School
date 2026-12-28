@@ -6,6 +6,8 @@
   "homepage": "https://tiagofdias.github.io/LA-Driving-School/",
   "scripts": {
     "dev": "vite",
+    "booking": "node booking/dev-server.mjs",
+    "test": "node --test booking/booking.test.mjs",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",

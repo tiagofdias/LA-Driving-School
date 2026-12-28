@@ -1,4 +1,4 @@
-import { Color, DirectionalLight, Group, Mesh, MeshBasicMaterial, PlaneGeometry, PMREMGenerator, Scene, Vector3, type WebGLRenderer, type WebGLRenderTarget } from 'three'
+import { Color, DirectionalLight, Group, Mesh, MeshBasicMaterial, Object3D, PlaneGeometry, PMREMGenerator, Scene, Vector3, type WebGLRenderer, type WebGLRenderTarget } from 'three'
 import type { Review } from '../content'
 import type { Assets } from './assets'
 import { Backdrop } from './backdrop'
@@ -23,6 +23,7 @@ export class Stage {
   readonly light: Light = createLight()
   look = 0
   private readonly street: Street
+  private readonly city: Object3D[]
   private readonly backdrop: Backdrop
   private readonly sun = new DirectionalLight('#fff', 1)
   private readonly pmrem: PMREMGenerator
@@ -41,7 +42,9 @@ export class Stage {
     this.street = new Street(reviews, assets, this.solids)
     this.backdrop = new Backdrop(assets.facades)
     this.solids.push(...this.places.solids)
-    this.scene.add(createSky(), this.backdrop.group, createBuildings(assets.facades, this.solids), this.street.group, this.places.group, this.ground.group, this.sun, this.sun.target)
+    const buildings = createBuildings(assets.facades, this.solids)
+    this.city = [this.backdrop.group, buildings, this.street.group]
+    this.scene.add(createSky(), ...this.city, this.places.group, this.ground.group, this.sun, this.sun.target)
 
     const s = this.sun.shadow
     this.sun.castShadow = true
@@ -66,8 +69,18 @@ export class Stage {
     this.studio = this.capture(true)
   }
 
-  /** Shadows can be switched off for slow devices. */
-  setShadows(on: boolean) { this.sun.castShadow = on }
+  shadows = true
+  /**
+   * Shadows can be switched off for slow devices. Once the shaders are built they only fade out:
+   * a light that stops casting shadows would have every material built again, in the middle of a drive.
+   */
+  setShadows(on: boolean, built: boolean) {
+    this.shadows = on
+    if (!built) this.sun.castShadow = on
+    this.sun.shadow.intensity = on ? 1 : 0
+  }
+  /** Nothing of the city can be seen from the workshop while its door is down. */
+  setCity(on: boolean) { for (const o of this.city) o.visible = on }
 
   setLook(i: number, now = false) {
     this.from = now ? i : this.look

@@ -1,4 +1,4 @@
-import { ACESFilmicToneMapping, Color, Frustum, MathUtils, Matrix4, PCFShadowMap, PerspectiveCamera, Sphere, Vector3, WebGLRenderer, WebGLRenderTarget, type Object3D } from 'three'
+import { ACESFilmicToneMapping, Color, Frustum, MathUtils, Matrix4, PCFShadowMap, PerspectiveCamera, Sphere, Vector3, WebGLRenderer, type Object3D } from 'three'
 import type { Review } from '../content'
 import { FLEET, STOCK, type Build, type VehicleId } from '../fleet'
 import { loadAssets } from './assets'
@@ -192,6 +192,7 @@ export class Engine {
     this.car = car
     this.beginExam(true)
     events.progress(0.88)
+    this.stage.setShadows(this.level < 4, false)
     await this.warm(scene)
     if (this.disposed) return
     events.progress(1)
@@ -202,7 +203,7 @@ export class Engine {
     events.ready()
   }
 
-  /** Shows everything to the graphics card once, off screen. */
+  /** Shows everything to the graphics card once, very small. */
   private async warm(scene: Object3D) {
     const props = allProps(), hidden: Object3D[] = [], culled: Object3D[] = []
     scene.add(props)
@@ -212,11 +213,10 @@ export class Engine {
     scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true } if (o.frustumCulled) { culled.push(o); o.frustumCulled = false } })
     await this.renderer.compileAsync(scene, this.camera)
     if (this.disposed) return
-    const target = new WebGLRenderTarget(64, 64)
-    this.renderer.setRenderTarget(target)
+    // On the canvas itself, behind the loading screen: another target would need its own set of shaders
+    this.renderer.setPixelRatio(1)
+    this.renderer.setSize(64, 64, false)
     this.renderer.render(this.stage.scene, this.camera)
-    this.renderer.setRenderTarget(null)
-    target.dispose()
     for (const o of hidden) o.visible = false
     for (const o of culled) o.frustumCulled = true
     scene.remove(props)
@@ -470,7 +470,7 @@ export class Engine {
   /* ----------------------------------------------------------------- lessons */
 
   private leaveLessons() {
-    if (this.drill.state.id) { this.drill.stop(); this.cones.set([]) }
+    if (this.drill.state.id) { this.drill.stop(); this.cones.set([]); this.traffic.setGuests([]) }
     if (this.exam.state.active) this.exam.stop()
     this.emit({ drill: { ...this.drill.state }, exam: this.exam.state })
   }
@@ -481,6 +481,7 @@ export class Engine {
       this.berth = null
       this.drill.start(id)
       this.cones.set(this.drill.drill.cones)
+      this.traffic.setGuests(this.drill.drill.cars ?? [])
       this.drive.place(this.drill.drill.start)
       if (id === 'parallel') this.traffic.makeRoom(this.drive.pose, 0, true)
       this.camYaw = this.drive.pose.yaw
@@ -528,11 +529,12 @@ export class Engine {
     // Very large windows get a cap on the number of pixels, not only on their density
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, SHARP[this.level] ?? 0.7, Math.sqrt(PIXELS / (this.width * this.height))))
     this.renderer.setSize(this.width, this.height, false)
-    this.stage?.setShadows(this.level < 4)
+    this.stage?.setShadows(this.level < 4, this.ready)
   }
   /** Watches real frame times and gives up sharpness, never smoothness. */
   private watch(ms: number) {
-    if (this.locked !== undefined || ms > 250) return
+    // The workshop says nothing about how the street will run
+    if (this.locked !== undefined || ms > 250 || this.ui.mode === 'customs') return
     this.samples.push(ms)
     if (this.samples.length < 40) return
     const median = this.samples.sort((a, b) => a - b)[20]
@@ -556,7 +558,7 @@ export class Engine {
     this.step(dt)
     this.present(Math.min(dt, 0.1))
     // Shadows move slowly enough to be drawn every other frame
-    this.renderer.shadowMap.needsUpdate = this.level === 0 || (this.odd = !this.odd)
+    this.renderer.shadowMap.needsUpdate = this.stage.shadows && (this.level === 0 || (this.odd = !this.odd))
     this.renderer.render(this.stage.scene, this.camera)
   }
 
@@ -591,8 +593,10 @@ export class Engine {
     const { pose, speed } = this.drive, { traffic } = this, drive = this.ui.mode === 'drive'
     this.forward = speed < -0.3 ? 0 : this.forward + dt
     this.frustum.setFromProjectionMatrix(this.sight.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse))
-    if (drive && (this.drill.state.id === 'parallel' || this.exam.maneuvering || this.forward < 4) && onRoad(pose.x, pose.z)) traffic.makeRoom(pose, streetYaw(pose))
-    else traffic.giveBack(pose)
+    if (drive && (this.drill.state.id === 'parallel' || this.exam.maneuvering || this.forward < 4) && onRoad(pose.x, pose.z)) {
+      traffic.makeRoom(pose, streetYaw(pose))
+      if (this.exam.turning) traffic.makeRoom(pose, streetYaw(pose) + Math.PI, false, true)
+    } else traffic.giveBack(pose)
   }
 
   private simulate(dt: number) {
@@ -694,6 +698,10 @@ export class Engine {
     this.studio = damp(this.studio, indoors ? 1 : 0, 5, dt)
     const toCustoms = inside({ x0: 3, x1: 31, z0: -309, z1: -276 }, pose.x, pose.z)
     stage.places.update(dt, (mode === 'drive' && (toCustoms || indoors)) || !!this.berth?.leave, mode === 'walk' && Math.abs(this.foot.x - SCHOOL.door.x) < 4 && Math.abs(this.foot.z - SCHOOL.door.z) < 3.4)
+
+    const shut = mode === 'customs' && stage.places.open.customs === 0
+    stage.setCity(!shut)
+    this.traffic.group.visible = !shut
 
     /* The car */
     this.scan = Math.min(1, this.scan + dt / 1.25)
@@ -834,10 +842,12 @@ export class Engine {
       shift = tall ? [0, this.exam.state.report ? 0.2 : -0.16] : [this.exam.state.report ? 0.2 : -0.15, 0.02]
     } else if (above) {
       const s = this.drill.state.id ? this.drill.drill.space : this.exam.space ?? { ...pose }, yaw = this.drill.state.id ? this.drill.drill.start.yaw : s.yaw
-      const [lx, lz] = placeFrom({ x: (s.x + pose.x) / 2, z: (s.z + pose.z) / 2, yaw }, -0.6, 0.6), [ex, ez] = placeFrom({ x: lx, z: lz, yaw }, tall ? -2 : -3.4, tall ? -9.5 : -9)
+      // Halfway to the space, but never so far that the car leaves the picture. Longer ways are seen from higher up.
+      const d = Math.hypot(s.x - pose.x, s.z - pose.z), t = Math.min(0.5, (tall ? 3 : 7) / Math.max(d, 1)), up = clamp(d / 10, 1, 1.5)
+      const [lx, lz] = placeFrom({ x: lerp(pose.x, s.x, t), z: lerp(pose.z, s.z, t), yaw }, -0.6, 0.6), [ex, ez] = placeFrom({ x: lx, z: lz, yaw }, (tall ? -2 : -3.4) * up, (tall ? -9.5 : -9) * up)
       const k = 1 - Math.exp(-dt * 3), jump = this.blend === 1 && Math.hypot(this.look.x - lx, this.look.z - lz) > 12
       this.look.set(jump ? lx : lerp(this.look.x, lx, this.blend < 1 ? 1 : k), 0, jump ? lz : lerp(this.look.z, lz, this.blend < 1 ? 1 : k))
-      this.eye.set(this.look.x + ex - lx, tall ? 24 : 12.6, this.look.z + ez - lz)
+      this.eye.set(this.look.x + ex - lx, (tall ? 24 : 12.6) * up, this.look.z + ez - lz)
       fov = 43
       if (tall) shift = [0, -0.09]
     } else if (view === 'chase') {

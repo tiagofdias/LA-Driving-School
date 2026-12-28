@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Ui } from '../engine/engine'
-import { drill, DRILLS, type DrillId, type Medal } from '../engine/drills'
+import { drill, DRILLS, KINDS, type DrillId, type Medal } from '../engine/drills'
 import type { Report } from '../engine/exam'
 import type { Scene } from '../hooks/useEngine'
 import type { Results } from '../results'
@@ -63,7 +63,7 @@ export function DrillPanel({ scene, ui, onList }: { scene: Scene; ui: Ui; onList
         <p className="lesson-name">{d.name}</p>
         <p className="lesson-clock"><b>{s.time.toFixed(1)}</b> s</p>
         {(d.cones.length > 0 || s.hits > 0) && <p className="lesson-bumps" data-hit={s.hits > 0 || undefined}>{s.hits ? `${s.hits} hit, +${s.hits * 2} s` : 'Nothing hit'}</p>}
-        {s.gates > 0 && <p className="lesson-bumps">Cone {Math.min(s.gate + 1, s.gates)} of {s.gates}</p>}
+        {s.gates > 1 && <p className="lesson-bumps">Cone {Math.min(s.gate + 1, s.gates)} of {s.gates}</p>}
       </div>
       {!s.done && (open || changed) && <Voice who="instructor" text={s.say} />}
       {!s.done && !s.started && <p className="lesson-tip keys-only">{d.keys}</p>}
@@ -89,12 +89,12 @@ export function DrillList({ results, onPick }: { results: Results; onPick: (id: 
     <div className="places">
       <h2>Pick a maneuver</h2>
       <p>Your instructor sits beside you. Hitting something costs two seconds.</p>
-      <ul>
-        {DRILLS.map((d) => {
+      {KINDS.map((kind) => <section key={kind}><h3>{kind}</h3><ul>
+        {DRILLS.filter((d) => d.kind === kind).map((d) => {
           const best = results.drills[d.id]
           return <li key={d.id}><button type="button" onClick={() => onPick(d.id)}><b>{d.name}</b>{best ? <span className="medal" data-medal={best.medal}>{MEDAL[best.medal]}, {(best.time + best.hits * 2).toFixed(1)} s</span> : `Gold in ${d.par[0]} seconds`}</button></li>
         })}
-      </ul>
+      </ul></section>)}
     </div>
   )
 }

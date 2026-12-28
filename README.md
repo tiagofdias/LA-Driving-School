@@ -17,7 +17,7 @@ A driving school's website as a small city you drive through. You start behind t
 | Place | What happens |
 | --- | --- |
 | The driving exam | A new route every time, always to LA Customs. People step onto the crosswalk, cars pull out or brake, someone runs after a ball, roadworks close a lane, a police car wants past, the traffic lights fail. The examiner asks for one maneuver. You only see how many errors you made. What they were comes at the end. |
-| Seven maneuvers | Parallel parking, reversing into a garage, three-point turn, slalom, figure eight, emergency stop and handbrake turn, with an instructor, cones and medals. |
+| Thirteen maneuvers | Five ways to park, four ways to turn the car around, slaloms forwards and backwards, figure eight and emergency stop, with an instructor, cones, parked cars and medals. |
 | The streets | Three avenues and four cross streets with traffic, people, signals and stop signs. Click the map to mark a spot and a green line shows the way. |
 | The driving school | Park, get out and walk in. Prices, lessons and common questions hang on the walls, and the desk takes bookings. |
 | LA Customs | Change the car, paint, finish, rims, ride height, neon, wing and plate. |

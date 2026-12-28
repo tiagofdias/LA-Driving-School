@@ -21,7 +21,7 @@ type Sheet = SpotId | 'places' | 'credits' | 'drills' | 'map'
 interface Stop { name: string; note: string; place?: PlaceId; spot?: SpotId; sheet?: Sheet }
 const STOPS: Stop[] = [
   { name: 'Driving exam', note: 'A new route every time', place: 'exam' },
-  { name: 'Maneuvers', note: 'Seven to master, with an instructor', sheet: 'drills' },
+  { name: 'Maneuvers', note: 'Thirteen to master, with an instructor', sheet: 'drills' },
   { name: 'LA Customs', note: 'Paint, wheels, neon and more', place: 'customs' },
   { name: 'Prices', note: 'Walk into the school', place: 'school', spot: 'prices' },
   { name: 'Lessons', note: 'How it works, on the school wall', place: 'school', spot: 'lessons' },

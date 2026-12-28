@@ -25,6 +25,7 @@ export function LearnerCard({ name, plan, date, results, issued }: CardDetails &
           <dl>
             <div><dt>Learning</dt><dd>{plan}</dd></div>
             <div><dt>First meeting</dt><dd>{formatDay(date)}</dd></div>
+            <div><dt>Written test</dt><dd>{describeTest(results.written)}</dd></div>
             <div><dt>Driving exam</dt><dd>{describeTest(results.test)}</dd></div>
           </dl>
         </div>

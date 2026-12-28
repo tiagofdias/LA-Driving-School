@@ -55,13 +55,13 @@ export async function downloadCard({ name, plan, date, results }: CardDetails) {
   let size = 150
   do { font(800, size); size -= 6 } while (c.measureText(name).width > W - 180)
   c.fillText(name, 90, 440)
-  const facts = [['Learning', plan], ['First meeting', formatDay(date)], ['Driving exam', describeTest(results.test)]]
+  const facts = [['Learning', plan], ['First meeting', formatDay(date)], ['Written test', describeTest(results.written)], ['Driving exam', describeTest(results.test)]]
   facts.forEach(([k, v], i) => {
     font(600, 34)
-    c.fillText(k, 90 + i * 365, 850)
+    c.fillText(k, 90 + i * 362, 850)
     let fit = 46
     do { font(800, fit); fit -= 2 } while (c.measureText(v).width > 335)
-    c.fillText(v, 90 + i * 365, 912)
+    c.fillText(v, 90 + i * 362, 912)
   })
   const blob = await new Promise<Blob | null>((r) => el.toBlob(r, 'image/png'))
   if (blob) save(blob, 'la-driving-school-learner-card.png')

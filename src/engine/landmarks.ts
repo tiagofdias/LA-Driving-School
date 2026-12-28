@@ -175,9 +175,28 @@ function murals() {
     c.fillStyle = '#fff3da'; c.textAlign = 'left'; fitText(c, 'Built', 50, 170, 420, 180, 850); c.textAlign = 'right'; fitText(c, 'in LA', 984, 440, 420, 190, 850)
     wear(c)
   })
+  // The whole wall next to the school, the first thing everybody sees: the city at dusk, without a word on it
+  const dusk = canvas(2048, 896, (c) => {
+    const sky = c.createLinearGradient(0, 0, 0, 720)
+    for (const [k, color] of [[0, '#231f63'], [0.3, '#6a2f83'], [0.58, '#d0487c'], [0.82, '#ff8a4c'], [1, '#ffc65a']] as const) sky.addColorStop(k, color)
+    c.fillStyle = sky; c.fillRect(0, 0, 2048, 896)
+    c.save(); c.beginPath(); c.arc(940, 560, 210, 0, 7); c.clip(); c.fillStyle = '#ffe58a'; c.fillRect(700, 300, 480, 520); c.fillStyle = '#f0705a'; for (let i = 0; i < 9; i++) c.fillRect(700, 500 + i * 25, 480, 3 + i * 1.9); c.restore()
+    const hills = (color: string, y: number, high: number, k: number) => { c.fillStyle = color; c.beginPath(); c.moveTo(0, 896); for (let x = 0; x <= 2048; x += 16) c.lineTo(x, y - high * (0.6 + 0.4 * Math.sin(x / 210 + k) + 0.22 * Math.sin(x / 74 + k * 3))); c.lineTo(2048, 896); c.fill() }
+    hills('#8f3a78', 680, 90, 1)
+    hills('#5b2a6e', 720, 60, 4)
+    // Downtown, with a few lights on
+    const tower = (x: number, w: number, h: number) => {
+      c.fillStyle = '#2f1a52'; c.fillRect(x, 760 - h, w, h)
+      c.fillStyle = '#ffcf6a'; for (let wy = 772 - h; wy < 744; wy += 15) for (let wx = x + 7; wx < x + w - 8; wx += 13) if (rand() < 0.3) c.fillRect(wx, wy, 6, 8)
+    }
+    for (const [x, w, h] of [[1180, 60, 150], [1232, 74, 250], [1300, 58, 330], [1352, 80, 220], [1424, 66, 390], [1484, 72, 270], [1550, 60, 340], [1606, 90, 190], [1690, 70, 130], [610, 70, 90], [690, 56, 130]]) tower(x, w, h)
+    c.fillStyle = '#1d1233'; c.fillRect(0, 752, 2048, 144)
+    for (const [x, h, lean] of [[90, 560, 30], [215, 430, -18], [372, 640, 26], [520, 470, 22], [770, 400, -16], [1130, 520, 20], [1800, 620, -30], [1930, 480, 22]]) palm(c, x, 762, h, lean)
+    c.save(); c.scale(2, 1.75); wear(c); c.restore()
+  })
   // Lamps on the edge of the roof light them at night
-  for (const [map, x, y, z, w, yaw] of [[drive, 45, 7.3, -78.05, 24, Math.PI], [built, 33, 16.6, -307.95, 24, 0]] as const) {
-    const m = new Mesh(new PlaneGeometry(w, w / 2), printed(map, 0.35))
+  for (const [map, x, y, z, w, yaw] of [[drive, 45, 7.3, -78.05, 24, Math.PI], [built, 33, 16.6, -307.95, 24, 0], [dusk, 41.5, 11.4, -141.94, 50, 0]] as const) {
+    const m = new Mesh(new PlaneGeometry(w, (w * map.image.height) / map.image.width), printed(map, 0.35))
     m.position.set(x, y, z); m.rotation.y = yaw; m.receiveShadow = true
     g.add(m)
   }

@@ -1,11 +1,11 @@
-import { at, CUSTOMS, layLanes, offset, OUTER, SCHOOL, ZEBRAS, type Node, type P2, type Rect, inside } from './map'
+import { at, CUSTOMS, layLanes, offset, OUTER, SCHOOL, ZEBRAS, type Node, type P2, type Rect, inside, YARD } from './map'
 import type { Pose } from './physics'
 import { stopsOf } from './traffic'
 
 export interface Crossing { at: number; node: Node; ns: boolean; lights: boolean; /** -1 right, 0 straight on, 1 left */ turn: number; /** A U-turn instead. */ back?: boolean }
 /** A straight stretch between two crossings. */
 export interface Leg { from: number; to: number; zebra: number | null }
-export interface ExamRoute { path: P2[]; start: Pose; crossings: Crossing[]; legs: Leg[] }
+export interface ExamRoute { /** Which of all the ways it is. */ way: number; path: P2[]; start: Pose; /** 1 leaves the yard to the left, -1 to the right. */ out: -1 | 1; crossings: Crossing[]; legs: Leg[] }
 
 const same = (a: Node, b: Node) => a[0] === b[0] && a[1] === b[1]
 /** Adds the way off the avenue to a parking spot inside a lot on its right. */
@@ -23,30 +23,44 @@ export const LOT_ENDS: { r: Rect; end: { x: number; z: number } }[] = [
 ]
 export const lotAt = (x: number, z: number) => LOT_ENDS.find((l) => inside(l.r, x, z, 6))
 
-/** A new way through the city that always ends at LA Customs. */
-export function drawRoute(rand = Math.random): ExamRoute {
-  // Backwards from the last crossing, never straight back and never twice through the same crossing
-  const last: Node = [0, -1], nodes: Node[] = [last]
-  let behind: Node = [0, -2]
-  const count = 3 + Math.floor(rand() * 3)
-  while (nodes.length <= count) {
-    const [c, r] = nodes[0], ways = ([[c + 1, r], [c - 1, r], [c, r + 1], [c, r - 1]] as Node[])
-      .filter((n) => Math.abs(n[0]) <= 1 && n[1] <= 0 && n[1] >= -3 && !same(n, behind) && !nodes.some((m) => same(m, n)) && !(same(n, [0, -2]) && nodes.length === 1))
-    if (!ways.length) return drawRoute(rand)
-    behind = nodes[0]
-    nodes.unshift(ways[Math.floor(rand() * ways.length)])
-  }
-  // Long straight roads teach nothing: at least two real turns
-  const all: Node[] = [...nodes, [0, -2]]
-  const turn = (i: number) => { const [a, b, c] = [all[i - 1], all[i], all[i + 1]]; return -Math.sign((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])) }
-  const turns = nodes.slice(1).map((_, i) => turn(i + 1))
-  if (turns.filter(Boolean).length < 2) return drawRoute(rand)
+/** Where the car leaves the practice yard for the road. */
+const GATE: Pose = { x: -23, z: (YARD.gate.z0 + YARD.gate.z1) / 2, yaw: -Math.PI / 2 }
 
-  const [ax, az] = at(nodes[0]), [bx, bz] = at(nodes[1]), l = Math.hypot(bx - ax, bz - az), fx = (bx - ax) / l, fz = (bz - az) / l
-  // The car waits at the curb, before the middle of the first block
-  const s = 38 + rand() * 8, sx = ax + fx * s, sz = az + fz * s
-  const path = turnIn(layLanes([[sx, sz], ...nodes.slice(1).map(at), [0, CUSTOMS.door.z + 11]], OUTER, OUTER), CUSTOMS.spot)
-  const crossings = stopsOf(path).map((c, i): Crossing => ({ at: c.at, node: nodes[i + 1], ns: c.ns, lights: c.lights, turn: turns[i] }))
+/** Every way from the gate of the yard to the last crossing before LA Customs: never straight back, and with at least two real turns. */
+const turnsOf = (all: Node[]) => all.slice(1, -1).map((b, i) => { const a = all[i], c = all[i + 2]; return -Math.sign((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])) })
+const WAYS = (() => {
+  const found: { out: -1 | 1; nodes: Node[]; turns: number[] }[] = [], last: Node = [0, -1], north: Node = [0, -2]
+  const walk = (out: -1 | 1, way: Node[]) => {
+    const here = way[way.length - 1], before = way[way.length - 2]
+    if (way.length > 3 && same(here, last) && !same(before, north)) {
+      const turns = turnsOf([...way, north])
+      if (turns.filter(Boolean).length > 1) found.push({ out, nodes: way.slice(1), turns })
+      return
+    }
+    if (way.length > 7) return
+    for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const n: Node = [here[0] + x, here[1] + z]
+      if (Math.abs(n[0]) > 1 || n[1] > 0 || n[1] < -3 || same(n, before) || (!same(n, last) && way.slice(1).some((m) => same(m, n)))) continue
+      walk(out, [...way, n])
+    }
+  }
+  // Right out of the gate goes south, left goes north
+  walk(-1, [last, [0, 0]])
+  walk(1, [[0, 0], last])
+  return found
+})()
+
+/** A way through the city, from the practice yard to LA Customs. */
+export function drawRoute(rand = Math.random, avoid = -1): ExamRoute {
+  let way = Math.floor(rand() * WAYS.length)
+  if (way === avoid) way = (way + 1) % WAYS.length
+  const { out, nodes, turns } = WAYS[way], lane = out * OUTER, z = GATE.z - out * 11
+  // Out of the gate and around the corner into the right lane
+  const path: P2[] = [], from = -14
+  for (let x = GATE.x; x < from; x++) path.push([x, GATE.z])
+  for (let i = 0; i < 18; i++) { const u = i / 18, v = 1 - u; path.push([v * v * from + (2 * u * v + u * u) * lane, (v * v + 2 * u * v) * GATE.z + u * u * z]) }
+  path.push(...turnIn(layLanes([[0, z], ...nodes.map(at), [0, CUSTOMS.door.z + 11]], OUTER, OUTER), CUSTOMS.spot))
+  const crossings = stopsOf(path).map((c, i): Crossing => ({ at: c.at, node: nodes[i], ns: c.ns, lights: c.lights, turn: turns[i] }))
   const legs = [...crossings, { at: path.length - 42 }].map((c, i): Leg => {
     const from = i ? crossings[i - 1].at + 40 : 0, to = c.at
     let zebra: number | null = null
@@ -56,8 +70,7 @@ export function drawRoute(rand = Math.random): ExamRoute {
     }
     return { from, to, zebra }
   })
-  // Right of travel is (-fz, fx)
-  return { path, start: { x: sx - fz * 8.35, z: sz + fx * 8.35, yaw: Math.atan2(-fx, -fz) }, crossings, legs }
+  return { way, path, start: GATE, out, crossings, legs }
 }
 
 /** The pose of a car on a path, moved to its right by `aside`. */

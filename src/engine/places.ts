@@ -9,13 +9,17 @@ import { world } from './materials'
 import type { Props } from './props'
 import { COMMON, END, shared } from './shared'
 
-export type SpotId = 'prices' | 'book' | 'questions' | 'lessons'
+export type SpotId = 'prices' | 'book' | 'questions' | 'lessons' | 'written'
+/** The free chair in the front row of the classroom, and where someone stands who gets up from it. */
+const SLIDE = { x: 64.86, y: 1.3 }
+export const SEAT = { x: 61.78, z: -120.8, up: 61.12 }
 /** Where a visitor on foot can stop and read. `face` is the way to look. */
 export const SPOTS: { id: SpotId; x: number; z: number; r: number; face: number; prompt: string }[] = [
   { id: 'prices', x: 55.5, z: -120.6, r: 6.4, face: 0, prompt: 'Compare the prices' },
   { id: 'book', x: 58.2, z: -110, r: 4, face: -Math.PI / 2, prompt: 'Book at the desk' },
   { id: 'questions', x: 60.5, z: -98.6, r: 3.8, face: Math.PI, prompt: 'Read the questions' },
   { id: 'lessons', x: 51.4, z: -98.6, r: 4.2, face: Math.PI, prompt: 'See how lessons work' },
+  { id: 'written', x: 60, z: SEAT.z, r: 3.4, face: -Math.PI / 2, prompt: 'Take the written test' },
 ]
 export const BIKES = [{ id: 'cb500x' as const, x: 49.2, z: -116.6, yaw: 0.7 }, { id: 'avenger' as const, x: 49.2, z: -103.2, yaw: 2.3 }]
 
@@ -214,6 +218,16 @@ export class Places {
     // A small classroom beside the prices, for the theory part
     P.want('screen', 65.1, 0, -120.8, -Math.PI / 2, 1, [0.5, 0.6])
     for (const x of [60.4, 62.4]) for (const z of [-122.3, -120.8, -119.3]) { P.want('desk', x, 0, z, Math.PI / 2, 1, [0.3, 0.35]); P.want('chair', x - 0.62, 0, z, Math.PI / 2, 1, [0.25, 0.25]) }
+    this.put(panel(canvas(1024, 1024, (c) => {
+      c.fillStyle = '#f7f7f2'; c.fillRect(0, 0, 1024, 1024)
+      c.fillStyle = '#ffc20e'; c.beginPath(); c.moveTo(512, 90); c.lineTo(792, 370); c.lineTo(512, 650); c.lineTo(232, 370); c.fill()
+      c.strokeStyle = '#17171a'; c.lineWidth = 12; c.beginPath(); c.moveTo(512, 122); c.lineTo(760, 370); c.lineTo(512, 618); c.lineTo(264, 370); c.closePath(); c.stroke()
+      c.fillStyle = '#17171a'; c.fillRect(462, 230, 100, 280)
+      ;['#e0232c', '#ffc20e', '#1fa35b'].forEach((k, i) => { c.fillStyle = k; c.beginPath(); c.arc(512, 282 + i * 88, 34, 0, 7); c.fill() })
+      c.fillStyle = '#141a36'; c.textAlign = 'center'
+      fitText(c, 'Written test', 512, 800, 860, 130, 850)
+      fitText(c, 'What does this sign mean?', 512, 900, 860, 64, 650)
+    }), 1.2, 1.2, 0.95), SLIDE.x, SLIDE.y, -120.8, -Math.PI / 2)
     P.want('camera', x0 + 0.3, 3.5, z0 + 0.5, Math.PI * 0.75, 1)
     for (const [x, z] of [[46.9, dz - 2.6], [46.9, dz + 2.6]]) {
       b.add(new ConeGeometry(0.17, 0.62, 16).translate(x, 0.33, z), '#ff5a1f')

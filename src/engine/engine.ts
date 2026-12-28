@@ -15,8 +15,8 @@ import { LOOKS } from './palette'
 import { People, type Person } from './people'
 import { CAR, corners, Drive, MPH, placeFrom, walkClear, type Impact, type Pose } from './physics'
 import { sharpenFacades, type Facades } from './buildings'
-import { BIKES, SPOTS, type SpotId } from './places'
-import { along, lotAt, turnIn } from './route'
+import { BIKES, SEAT, SPOTS, type SpotId } from './places'
+import { lotAt, turnIn } from './route'
 import { shared } from './shared'
 import { Stage } from './stage'
 import { Traffic } from './traffic'
@@ -471,6 +471,15 @@ export class Engine {
     if (mode === 'drive' && Math.abs(this.drive.speed) < 0.8 && !this.drill.state.id && !this.exam.state.active) this.getOut()
   }
 
+  /** Sits down in the classroom for the written test, and gets up again. */
+  sit(on: boolean) {
+    this.seated = on && this.ui.mode === 'walk'
+    if (this.ui.mode !== 'walk') return
+    Object.assign(this.foot, { x: on ? SEAT.x : SEAT.up, z: SEAT.z, yaw: -Math.PI / 2, pitch: on ? -0.02 : 0 })
+    this.cut(1.1)
+  }
+  private seated = false
+
   private getOut() {
     const { x, z, yaw } = this.drive.pose
     this.drive.place(this.drive.pose)
@@ -509,7 +518,7 @@ export class Engine {
     if (this.drill.state.id) return this.startDrill(this.drill.state.id)
     this.behind(() => {
       if (this.exam.yard) this.drive.place(this.exam.yard.start)
-      else if (this.exam.state.active) this.drive.place(along(this.exam.route.path, Math.max(1, this.exam.index - 2)))
+      else if (this.exam.state.active) this.drive.place(this.exam.place)
       else {
         const { x, z, yaw } = this.drive.pose, [dx, dz] = offset(x, z), [fx, fz] = forward(yaw)
         if (Math.abs(dx) < Math.abs(dz)) { const s = Math.sign(fz) || -1; this.drive.place({ x: x - dx - s * 5.35, z: clamp(z, -596, -4), yaw: s < 0 ? 0 : Math.PI }) }
@@ -862,7 +871,7 @@ export class Engine {
     if (this.clip) this.playClip(this.clip, dt)
     else if (mode === 'drive') {
       const throttle = (h.has('gas') ? 1 : 0) - (h.has('brake') ? 1 : 0), steer = (h.has('left') ? 1 : 0) - (h.has('right') ? 1 : 0)
-      const halt = this.paused || this.ui.veil || this.ui.intro || this.drill.state.done || report
+      const halt = this.paused || this.ui.veil || this.ui.intro || this.drill.state.done || report || this.exam.boarding
       // Someone who walks into a standing car does not push it away
       const folk = Math.abs(d.speed) < 0.2 ? [] : this.folk.filter((p) => Math.abs(p.x - d.pose.x) < 5 && Math.abs(p.z - d.pose.z) < 5).map((p): P2[] => [[p.x - 0.25, p.z - 0.25], [p.x + 0.25, p.z - 0.25], [p.x + 0.25, p.z + 0.25], [p.x - 0.25, p.z + 0.25]])
       const v = d.speed
@@ -938,7 +947,7 @@ export class Engine {
 
     const indoors = inside(CUSTOMS.hall, pose.x, pose.z) && mode !== 'walk'
     this.studio = damp(this.studio, indoors ? 1 : 0, 5, dt)
-    stage.places.update(dt, mode === 'walk' && Math.abs(this.foot.x - SCHOOL.door.x) < 4 && Math.abs(this.foot.z - SCHOOL.door.z) < 3.4)
+    stage.places.update(dt, mode === 'walk' && Math.abs(this.foot.x - SCHOOL.door.x) < 4 && Math.abs(this.foot.z - SCHOOL.door.z) < 3.4 || this.exam.boarding)
 
     const shut = mode === 'customs'
     stage.setCity(!shut)
@@ -1003,7 +1012,7 @@ export class Engine {
     const steer = this.drive.steer
     // Now and then the one on the other seat looks over to the driver
     const glance = Math.max(0, Math.sin(this.time * 0.7) - 0.75) * 3 * Math.sign(cabin?.x ?? 0)
-    for (const p of [examiner, instructor]) { p.object.visible = false; if (cabin && p === beside) this.people.seat(p, pose, cabin, false, 0, -glance) }
+    for (const p of [examiner, instructor]) { p.object.visible = p === examiner && this.exam.boarding; if (cabin && p === beside && !p.object.visible) this.people.seat(p, pose, cabin, false, 0, -glance) }
     driver.object.visible = false
     if (cabin && mode === 'drive' && !(this.ui.view === 'inside' && this.blend === 1)) this.people.seat(driver, pose, cabin, true, clamp(steer * 1.4, -0.7, 0.7), steer * 0.7)
   }
@@ -1082,7 +1091,7 @@ export class Engine {
       shift = tall ? [-0.2, 0.2] : [0.05, 0.05]
     } else if (mode === 'walk') {
       const f = this.foot, [lx, lz] = forward(f.yaw), c = Math.cos(f.pitch)
-      this.eye.set(f.x, EYE + Math.sin(f.step * 4.4) * 0.022, f.z)
+      this.eye.set(f.x, this.seated ? 1.18 : EYE + Math.sin(f.step * 4.4) * 0.022, f.z)
       this.look.set(f.x + lx * c * 4, this.eye.y + Math.sin(f.pitch) * 4, f.z + lz * c * 4)
       fov = tall ? 74 : 62
     } else if (mode === 'customs') {

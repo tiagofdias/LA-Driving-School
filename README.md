@@ -1,6 +1,6 @@
 # LA Driving School
 
-A driving school's website as a small city you drive through. You start behind the wheel, in the middle of a driving exam that ends at LA Customs. Prices hang on the wall of the school, reviews stand on billboards.
+A driving school's website as a small city you drive through. You start behind the wheel in front of the school, pick up your examiner, and take a driving exam that ends at LA Customs. Prices hang on the wall of the school, reviews stand on billboards.
 
 ![The opening scene](docs/screenshots/hero.jpg)
 
@@ -16,11 +16,12 @@ A driving school's website as a small city you drive through. You start behind t
 
 | Place | What happens |
 | --- | --- |
-| The driving exam | A new route every time, always to LA Customs. People step onto the crosswalk, cars pull out or brake, someone runs after a ball, roadworks close a lane, a police car wants past, the traffic lights fail. The examiner asks for three maneuvers, drawn at random: some on the street, some in the practice yard. You only see how many errors you made. What they were comes at the end. |
+| The driving exam | The examiner walks out of the school and gets in. First come two maneuvers in the training yard across the avenue, then the road: another route than last time, always to LA Customs. People step onto the crosswalk, cars pull out or brake, someone runs after a ball, roadworks close a lane, a police car wants past, the traffic lights fail. Two more maneuvers follow on the street. All four are drawn at random. You only see how many errors you made. What they were comes at the end. |
 | The practice yard | Drive in and an instructor picks a maneuver: parking, turning around, slaloms, a figure eight and more, with cones, parked cars and medals. |
 | The streets | Three avenues and four cross streets with traffic, people, signals and stop signs. Click the map to mark a spot and a green line shows the way. |
 | Los Angeles | Downtown towers, City Hall, the observatory, a record tower, a giant donut and a walk of fame. Seven golden cones and a few other surprises are hidden in the city (`eggs.ts` knows where). |
 | The driving school | Park, get out and walk in. Prices, lessons and common questions hang on the walls, and the desk takes bookings. |
+| The written test | Sit down at a desk in the school for a knowledge test like the one at the DMV: 36 questions for adults, 46 for those under 18, on signs, right-of-way, speed, parking and alcohol. `written.ts` has the questions, and each names the page of the California Driver's Handbook it follows. |
 | LA Customs | A short film takes the car in and out. Change the car, paint, finish, rims, ride height, neon, wing and plate. |
 
 The menu jumps straight to any of these. "Read it as a page" shows the same content as a normal page, which is also what people get if they ask for reduced motion or have no WebGL.

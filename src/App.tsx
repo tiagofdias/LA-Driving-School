@@ -15,12 +15,12 @@ export default function App() {
   const [view, setView] = useState(firstView)
   const [canDrive, setCanDrive] = useState(hasWebGL)
   const [plan, setPlan] = useState<PlanId>('car')
-  const [results, setResults] = useState<Results>({ test: null })
+  const [results, setResults] = useState<Results>({ test: null, written: null })
   const toPage = useCallback(() => { setView('page'); window.scrollTo(0, 0) }, [])
   const fail = useCallback(() => { setCanDrive(false); setView('page') }, [])
   const booking = { plan, onPlan: setPlan, results }
 
   return view === 'city'
     ? <CityView booking={booking} onResults={setResults} onPage={toPage} onFail={fail} />
-    : <PageView booking={booking} onDrive={canDrive ? () => setView('city') : undefined} />
+    : <PageView booking={booking} onResults={setResults} onDrive={canDrive ? () => setView('city') : undefined} />
 }

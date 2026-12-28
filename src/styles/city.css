@@ -3,8 +3,18 @@
 .stage { position: absolute; inset: 0; cursor: grab; touch-action: none; }
 .stage:active { cursor: grabbing; }
 [data-mode='intro'] .stage { pointer-events: none; }
-.veil { position: absolute; inset: 0; z-index: 12; background: #0d1024; opacity: 0; pointer-events: none; transition: opacity 0.26s; }
-.veil[data-on] { opacity: 1; }
+.veil { position: absolute; inset: 0; z-index: 12; background: #0d1024; opacity: 0; pointer-events: none; transition: opacity 0.75s ease-in-out; }
+.veil[data-on] { opacity: 1; transition-duration: 0.26s; }
+/* Black bars while the camera tells the story */
+.film { position: absolute; inset: 0; z-index: 9; overflow: hidden; pointer-events: none; }
+.film::before, .film::after { content: ''; position: absolute; inset-inline: 0; height: 10svh; background: #000; transition: translate 0.8s cubic-bezier(0.3, 0, 0.1, 1); }
+.film::before { top: 0; translate: 0 -100%; }
+.film::after { bottom: 0; translate: 0 100%; }
+.film[data-on]::before, .film[data-on]::after { translate: none; }
+.city .header, .hud { transition: opacity 0.5s; }
+.city[data-film] :is(.header, .hud, .keys) { opacity: 0; }
+:is(.customs, .exam-result) { animation: arrive 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+@keyframes arrive { from { opacity: 0; transform: translateX(1.5rem); } }
 .city main { position: absolute; inset: 0; z-index: 10; pointer-events: none; }
 .city main :is(button, a, input, label) { pointer-events: auto; }
 .city .header { pointer-events: none; }

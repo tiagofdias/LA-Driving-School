@@ -94,9 +94,10 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
   const say = examining ? exam!.say : drill?.id && !drill.done ? drill.say : null
 
   return (
-    <div className="city" data-scene={status} data-mode={intro ? 'intro' : mode} data-lesson={(!intro && (examining || !!drill?.id)) || undefined}>
+    <div className="city" data-scene={status} data-mode={intro ? 'intro' : mode} data-film={ui?.film || undefined} data-lesson={(!intro && (examining || !!drill?.id)) || undefined}>
       <div className="backdrop"><canvas ref={canvas} aria-hidden="true" /></div>
       <div className="stage" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
+      <div className="film" data-on={ui?.film || undefined} aria-hidden="true" />
       <div className="veil" data-on={ui?.veil || undefined} />
 
       <header className="header">
@@ -144,14 +145,14 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
         )}
         {mode === 'walk' && !ui?.prompt && !sheet && <ul className="keys keys-only"><li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</li><li><kbd>Shift</kbd> Run</li><li>Mouse to look, <kbd>Esc</kbd> to free it</li></ul>}
 
-        {ui?.prompt && outside && !sheet && !ui.veil && !report && (
+        {ui?.prompt && outside && !sheet && !ui.veil && !ui.film && !report && (
           <button type="button" className="prompt" onClick={() => run((g) => g.act())}><kbd className="keys-only">F</kbd>{ui.prompt.text}</button>
         )}
 
-        {ui && mode === 'customs' && !report && <Customs scene={scene} ui={ui} />}
-        {ui && outside && !sheet && !drill?.done && !report && <Pads scene={scene} walking={mode === 'walk'} blink={ui.blink} />}
+        {ui && mode === 'customs' && !report && !ui.film && <Customs scene={scene} ui={ui} />}
+        {ui && outside && !sheet && !drill?.done && !report && !ui.film && <Pads scene={scene} walking={mode === 'walk'} blink={ui.blink} />}
 
-        {report && !sheet && (
+        {report && !sheet && !ui!.film && (
           <ExamReport
             report={report} allowed={exam!.allowed} done={mode === 'customs' ? 'Customize the car' : 'Drive on'}
             onDone={() => run((g) => g.stopExam())} onAgain={() => run((g) => g.startExam())} onBook={() => book()}

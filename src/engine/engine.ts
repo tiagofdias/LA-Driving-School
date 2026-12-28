@@ -62,7 +62,7 @@ export interface EngineOptions {
 
 const GUIDE = { go: new Color('#3df5b0'), slow: new Color('#ffc72c'), stop: new Color('#ff3b30') }
 const KEYS: Record<string, Key> = {
-  KeyW: 'gas', ArrowUp: 'gas', KeyS: 'brake', ArrowDown: 'brake', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
+  KeyW: 'gas', ArrowUp: 'gas', KeyS: 'brake', ArrowDown: 'brake', KeyA: 'left', ArrowLeft: 'left', KeyJ: 'left', KeyD: 'right', ArrowRight: 'right', KeyL: 'right',
   Space: 'hand', ShiftLeft: 'run', ShiftRight: 'run',
 }
 const EYE = 1.64
@@ -312,11 +312,12 @@ export class Engine {
     if (!this.ready || this.paused || e.metaKey || e.ctrlKey || e.altKey || el.closest?.('input, textarea, select, [role="dialog"]')) return
     // Space and Enter belong to a focused button until the visitor starts to drive.
     if (key === 'hand' && el.closest?.('button, a')) return
-    // While driving, the arrows are the turn signals and A and D steer
-    if (this.ui.mode === 'drive' && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
+    // While driving, the arrows are the turn signals and A and D steer. J and L do the same on keyboards without arrows
+    const side = e.code === 'ArrowLeft' || e.code === 'KeyJ' ? 1 : e.code === 'ArrowRight' || e.code === 'KeyL' ? -1 : 0
+    if (this.ui.mode === 'drive' && side) {
       e.preventDefault()
       if (el.closest?.('button')) el.blur()
-      if (!e.repeat) this.signal(e.code === 'ArrowLeft' ? 1 : -1)
+      if (!e.repeat) this.signal(side)
       return
     }
     if (key) {

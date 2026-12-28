@@ -8,7 +8,7 @@ import { DrillRun, fits, IDLE, type DrillId, type DrillState } from './drills'
 import { Tyres } from './effects'
 import { allProps } from './events'
 import { Exam, QUIET, type ExamState } from './exam'
-import { GuideLine } from './ground'
+import { GuideLine, SpaceMark } from './ground'
 import { BAY_FLOOR, BLOCK_X, BLOCK_Z, CUSTOMS, findRoute, inside, LIMIT, nearest, offset, onRoad, PARK_Z, REACH, SCHOOL, YARD, type P2, type Rect } from './map'
 import { LOOKS } from './palette'
 import { People, type Person } from './people'
@@ -82,6 +82,7 @@ export class Engine {
   private people!: People
   private exam!: Exam
   private line!: GuideLine
+  private mark!: SpaceMark
   private readonly tyres = new Tyres()
   private readonly cones = new Cones()
   private ready = false
@@ -173,9 +174,10 @@ export class Engine {
     this.people = new People(assets, coarse ? 8 : 14)
     this.exam = new Exam(this.traffic, this.people, this.cones)
     this.line = new GuideLine(this.stage.ground.guide)
+    this.mark = new SpaceMark(this.stage.ground)
     const { scene } = this.stage
     this.traffic.seen = (x, z) => { this.ball.center.set(x, 0.7, z); return this.frustum.intersectsSphere(this.ball) }
-    scene.add(this.traffic.group, this.people.group, this.tyres.group, this.cones.mesh, this.line.mesh, this.exam.props)
+    scene.add(this.traffic.group, this.people.group, this.tyres.group, this.cones.mesh, this.line.mesh, this.mark.group, this.exam.props)
     car.setBuild(this.ui.build)
     scene.add(car.group)
     this.car = car
@@ -310,6 +312,13 @@ export class Engine {
     if (!this.ready || this.paused || e.metaKey || e.ctrlKey || e.altKey || el.closest?.('input, textarea, select, [role="dialog"]')) return
     // Space and Enter belong to a focused button until the visitor starts to drive.
     if (key === 'hand' && el.closest?.('button, a')) return
+    // While driving, the arrows are the turn signals and A and D steer
+    if (this.ui.mode === 'drive' && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
+      e.preventDefault()
+      if (el.closest?.('button')) el.blur()
+      if (!e.repeat) this.signal(e.code === 'ArrowLeft' ? 1 : -1)
+      return
+    }
     if (key) {
       if (key !== 'run') e.preventDefault()
       if (el.closest?.('button')) el.blur()
@@ -827,9 +836,10 @@ export class Engine {
   private guide(dt: number, mode: Mode) {
     const { pose, speed } = this.drive, { ground } = this.stage, mph = Math.abs(speed) * MPH, { drill } = this
     ground.guide.value.lerp(mph > LIMIT + 12 && !drill.state.id ? GUIDE.stop : mph > LIMIT + 4 && !drill.state.id ? GUIDE.slow : GUIDE.go, 1 - Math.exp(-dt * 6))
-    const space = drill.state.id ? drill.drill.space : this.exam.state.active ? this.exam.space : null
+    const space = drill.state.id ? drill.drill.space : this.exam.state.active ? this.exam.target : null
     if (space) { ground.bay.set(space.x, space.z, space.yaw, 1); ground.bayShape.set(space.half, space.long, drill.state.done || fits(pose, space) ? 1 : 0, 0) }
     else ground.bay.w = damp(ground.bay.w, 0, 8, dt)
+    this.mark.update(!drill.state.id, this.camera.position, this.time)
 
     let show = 0
     if (drill.state.id) {

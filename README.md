@@ -26,9 +26,9 @@ The menu jumps straight to any of these. "Read it as a page" shows the same cont
 
 | Key | Action |
 | --- | --- |
-| W A S D or arrows | Drive or walk |
+| W A S D | Drive or walk |
 | Space | Handbrake |
-| Q and E | Turn signals |
+| ← and → | Turn signals (they turn you when you walk) |
 | F | Get in, get out, use |
 | M | Map |
 | C | Camera |

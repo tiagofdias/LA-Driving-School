@@ -1,6 +1,6 @@
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, Path, PlaneGeometry, ShaderMaterial, Shape,
-  Vector2, Vector4, type Texture,
+  AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, DoubleSide, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, Path, PlaneGeometry, ShaderMaterial, Shape, Sprite, SpriteMaterial,
+  SRGBColorSpace, Vector2, Vector4, type Texture, type Vector3,
 } from 'three'
 import { BLOCK_X, BLOCK_Z, CUSTOMS, NORTH, PARK_Z, SCHOOL, STREET, YARD, type P2, type Rect } from './map'
 import { world } from './materials'
@@ -160,15 +160,19 @@ function roadMaterial(ground: Ground, asphalt: Texture) {
       // The space to stop in lights up
       if (uBay.w > 0.001) {
         float d = box(toLocal(vW.xz, uBay.xyz), uBayShape.xy, 0.2), aa = fwidth(d) + 0.01;
-        float rim = smoothstep(0.05 + aa, 0.05, abs(d)), fill = smoothstep(0.0, -0.1, d) * (0.1 + 0.05 * sin(uTime * 3.0) + uBayShape.z * 0.25);
-        totalEmissiveRadiance += uGuide * (rim * 1.2 + fill) * uBay.w * (1.0 - shade * 0.8);
+        vec2 l = toLocal(vW.xz, uBay.xyz);
+        float inner = smoothstep(0.0, -0.1, d), rim = smoothstep(0.1 + aa, 0.1, abs(d + 0.1)), hatch = (l.x + l.y) * 0.72, soft = fwidth(hatch) + 0.01;
+        float stripes = smoothstep(0.25 + soft, 0.25 - soft, abs(fract(hatch) - 0.5)) * (1.0 - uBayShape.z), mark = max(rim, inner * (0.16 + 0.34 * stripes + 0.3 * uBayShape.z)) * uBay.w;
+        // Paint covers the asphalt, so that it shows in bright sun as well
+        reflectedLight.directDiffuse *= 1.0 - 0.8 * mark; reflectedLight.indirectDiffuse *= 1.0 - 0.8 * mark;
+        totalEmissiveRadiance += uGuide * mark * (0.5 + 0.08 * sin(uTime * 3.0)) * (1.0 - shade * 0.8);
       }`,
   })
 }
 
-const pavementMaterial = (concrete: Texture) => world(new MeshStandardMaterial({ roughness: 0.85 }), 'pavement', {
-  uniforms: { tConcrete: { value: concrete } },
-  head: `uniform sampler2D tConcrete; ${HELPERS} ${STREAKS} float rough = 0.85, puddle = 0.0; vec2 away;`,
+const pavementMaterial = (ground: Ground, concrete: Texture) => world(new MeshStandardMaterial({ roughness: 0.85 }), 'pavement', {
+  uniforms: { tConcrete: { value: concrete }, uBay: { value: ground.bay }, uBayShape: { value: ground.bayShape }, uGuide: ground.guide },
+  head: `uniform sampler2D tConcrete; uniform vec4 uBay, uBayShape; uniform vec3 uGuide; ${HELPERS} ${STREAKS} float rough = 0.85, puddle = 0.0, marked = 0.0; vec2 away;`,
   albedo: /* glsl */ `
     vec2 p = vW.xz; away = grid(p);
     vec3 n1 = texture2D(tNoise, p * 0.017).rgb, n2 = texture2D(tNoise, p * 0.09).rgb;
@@ -184,12 +188,17 @@ const pavementMaterial = (concrete: Texture) => world(new MeshStandardMaterial({
     // Red curbs near the crossings: no stopping
     float run = max(abs(away.x), abs(away.y));
     stone = mix(stone, vec3(0.42, 0.035, 0.025) * (0.6 + 0.7 * n2.g), smoothstep(0.3, 0.46, n2.r + 0.18) * band(run, 16.0, 25.0));
-    diffuseColor.rgb = mix(slab, stone, isKerb);
+    // The curb beside the space to stop in lights up with it
+    if (uBay.w > 0.001) {
+      vec2 l = abs(toLocal(p, uBay.xyz)) - uBayShape.xy;
+      marked = isKerb * step(l.x, 1.1) * step(l.y, 0.0) * uBay.w;
+    }
+    diffuseColor.rgb = mix(slab, stone, isKerb) * (1.0 - 0.8 * marked);
     puddle = smoothstep(0.55, 0.38, n1.b) * smoothstep(0.5, 1.0, uWet) * step(0.5, N0.y);
     diffuseColor.rgb *= 1.0 - 0.45 * uWet;
     rough = mix(mix(0.86, 0.45, uWet), 0.05, puddle);`,
   surface: 'roughnessFactor = rough;',
-  light: 'if (uNight * uWet > 0.02) reflectedLight.directSpecular += streaks(vW, N, away.x, away.y) * uNight * uWet * (0.2 + puddle);',
+  light: 'totalEmissiveRadiance += uGuide * marked * 0.45; if (uNight * uWet > 0.02) reflectedLight.directSpecular += streaks(vW, N, away.x, away.y) * uNight * uWet * (0.2 + puddle);',
   both: 'varying vec3 N0;',
   vertex: 'N0 = normal;',
 })
@@ -248,7 +257,63 @@ export class Ground {
     const road = new Mesh(new PlaneGeometry(1200, 1200).rotateX(-Math.PI / 2), roadMaterial(this, asphalt))
     road.position.z = NORTH / 2
     road.receiveShadow = true
-    this.group.add(road, pavement(pavementMaterial(concrete)))
+    this.group.add(road, pavement(pavementMaterial(this, concrete)))
+  }
+}
+
+/** Stands over the space the examiner means: low walls of light around it, and a pin that shows from far down the street. */
+export class SpaceMark {
+  readonly group = new Group()
+  private readonly pin: Sprite
+
+  constructor(private readonly ground: Ground) {
+    const walls = new Mesh(new BoxGeometry(2, 1, 2).translate(0, 0.5, 0), new ShaderMaterial({
+      transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending,
+      uniforms: { ...shared, uGuide: ground.guide, uBay: { value: ground.bay }, uBayShape: { value: ground.bayShape } },
+      vertexShader: /* glsl */ `
+        uniform vec4 uBay, uBayShape; varying float vUp; varying float vSide;
+        void main() {
+          vUp = position.y; vSide = 1.0 - abs(normal.y);
+          vec2 l = position.xz * uBayShape.xy; float c = cos(uBay.z), s = sin(uBay.z);
+          gl_Position = projectionMatrix * viewMatrix * vec4(uBay.x + c * l.x + s * l.y, 0.02 + position.y * 0.95, uBay.y - s * l.x + c * l.y, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        ${COMMON} uniform vec3 uGuide; uniform vec4 uBay; varying float vUp; varying float vSide;
+        void main() {
+          if (vSide < 0.5) discard;
+          gl_FragColor = vec4(uGuide * pow(1.0 - vUp, 1.8) * 0.3 * uBay.w, 1.0);
+          ${END}
+        }`,
+    }))
+    walls.frustumCulled = false
+    walls.renderOrder = 2
+    const c = document.createElement('canvas'), g = c.getContext('2d')!
+    c.width = 128; c.height = 160
+    g.fillStyle = '#04130d'
+    g.beginPath(); g.arc(64, 64, 60, Math.PI * 0.8, Math.PI * 0.2); g.lineTo(64, 158); g.closePath(); g.fill()
+    g.fillStyle = '#3df5b0'
+    g.beginPath(); g.arc(64, 64, 52, Math.PI * 0.8, Math.PI * 0.2); g.lineTo(64, 146); g.closePath(); g.fill()
+    g.fillStyle = '#04130d'
+    g.font = '800 82px system-ui, sans-serif'
+    g.textAlign = 'center'
+    g.fillText('P', 64, 92)
+    const map = new CanvasTexture(c)
+    map.colorSpace = SRGBColorSpace
+    // Nothing hides the pin: trees and lamps stand along every curb
+    this.pin = new Sprite(new SpriteMaterial({ map, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false }))
+    this.pin.center.set(0.5, 0)
+    this.pin.renderOrder = 5
+    this.group.add(walls, this.pin)
+    this.group.visible = false
+  }
+
+  update(on: boolean, eye: Vector3, time: number) {
+    const { bay } = this.ground, d = Math.hypot(eye.x - bay.x, eye.y, eye.z - bay.y), size = Math.max(0.9, d * 0.05)
+    this.group.visible = on && bay.w > 0.01
+    this.pin.position.set(bay.x, 1.9 + Math.sin(time * 3) * 0.12, bay.y)
+    this.pin.scale.set(size, size * 1.25, 1)
+    // Out of the way once the car is there
+    this.pin.material.opacity = bay.w * Math.min(1, Math.max(0, (d - 7) / 5))
   }
 }
 

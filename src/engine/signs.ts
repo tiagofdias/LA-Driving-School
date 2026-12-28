@@ -99,11 +99,11 @@ const NO_STOPPING = sign(12, 18, 20, (c) => {
   text(c, 'NO', 6, 7.2, 10, 3, 0.85); text(c, 'STOPPING', 6, 10.2, 10.6, 2.9, 0.7); text(c, 'ANY TIME', 6, 13.2, 10.4, 2.6, 0.75)
   arrow(c, 6, 16, 8, 0.7, true)
 })
-const HOLLYWOOD = sign(48, 18, 10, (c) => { panel(c, 48, 18, BLUE, WHITE, 0.6, 0.5, 1.6); text(c, 'Hollywood', 24, 11.9, 41, 9, 0.95) })
+const DISTRICT = sign(66, 18, 10, (c) => { panel(c, 66, 18, BLUE, WHITE, 0.6, 0.5, 1.6); text(c, 'Historic Core', 33, 11.9, 58, 9, 0.95) })
 
-/** "Sunset Bl" in white on blue, with the house numbers of the block in the corner. */
+/** "Spring St" in white on blue, with the house numbers of the block in the corner. */
 function streetName(name: string, block: string, w: number, h: number, ppi: number) {
-  const cut = name.lastIndexOf(' '), main = name.slice(0, cut), kind = name.slice(cut + 1)
+  const [, main, kind = ''] = name.match(/^(.*?)(?: (St|Av|Bl))?$/)!
   return sign(w, h, ppi, (c) => {
     panel(c, w, h, BLUE, WHITE, h * 0.045, h * 0.03, h * 0.1)
     const big = h * 0.68, small = h * 0.34, gap = h * 0.16, room = w - h * 0.6
@@ -185,7 +185,7 @@ export function roadSigns() {
   const f = new Faces(), LOW = KERB + 2.13
   // Four-way stops, with the names of both streets on top of the post
   for (const col of [-1, 1]) for (const r of ROWS) {
-    const cross = streetName(CROSS_STREETS[-r].name, `${AVENUES[col + 1].block} W`, 36, 9, 14), avenue = streetName(AVENUES[col + 1].name, `${CROSS_STREETS[-r].block} N`, 36, 9, 14)
+    const cross = streetName(CROSS_STREETS[-r].name, AVENUES[col + 1].block, 36, 9, 14), avenue = streetName(AVENUES[col + 1].name, CROSS_STREETS[-r].block, 36, 9, 14)
     for (let q = 0; q < 4; q++) {
       if (!arrives(col, r, q)) continue
       const p = at(col * BLOCK_X, r * BLOCK_Z, q).multiply(new Matrix4().makeTranslation(10.4, 0, 14.6)), turned = p.clone().multiply(new Matrix4().makeRotationY(Math.PI / 2))
@@ -197,9 +197,9 @@ export function roadSigns() {
     }
   }
   // Over the crossings with lights: the street ahead, and the rule for turning left
-  const vine = AVENUES[1]
+  const main = AVENUES[1]
   for (const r of ROWS) {
-    const cross = streetName(CROSS_STREETS[-r].name, `${vine.block} W`, 96, 22, 9.5), avenue = streetName(vine.name, `${CROSS_STREETS[-r].block} N`, 72, 22, 9.5)
+    const cross = streetName(CROSS_STREETS[-r].name, main.block, 96, 22, 9.5), avenue = streetName(main.name, CROSS_STREETS[-r].block, 72, 22, 9.5)
     for (let q = 0; q < 4; q++) {
       if (!arrives(0, r, q)) continue
       const p = at(0, r * BLOCK_Z, q), s = q % 2 ? avenue : cross
@@ -238,7 +238,7 @@ export function roadSigns() {
   for (const r of ROWS) for (const side of [-1, 1]) for (let x = -BLOCK_X; x < BLOCK_X; x += BLOCK_X) row(BLOCK_X, (t, s) => curb(x + t, r * BLOCK_Z + side * 10.45, side > 0 ? Math.PI : 0, s))
   // Welcome to the neighborhood
   const p = place(10.6, 0, -26)
-  for (const x of [-0.45, 0.45]) f.post(p.clone().multiply(new Matrix4().makeTranslation(x, 0, 0)), LOW + 0.46)
-  f.hang(HOLLYWOOD, p, 0, LOW + 0.23, 0.036)
+  for (const x of [-0.6, 0.6]) f.post(p.clone().multiply(new Matrix4().makeTranslation(x, 0, 0)), LOW + 0.46)
+  f.hang(DISTRICT, p, 0, LOW + 0.23, 0.036)
   return f.build()
 }

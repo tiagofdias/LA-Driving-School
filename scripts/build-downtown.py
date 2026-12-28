@@ -1,15 +1,19 @@
 """
-Cuts the buildings of downtown Los Angeles out of one big model and writes them as walls and roofs.
+Moves the real blocks of downtown Los Angeles onto the streets of our city.
 
     python scripts/build-downtown.py downtown_los_angeles.glb public/models/downtown.bin
 
 The model is "Downtown Los Angeles" by ztrztr, CC BY 4.0. Sign in and download the glb here:
 https://sketchfab.com/3d-models/downtown-los-angeles-4b1be5196c0d44e39cf86aebcaf099d8
 
-It is measured in feet, with y to the north. Every building is a stack of upright walls and flat roofs, so the file
-only needs six numbers per wall. All numbers are 16 bits, in steps of 5 cm:
-two lists (the skyline, then single towers), each with its length and then per building
-the number of walls, the number of roof triangles, walls (ax, az, bx, bz, y0, y1), triangles (x, y, z three times).
+It is measured in feet, with y to the north. Every building is a stack of upright walls and flat roofs.
+Downtown is a grid turned by 37 degrees, with a street every 125 m and every 203 m. Ours has one every 160 m and
+200 m, so each real block is turned, then stretched to fill one of ours: Hill Street, Broadway and Spring Street are
+the avenues, 8th Street to 5th Street cross them. Where our own places stand, a hole is cut into the block.
+
+The file holds 16 bit numbers, all lengths in steps of 5 cm. It starts with the number of buildings. Each building has:
+1 if it stands along our streets, else 0; the number of walls; the number of roof triangles;
+walls (ax, az, bx, bz, y0, y1, kind), where kind is 1 for a shop front, 2 for a wall that was cut; triangles (x, y, z three times).
 """
 import json, struct, sys
 from collections import defaultdict
@@ -72,51 +76,134 @@ def merged(k):
                 if go: break
         out+=[(a,b,y0,y1) for a,b in L]
     return out,r
-def angle(q):
-    h=np.zeros(90)
-    for a,b,y0,y1 in q: h[int(np.degrees(np.arctan2(b[1]-a[1],b[0]-a[0]))%90)]+=np.hypot(*(b-a))*(y1-y0)
-    m=h.argmax(); an=[];w=[]
-    for a,b,y0,y1 in q:
-        t=np.degrees(np.arctan2(b[1]-a[1],b[0]-a[0]))%90; e=(t-m-.5+45)%90-45
-        if abs(e)<1.5: an.append(e); w.append(np.hypot(*(b-a))*(y1-y0))
-    return np.radians(m+.5+np.average(an,weights=w))
-U=.05
-def pack(items):
-    o=[len(items)]
-    for quads,roof in items:
-        Q=np.array([[*a,*b,y0,y1] for a,b,y0,y1 in quads]).reshape(-1,6); R=np.array(roof).reshape(-1,9)
-        o+=[len(Q),len(R)]; o+=list(np.round(Q/U).astype(int).ravel()); o+=list(np.round(R/U).astype(int).ravel())
-    return o
+U = .05
+
+TURN = np.radians(37.2); R = np.array([[np.cos(TURN), -np.sin(TURN)], [np.sin(TURN), np.cos(TURN)]]); CENTER = np.array([1700., 1300.])
+# The middle of every street, in the turned model and in our city. Broadway is x = 0 and 8th Street is z = 0.
+XS = np.array([-1030, -905, -780, -656, -532, -400, -274, -150, -23, 102, 230, 355, 480, 605, 730, 855, 980.]); GX = (np.arange(len(XS)) - 10) * 160.
+YS = np.array([-1148, -945, -742, -535, -335, -133, 72, 275, 479, 682, 885, 1088.]); GZ = -(np.arange(len(YS)) - 4) * 200.
+# From the middle of a street to the walls, there and here
+THERE, HERE = 11., 15.2
+def onto(v, real, ours, i):
+    a, b = real[i] + THERE, real[i + 1] - THERE; f = np.clip((v - a) / (b - a), 0, 1); L = abs(ours[i + 1] - ours[i]) - 2 * HERE
+    # Shop fronts stand in one line
+    f = 0 if f * L < 3.5 else 1 if (1 - f) * L < 3.5 else f
+    return float(ours[i] + np.sign(ours[i + 1] - ours[i]) * (HERE + f * L))
+
+# Holes for the school, the practice yard, LA Customs, the record tower and the doughnut shop, as in src/engine/map.ts, then low roofs for the billboards
+HOLES = [(8, 72, -142, -78), (-76, -8, -148, -60), (8, 60, -308, -282), (-50, -8, -386, -355), (8, 36, -437, -414),
+         (8, 29.2, -179, -150), (-29.2, -8, -277, -248), (8, 29.2, -353, -324), (-29.2, -8, -563, -534)]
+
+def side(poly, axis, at, sign):
+    """The part of a flat shape on one side of a line."""
+    out = []
+    for i, p in enumerate(poly):
+        q = poly[(i + 1) % len(poly)]; d, e = (p[axis] - at) * sign, (q[axis] - at) * sign
+        if d >= 0: out.append(p)
+        if d * e < 0: t = d / (d - e); out.append(tuple(p[k] + (q[k] - p[k]) * t for k in range(2)))
+    return out if len(out) > 2 else []
+def area(p): return abs(sum(p[i][0] * p[(i + 1) % len(p)][1] - p[(i + 1) % len(p)][0] * p[i][1] for i in range(len(p)))) / 2
+def outside(poly, r):
+    x0, x1, z0, z1 = r; rest = poly; out = []
+    for axis, at, sign in ((0, x0, -1), (0, x1, 1), (1, z0, -1), (1, z1, 1)):
+        if not rest: break
+        p = side(rest, axis, at, sign)
+        if p and area(p) > .05: out.append(p)
+        rest = side(rest, axis, at, -sign)
+    return out, bool(rest) and area(rest) > .05
+def cut(walls, roofs, r):
+    x0, x1, z0, z1 = r; W = []; T = []; new = []
+    for (a, b, y0, y1, kind) in walls:
+        d = (b[0] - a[0], b[1] - a[1]); lo_, hi_ = 0., 1.; hit = True
+        for k, (u, v) in enumerate(((x0, x1), (z0, z1))):
+            if abs(d[k]) < 1e-6:
+                if not (u - .01 < a[k] < v + .01): hit = False
+                continue
+            s, t = sorted(((u - a[k]) / d[k], (v - a[k]) / d[k])); lo_, hi_ = max(lo_, s), min(hi_, t)
+        if not hit or lo_ >= hi_: W.append((a, b, y0, y1, kind)); continue
+        P = lambda t: (a[0] + d[0] * t, a[1] + d[1] * t); l = np.hypot(*d)
+        if lo_ * l > .05: W.append((a, P(lo_), y0, y1, kind))
+        if (1 - hi_) * l > .05: W.append((P(hi_), b, y0, y1, kind))
+    for poly, y in roofs:
+        parts_, hit = outside(poly, r)
+        if not hit: T.append((poly, y)); continue
+        for p in parts_:
+            T.append((p, y))
+            for i, a in enumerate(p):
+                b = p[(i + 1) % len(p)]; m = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+                for axis, at, n in ((0, x0, 1), (0, x1, -1), (1, z0, 1), (1, z1, -1)):
+                    if abs(a[axis] - at) < .01 and abs(b[axis] - at) < .01 and x0 - .01 < m[0] < x1 + .01 and z0 - .01 < m[1] < z1 + .01 and np.hypot(a[0] - b[0], a[1] - b[1]) > .02:
+                        # With the hole in front, the first corner is on the left: the way out is (-dz, dx)
+                        e = (b[0] - a[0], b[1] - a[1]); out = -e[1] if axis == 0 else e[0]
+                        new.append((a, b, 0., y, 2) if out * n > 0 else (b, a, 0., y, 2))
+    return W + new, T
+
+def buildings(k, i, j):
+    """Splits a piece of the model where the height changes, and moves it into block i, j."""
+    walls, roof = merged(k)
+    def F(p): w = (np.asarray(p[:2]) - CENTER) @ R.T; return (onto(w[0], XS, GX, i), onto(w[1], YS, GZ, j))
+    parent = list(range(len(walls)))
+    def find(a):
+        while parent[a] != a: parent[a] = parent[parent[a]]; a = parent[a]
+        return a
+    seen = {}
+    for n, (a, b, y0, y1) in enumerate(walls):
+        for p in (a, b):
+            key = (round(p[0], 1), round(p[1], 1), round(y1 * 2)); m = seen.setdefault(key, n); parent[find(n)] = find(m)
+    groups = defaultdict(list)
+    for n in range(len(walls)): groups[find(n)].append(n)
+    spot = {g: np.mean([(walls[n][0] + walls[n][1]) / 2 for n in l], axis=0) for g, l in groups.items()}
+    base = [g for g, l in groups.items() if min(walls[n][2] for n in l) < 2]
+    if not base: return []
+    # What stands on a roof belongs to the building below
+    home = {g: g if g in base else min(base, key=lambda b: np.hypot(*(spot[b] - spot[g]))) for g in groups}
+    out = {g: ([], []) for g in base}
+    for g, l in groups.items():
+        for n in l:
+            a, b, y0, y1 = walls[n]; a, b = F(a), F(b); d = (b[0] - a[0], b[1] - a[1]); l_ = np.hypot(*d)
+            if l_ < .05: continue
+            kind = 0
+            if y0 < 1:
+                m = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+                for axis, streets in ((0, (-160, 0, 160)), (1, (0, -200, -400, -600))):
+                    n_ = -d[1] / l_ if axis == 0 else d[0] / l_
+                    for s in streets:
+                        o = m[axis] - s
+                        if abs(abs(o) - HERE) < .1 and n_ * np.sign(o) < -.99 and (-616 < m[1] < 16 if axis == 0 else -176 < m[0] < 176): kind = 1
+            out[home[g]][0].append((a, b, y0 if y0 > 1 else 0., y1, kind))
+    tops = defaultdict(list)
+    for g, l in groups.items(): tops[round(walls[l[0]][3] * 2)].append(g)
+    for t in roof:
+        y = t[0, 2]; c = t[:, :2].mean(0); near = tops.get(round(y * 2)) or list(groups); g = home[min(near, key=lambda b: min(np.hypot(*((walls[n][0] + walls[n][1]) / 2 - c)) for n in groups[b]))]
+        p = [F(q) for q in t]
+        if area(p) > .5: out[g][1].append((p, float(y)))
+    return list(out.values())
+
 def build():
-    size=hi-lo; mid=(hi+lo)/2
-    # The skyline, squeezed together a little so it fits between the hills and the sign
-    sky=[]; quads=tris=0; cams=[(x,z,) for x in (-40,40) for z in (-130,40)]
-    for k in np.where((hi[:,2]>28)&(mid[:,0]>780)&(mid[:,0]<2260)&(mid[:,1]>950)&(mid[:,1]<2450))[0]:
-        q,r=merged(k); off=np.array([-610+(mid[k,0]-1550)*.62-mid[k,0], 0]); X=lambda p:(p[0]+off[0], -(p[1]-mid[k,1])+(-1060-(mid[k,1]-1650)*.42))
-        cx,cz=X(mid[k,:2])
-        if any(np.hypot(cx-a,cz-b)<rr for a,b,rr in [(-590,-1040,50),(-330,-900,75),(-415,-880,62)]): continue
-        Q=[]
-        for a,b,y0,y1 in q:
-            A,B=X(a),X(b); n=(-(B[1]-A[1]),B[0]-A[0])
-            if any((c[0]-A[0])*n[0]+(c[1]-A[1])*n[1]>0 for c in cams): Q.append((A,B,y0,y1))
-        R=[[ [*X(p),p[2]] for p in t] for t in r if np.linalg.norm(np.cross(t[1]-t[0],t[2]-t[0]))/2>25]
-        R=[[c for p in t for c in (p[0],p[2],p[1])] for t in R]
-        sky.append((Q,R)); quads+=len(Q); tris+=len(R)
-    town=[]
-    for k in np.where((hi[:,2]>17)&(hi[:,2]<150)&(size[:,0]<90)&(size[:,1]<90))[0]:
-        q,r=merged(k)
-        if not q or len(q)>110: continue
-        g=angle(q); c,s=np.cos(-g),np.sin(-g); M=np.array([[c,-s],[s,c]]); P=np.array([p@M.T for a,b,*_ in q for p in (a,b)]); l,h=P.min(0),P.max(0); w=h-l
-        if min(w)<14 or max(w)>62: continue
-        f=min(1,46/w[0],44/w[1])
-        if f<.72: continue
-        m=(l+h)/2; Y=lambda p:tuple(((p[:2]@M.T-m)*f)*np.array([1,-1]))
-        Q=[(Y(a),Y(b),y0*f,y1*f) for a,b,y0,y1 in q]; R=[[c for p in t for c in (Y(p)[0],p[2]*f,Y(p)[1])] for t in r]
-        lv=len({round(y1) for *_,y1 in Q}); town.append((hi[k,2]*f,w*f,lv,Q,R))
-    town.sort(key=lambda t:-t[0])
-    # The tallest, and of the others those with more than one step or an unusual plan
-    keep=town[:20]+sorted(town[20:],key=lambda t:-(t[2]*8+min(len(t[3]),40)))[:28]; keep.sort(key=lambda t:-t[0])
-    o=pack(sky)+pack([(t[3],t[4]) for t in keep]); a=np.array(o)
+    size = hi - lo; mid = (hi + lo) / 2; rm = (mid[:, :2] - CENTER) @ R.T; o = [0]; stats = [0, 0, 0, 0]
+    for k in range(len(lo)):
+        x, y = rm[k]; h = hi[k, 2]
+        if h < 3 or not (XS[0] < x < XS[-1] and YS[0] < y < YS[-1]): continue
+        i, j = np.searchsorted(XS, x) - 1, np.searchsorted(YS, y) - 1; cx, cz = GX[i] + 80, GZ[j] - 100
+        near = abs(cx) <= 240 and -700 <= cz <= 100
+        # Beyond that only what shows above the roofs, up to the foot of the hills
+        if not near and (h < 12 or np.hypot(cx, cz) > 1150 or cz < -1150): continue
+        for walls, roofs in buildings(k, i, j):
+            if near:
+                for r in HOLES: walls, roofs = cut(walls, roofs, r)
+            walls = [w for w in walls if w[3] - w[2] > .3]
+            if not near:
+                if not walls or max(w[3] for w in walls) < 9: continue
+                roofs = [r for r in roofs if area(r[0]) > 25]
+            if not walls: continue
+            T = [(p[0], p[n], p[n + 1], y) for p, y in roofs for n in range(1, len(p) - 1)]
+            o[0] += 1; o += [int(near), len(walls), len(T)]; stats[1 - near] += len(walls); stats[3 - near] += len(T)
+            for a, b, y0, y1, kind in walls: o += [round(v / U) for v in (*a, *b, y0, y1)] + [kind]
+            for a, b, c, y in T:
+                up = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]) > 0
+                for p in ((a, b, c) if up else (a, c, b)): o += [round(p[0] / U), round(y / U), round(p[1] / U)]
+    a = np.array(o); assert abs(a).max() < 32768
+    print(o[0], 'buildings, walls near and far, roof triangles near and far:', stats, len(a) * 2, 'bytes')
     a.astype('<i2').tofile(sys.argv[2])
 
 build()

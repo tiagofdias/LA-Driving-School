@@ -76,7 +76,7 @@ The scripts that made the files are in `scripts`, and each one explains how to r
 | Trees | `build-trees.mjs` | [EZ-Tree](https://github.com/dgreenheck/ez-tree), MIT |
 | Facades | `build-facades.py` | Modelled and baked in Blender by the script, with rooms, shop windows and wall materials from [ambientCG](https://ambientcg.com), CC0 |
 | Cornices and other relief | `build-relief.mjs` | Cut from the same facades |
-| The skyline and the towers in town | `build-downtown.py` | [Downtown Los Angeles](https://sketchfab.com/3d-models/downtown-los-angeles-4b1be5196c0d44e39cf86aebcaf099d8) by ztrztr, CC BY 4.0. Windows and roofs are ours |
+| The buildings of the city and the skyline | `build-downtown.py` | [Downtown Los Angeles](https://sketchfab.com/3d-models/downtown-los-angeles-4b1be5196c0d44e39cf86aebcaf099d8) by ztrztr, CC BY 4.0. Moved onto our streets by the script. Windows, shops and moldings are ours |
 | Furniture, tools, street furniture | `build-props.mjs` | [Poly Haven](https://polyhaven.com/models), CC0 |
 | Asphalt, concrete, palm leaves | `build-ground.py` | Painted by the script |
 

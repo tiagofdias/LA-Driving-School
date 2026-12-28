@@ -2,7 +2,7 @@ import { BufferAttribute, Mesh, TextureLoader, type AnimationClip, type BufferGe
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { loadFacades, type Facades } from './buildings'
-import { loadDowntown, type Downtown } from './downtown'
+import { loadDowntown, type House } from './downtown'
 import { FIRST_CAST } from './first'
 import { shared, tiled } from './shared'
 import type { TreeModel } from './street'
@@ -15,7 +15,7 @@ export interface Assets {
   concrete: Texture
   frond: Texture
   facades: Facades
-  downtown: Downtown
+  downtown: House[]
   trees: TreeModel[]
   traffic: TrafficModel[]
   clips: Map<string, { clip: AnimationClip; speed: number }>

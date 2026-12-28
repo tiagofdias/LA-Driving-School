@@ -7,9 +7,9 @@ export const BLOCK_Z = 200
 export const COLS = [-1, 0, 1]
 export const ROWS = [0, -1, -2, -3]
 export const NORTH = -600
-/** Names and house numbers as in the real Hollywood, avenues from west to east and streets from south to north. */
-export const AVENUES = [{ name: 'Highland Av', block: 6800 }, { name: 'Vine St', block: 6300 }, { name: 'Western Av', block: 5500 }]
-export const CROSS_STREETS = [{ name: 'Melrose Av', block: 700 }, { name: 'Santa Monica Bl', block: 1100 }, { name: 'Sunset Bl', block: 1500 }, { name: 'Hollywood Bl', block: 1700 }]
+/** Names and house numbers as in the real downtown, avenues from west to east and streets from south to north. */
+export const AVENUES = [{ name: 'Hill St', block: '400 W' }, { name: 'Broadway', block: '300 W' }, { name: 'Spring St', block: '200 W' }]
+export const CROSS_STREETS = [{ name: '8th St', block: '800 S' }, { name: '7th St', block: '700 S' }, { name: '6th St', block: '600 S' }, { name: '5th St', block: '500 S' }]
 /** Half widths: painted street, street plus the part of the pavement a wheel can climb. */
 export const STREET = 9.7
 export const REACH = 11.3

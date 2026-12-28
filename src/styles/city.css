@@ -160,6 +160,7 @@
 .panel .questions summary::after { border-color: var(--signal); }
 .panel .book-form { padding: 0; background: none; }
 .places ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 0.6rem; margin: 1.4rem 0 0.8rem; }
+.places h3 { margin: 1.6rem 0 -0.7rem; font-size: var(--step-1); }
 .places li button { display: block; width: 100%; padding: 1rem 1.2rem 0.85rem; border: 0; border-radius: 0.8rem; background: var(--sign); line-height: 1.35; text-align: left; }
 .places li button:hover { background: #00805f; }
 .places li b { display: block; font-size: var(--step-1); }
@@ -214,4 +215,9 @@
   .result h2 { font-size: var(--step-2); }
   .fullmap { grid-template-columns: 1fr; gap: 1.2rem; }
   .fullmap canvas { height: auto; width: 100%; max-height: none; }
+}
+
+@media (min-width: 40.01rem) and (max-width: 72rem) {
+  .lesson .voice { max-width: 36vw; }
+  .lesson-bumps:not([data-hit]) { display: none; }
 }

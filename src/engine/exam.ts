@@ -26,7 +26,7 @@ export const QUIET: ExamState = { active: false, say: '', errors: 0, allowed: AL
 
 type Phase = 'ask' | 'do' | 'back' | 'done'
 /** Something the examiner asks for on the way. */
-interface Task { kind: 'park' | 'pull' | 'stop'; at: number; phase: Phase; space?: Space; clock: number; from: P2; seen: number }
+interface Task { kind: 'park' | 'pull' | 'stop' | 'turn'; at: number; phase: Phase; space?: Space; clock: number; from: P2; seen: number; yaw: number }
 
 /** One driving test. Every start draws another route and other things that happen on it. */
 export class Exam {
@@ -91,16 +91,27 @@ export class Exam {
     const free = shuffled(legs.map((_, i) => i))
     const take = (use: (i: number) => boolean) => { const k = free.findIndex((i) => use(i)); if (k >= 0) free.splice(k, 1) }
 
+    // One maneuver
+    const kinds = shuffled((wish ?? ['park', 'pull', 'stop', 'turn']).filter((k): k is Task['kind'] => ['park', 'pull', 'stop', 'turn'].includes(k)))
+    // Turning around changes the way, so it comes last and nothing is planned behind it
+    let end = Infinity
+    if (kinds[0] === 'turn') for (let i = legs.length - 2; i > 0 && !this.task; i--) {
+      const at = room(i, 50, 66)
+      if (at === null) continue
+      this.task = { kind: 'turn', at, phase: 'ask', clock: 0, from: [0, 0], seen: 0, yaw: along(this.route.path, at).yaw }
+      end = at
+      const middle = along(this.route.path, at - 8, -laneOf(along(this.route.path, at - 8)))
+      this.traffic.clear(middle.x, middle.z, 30, 0)
+      free.splice(0, free.length, ...free.filter((k) => k < i))
+    }
     // Someone always wants to cross
     if (!wish || wish.includes('crosswalk')) take((i) => { const z = legs[i].zebra; if (z === null || z < 70) return false; add(crosswalk(z, rand)); return true })
-    // One maneuver
-    const kinds = shuffled((wish ?? ['park', 'pull', 'stop']).filter((k): k is Task['kind'] => ['park', 'pull', 'stop'].includes(k)))
-    for (const kind of kinds.slice(0, 1)) take((i) => {
+    for (const kind of kinds.filter((k) => k !== 'turn').slice(0, this.task ? 0 : 1)) take((i) => {
       const at = room(i, 50, kind === 'stop' ? 40 : 46)
       if (at === null) return false
       // Before a left turn the way runs in the left lane, further from the curb
       const lane = along(this.route.path, at), curb = along(this.route.path, at, 8.35 - laneOf(lane))
-      this.task = { kind, at, phase: 'ask', clock: 0, from: [0, 0], seen: 0 }
+      this.task = { kind, at, phase: 'ask', clock: 0, from: [0, 0], seen: 0, yaw: lane.yaw }
       if (kind === 'park') {
         const p = curb, bay: Space = { ...p, half: 1.3, long: 3.45 }
         this.traffic.clear(p.x, p.z, 17, 0)
@@ -119,7 +130,7 @@ export class Exam {
       if (h) add(h)
       return !!h
     })
-    const dark = crossings.filter((c) => c.lights)
+    const dark = crossings.filter((c) => c.lights && c.at < end)
     if (dark.length && (wish ? wish.includes('blackout') : rand() < 0.3)) { const c = dark[Math.floor(rand() * dark.length)]; add(blackout(c.at, c.node[1])) }
   }
 
@@ -220,10 +231,10 @@ export class Exam {
     }
     // Wrong side of the street, away from the crossings
     const [dx, dz] = offset(pose.x, pose.z), straight = Math.max(Math.abs(dx), Math.abs(dz)) > 22 && Math.min(Math.abs(dx), Math.abs(dz)) < 9.7
-    this.wrong = straight && laneOf(pose) < -0.7 && v > 2 && off > 3 ? this.wrong + dt : 0
+    this.wrong = straight && laneOf(pose) < -0.7 && v > 2 && off > 3 && !this.turning ? this.wrong + dt : 0
     if (this.wrong > 1.3) this.fault('Drove on the wrong side of the road', true)
     this.hesitate(dt, time, pose, v, input.throttle)
-    if (off > 17 && v < 14 && !this.careful) this.detour(pose)
+    if (off > 17 && v < 14 && !this.careful && !this.turning) this.detour(pose)
 
     return this.state !== old
   }
@@ -256,9 +267,14 @@ export class Exam {
 
   /** A missed turn is a mistake, but the test goes on: here is another way. */
   private detour(pose: Pose) {
-    const { door, spot } = CUSTOMS
     this.fault('Missed the way', false, 20)
     if (this.state.report) return
+    this.reroute(pose)
+    this.say('That wasn’t the way I asked for. No problem, I’ll take you back to the route.')
+  }
+  /** Another way to LA Customs, from wherever the car is. */
+  private reroute(pose: Pose) {
+    const { door, spot } = CUSTOMS
     const way = turnIn(findRoute(pose.x, pose.z, pose.yaw, { x: 9, z: door.z + 11 }), spot), old = this.route
     const s = this.scene(pose, 0, 0, 0)
     for (const e of this.happenings) if (!e.over) { if (e.on) e.h.end(s); e.over = true }
@@ -268,7 +284,6 @@ export class Exam {
     this.index = this.passed = 0
     this.said.clear()
     this.slowest = 99
-    this.say('That wasn’t the way I asked for. No problem, I’ll take you back to the route.')
   }
 
   /** Parking, pulling over, emergency stop. */
@@ -301,7 +316,18 @@ export class Exam {
       return
     }
 
-    if (t.kind === 'park') {
+    if (t.kind === 'turn') {
+      if (t.phase === 'ask' && gap < 52) { t.phase = 'do'; t.clock = 0; this.say('We’re going back the other way. Signal, and turn the car around as soon as it’s safe.', 6) }
+      if (t.phase !== 'do') return
+      const round = Math.abs(Math.atan2(Math.sin(pose.yaw - t.yaw), Math.cos(pose.yaw - t.yaw)))
+      if (round > 0.35 && !t.seen) { t.seen = 1; if (input.blink !== 1) this.fault('Turned around without a signal') }
+      if (round > 2.75 && laneOf(pose) > 0.8) {
+        this.praise.push('Turned the car around')
+        done()
+        this.reroute(pose)
+        this.say('Well done. Carry on until I say otherwise.')
+      } else if (gap < -38 || t.clock > 75) { this.fault('Didn’t turn around when asked'); this.say('Never mind. Follow the road.'); if (round > 0.8) this.reroute(pose); done() }
+    } else if (t.kind === 'park') {
       const bay = t.space!
       if (t.phase === 'ask' && gap < 62) { t.phase = 'do'; t.clock = 0; this.space = bay; this.say('Park in the marked space on the right. Pull up beside the car in front of it, then reverse in.') }
       if (t.phase !== 'do') return
@@ -340,6 +366,8 @@ export class Exam {
 
   /** Busy with something that needs the lane to itself. */
   get maneuvering() { return this.state.active && !this.state.report && (this.task?.phase === 'do' || this.task?.phase === 'back') }
+  /** Turning around takes the whole width of the street. */
+  get turning() { return this.task?.kind === 'turn' && this.task.phase === 'do' }
   /** The line to show for a space, drawn from the lane into it. */
   get guide(): P2[] | null { return this.space ? parkPath(this.space) : null }
 }

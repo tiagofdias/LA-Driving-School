@@ -253,18 +253,27 @@ export class Traffic {
    * Keeps the visitor's side of the street free behind them, so there is room to reverse.
    * Cars nobody can see are taken away, others wait at a distance. `yaw` is the way the street runs.
    */
-  makeRoom(player: Pose, yaw: number, all = false) {
+  makeRoom(player: Pose, yaw: number, all = false, oncoming = false) {
     const street = { ...player, yaw }
     for (let i = this.cars.length; i--;) {
       const c = this.cars[i]
-      c.yields = false
+      if (!oncoming) c.yields = false
       if (!c.loop?.closed || Math.cos(c.pose.yaw - yaw) < 0.5) continue
       const [right, ahead] = seenFrom(street, c.pose.x, c.pose.z), side = seenFrom({ ...middle(player, yaw), yaw }, c.pose.x, c.pose.z)[0]
       if (Math.abs(right) > 12 || side < 0.4 || ahead < -80 || ahead > (all ? 45 : 5)) continue
       if (all || !this.seen(c.pose.x, c.pose.z)) this.away.push(...this.cars.splice(i, 1))
-      else c.yields = ahead < -5
+      // Oncoming cars that are already close drive past
+      else c.yields = ahead < (oncoming ? -24 : -5)
     }
   }
+  /** Parked cars that belong to a lesson. They replace those of the last one. */
+  setGuests(poses: Pose[]) {
+    for (const g of this.guests) { const i = this.parked.indexOf(g); if (i >= 0) this.parked.splice(i, 1) }
+    this.guests = poses.map((pose, i) => this.make({ pose: { ...pose }, model: i % 3 === 2 ? 1 : i % 3 }))
+    this.parked.push(...this.guests)
+  }
+  private guests: Other[] = []
+
   /** The maneuver is over. Cars come back where nobody is looking. */
   giveBack(player: Pose) {
     for (const c of this.cars) c.yields = false

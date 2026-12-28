@@ -4,8 +4,8 @@ import { FLOOR, T, Walls, type Facades, facadeMaterial } from './buildings'
 import { buildSign } from './letters'
 import { world } from './materials'
 
-/** Hills all around, higher in the north. The sign stands on the slope to the right of the main avenue. */
-const SIGN = { x: 120, z: -1500 }
+/** Hills all around, higher in the north. The sign stands on the slope at the end of the main avenue. */
+const SIGN = { x: 40, z: -1500 }
 const hill = (x: number, z: number) => {
   const r = Math.hypot(x, z), a = Math.atan2(x, -z)
   const wave = (f: number, p: number) => Math.sin(x * f + p) * Math.cos(z * f * 1.13 + p * 1.7)
@@ -78,7 +78,7 @@ export class Backdrop {
   readonly group = new Group()
   constructor(facades: Facades) {
     const sign = new Mesh(
-      buildSign('LA DRIVING SCHOOL', 30, (x) => Math.max(hill(x + SIGN.x, SIGN.z), hill(x + SIGN.x, SIGN.z + 45)) + 3).translate(SIGN.x, 0, SIGN.z + 20),
+      buildSign('LOS ANGELES', 40, (x) => Math.max(hill(x + SIGN.x, SIGN.z), hill(x + SIGN.x, SIGN.z + 45)) + 3).translate(SIGN.x, 0, SIGN.z + 20),
       world(new MeshStandardMaterial({ color: '#f4f2ea', roughness: 0.8 }), 'letters', { air: 0.24, dry: true, light: 'totalEmissiveRadiance += vec3(1.0, 0.95, 0.86) * max(N.z, 0.0) * uNight * 0.75;' }),
     )
     this.group.add(hills(), sign, ...towers(facades))

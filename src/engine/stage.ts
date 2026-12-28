@@ -1,0 +1,138 @@
+import { Color, DirectionalLight, Group, Mesh, MeshBasicMaterial, PlaneGeometry, PMREMGenerator, Scene, Vector3, type WebGLRenderer, type WebGLRenderTarget } from 'three'
+import type { Review } from '../content'
+import type { Assets } from './assets'
+import { Backdrop } from './backdrop'
+import { createBuildings } from './buildings'
+import { Ground } from './ground'
+import type { Rect } from './map'
+import { createLight, mixLight, type Light } from './palette'
+import { Places } from './places'
+import { shared } from './shared'
+import { createSky } from './sky'
+import { Street } from './street'
+
+const SHADOW = { size: 2048, half: 46, away: 170 }
+
+/** The city with nobody in it: ground, buildings, street, sky, and the light that falls on them. */
+export class Stage {
+  readonly scene = new Scene()
+  readonly ground: Ground
+  readonly places = new Places()
+  /** Everything too solid to walk or look through. */
+  readonly solids: Rect[] = []
+  readonly light: Light = createLight()
+  look = 0
+  private readonly street: Street
+  private readonly backdrop: Backdrop
+  private readonly sun = new DirectionalLight('#fff', 1)
+  private readonly pmrem: PMREMGenerator
+  private readonly envScene = new Scene()
+  private readonly tubes = new Group()
+  private day?: WebGLRenderTarget
+  private studio?: WebGLRenderTarget
+  private from = 0
+  private mix = 1
+  private refreshed = 1
+  private readonly focus = new Vector3()
+
+  constructor(private readonly renderer: WebGLRenderer, assets: Assets, reviews: Review[]) {
+    this.pmrem = new PMREMGenerator(renderer)
+    this.ground = new Ground(assets.asphalt, assets.concrete)
+    this.street = new Street(reviews, assets, this.solids)
+    this.backdrop = new Backdrop(assets.facades)
+    this.solids.push(...this.places.solids)
+    this.scene.add(createSky(), this.backdrop.group, createBuildings(assets.facades, this.solids), this.street.group, this.places.group, this.ground.group, this.sun, this.sun.target)
+
+    const s = this.sun.shadow
+    this.sun.castShadow = true
+    s.mapSize.set(SHADOW.size, SHADOW.size)
+    Object.assign(s.camera, { left: -SHADOW.half, right: SHADOW.half, top: SHADOW.half, bottom: -SHADOW.half, near: 1, far: SHADOW.away * 2 })
+    s.bias = -0.0004
+    s.normalBias = 0.06
+    s.radius = 2.5
+
+    // What shiny things mirror in the workshop: the tubes on its ceiling
+    this.envScene.add(createSky(), this.tubes)
+    const tube = (w: number, h: number, x: number, y: number, z: number, power: number) => {
+      const m = new Mesh(new PlaneGeometry(w, h), new MeshBasicMaterial({ color: new Color(power, power, power), side: 2 }))
+      m.position.set(x, y, z)
+      m.lookAt(0, 0, 0)
+      this.tubes.add(m)
+    }
+    for (const z of [-3.6, -1.2, 1.2, 3.6]) tube(9, 0.45, 0, 5, z, 9)
+    tube(1, 4.4, 6, 1.8, -2, 3)
+    tube(1, 4.4, -6, 1.8, 2, 3)
+    this.setLook(0, true)
+    this.studio = this.capture(true)
+  }
+
+  /** Shadows can be switched off for slow devices. */
+  setShadows(on: boolean) { this.sun.castShadow = on }
+
+  setLook(i: number, now = false) {
+    this.from = now ? i : this.look
+    this.look = i
+    this.mix = now ? 1 : 0
+    this.refreshed = 0
+    mixLight(this.from, i, this.mix, this.light)
+    if (now) { this.apply(); this.day?.dispose(); this.day = this.capture(false); this.refreshed = 1 }
+  }
+
+  private capture(studio: boolean) {
+    this.tubes.visible = studio
+    shared.uStudio.value = studio ? 1 : 0
+    const target = this.pmrem.fromScene(this.envScene, 0.012, 0.1, 100)
+    shared.uStudio.value = 0
+    return target
+  }
+
+  private apply() {
+    const l = this.light, u = shared
+    u.uZenith.value.copy(l.zenith)
+    u.uMid.value.copy(l.mid)
+    u.uHorizon.value.copy(l.horizon)
+    u.uSun.value.copy(l.sun)
+    u.uFog.value.copy(l.fog)
+    u.uGround.value.copy(l.ground)
+    u.uSunDir.value.copy(l.sunDir)
+    u.uSunPower.value = l.sunPower
+    u.uNight.value = l.night
+    u.uHaze.value = l.haze
+    u.uClouds.value = l.clouds
+    u.uWet.value = l.wet
+    this.sun.color.copy(l.sun)
+    this.sun.intensity = l.sunPower
+  }
+
+  /** `at` is where shadows matter most. `indoors` runs from 0 to 1 in the workshop. */
+  update(dt: number, time: number, eye: Vector3, at: Vector3, indoors: number) {
+    if (this.mix < 1) {
+      this.mix = Math.min(1, this.mix + dt / 2.5)
+      mixLight(this.from, this.look, this.mix, this.light)
+      this.apply()
+      // Reflections follow in a few steps, not on every frame
+      if (this.mix - this.refreshed > 0.2 || this.mix === 1) { this.refreshed = this.mix; this.day?.dispose(); this.day = this.capture(false) }
+    }
+    const l = this.light
+    this.renderer.toneMappingExposure = l.exposure + (1 - l.exposure) * indoors
+    this.scene.environment = (indoors > 0.5 ? this.studio : this.day)!.texture
+    this.scene.environmentIntensity = indoors > 0.5 ? 1 : l.sky
+
+    // The shadow map moves in whole texels, so edges do not crawl
+    const texel = (SHADOW.half * 2) / SHADOW.size, d = l.sunDir
+    const side = new Vector3(0, 1, 0).cross(d).normalize(), up = new Vector3().crossVectors(d, side)
+    const a = Math.round(at.dot(side) / texel) * texel, b = Math.round(at.dot(up) / texel) * texel
+    this.focus.set(0, 0, 0).addScaledVector(side, a).addScaledVector(up, b).addScaledVector(d, at.dot(d))
+    this.sun.target.position.copy(this.focus)
+    this.sun.position.copy(this.focus).addScaledVector(d, SHADOW.away)
+
+    this.backdrop.update(eye.x, eye.z)
+    this.street.update(time)
+  }
+
+  dispose() {
+    this.day?.dispose()
+    this.studio?.dispose()
+    this.pmrem.dispose()
+  }
+}

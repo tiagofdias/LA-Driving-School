@@ -1,9 +1,9 @@
-import { DRIVABLE, inside, STREET, onRoad, type P2, type Rect } from './map'
+import { DRIVABLE, inside, LOTS, STREET, onRoad, type P2, type Rect } from './map'
 
 /** Ground-plane pose. Yaw 0 points north (-Z), positive turns left. */
 export interface Pose { x: number; z: number; yaw: number }
 export interface Controls { throttle: number; steer: number; hand: boolean }
-export interface Impact { speed: number; what: 'curb' | 'car' }
+export interface Impact { speed: number; what: 'curb' | 'car' | 'person' }
 
 export const WHEELBASE = 2.68
 /** Distance from the middle of the car to its back axle, which is what it turns around. */
@@ -33,6 +33,17 @@ export function separate(a: P2[], b: P2[]): P2 | null {
   return out
 }
 
+/** A point seen from a car: metres to the right, and metres ahead. */
+export const seenFrom = (p: Pose, x: number, z: number): P2 => {
+  const s = Math.sin(p.yaw), c = Math.cos(p.yaw), dx = x - p.x, dz = z - p.z
+  return [dx * c - dz * s, -(dx * s + dz * c)]
+}
+/** The other way round: a place described from a car, on the map. */
+export const placeFrom = (p: Pose, right: number, ahead: number): P2 => {
+  const s = Math.sin(p.yaw), c = Math.cos(p.yaw)
+  return [p.x + right * c - ahead * s, p.z - right * s - ahead * c]
+}
+
 const damp = (a: number, b: number, k: number, dt: number) => b + (a - b) * Math.exp(-k * dt)
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
 
@@ -53,14 +64,16 @@ export class Drive {
   onCurb = false
   private vx = 0
   private vz = 0
+  /** Extra turn while the handbrake has the back wheels locked. */
+  private spin = 0
 
   place(pose: Pose) {
     this.pose = { ...pose }
-    this.speed = this.slide = this.steer = this.vx = this.vz = this.pull = this.turning = 0
+    this.speed = this.slide = this.steer = this.vx = this.vz = this.pull = this.turning = this.spin = 0
   }
 
   /** `crawl` is the careful gear for the parking lesson. */
-  step(dt: number, input: Controls, extra: Rect[], cars: P2[][], crawl = false): Impact | null {
+  step(dt: number, input: Controls, extra: Rect[], cars: P2[][], folk: P2[][] = [], crawl = false): Impact | null {
     const { throttle, steer, hand } = input
     let v = this.speed
     const was = v
@@ -73,7 +86,7 @@ export class Drive {
       if (throttle > 0) v += (v < -0.2 ? 13 : 8.6 * Math.max(0, 1 - Math.max(v, 0) / 44) * (v < 9 ? 0.72 + v * 0.031 : 1)) * throttle * dt
       else if (throttle < 0) v += (v > 0.4 ? -14 : -4.2 * Math.max(0, 1 + v / 8)) * -throttle * dt
       else v -= Math.sign(v) * Math.min(Math.abs(v), (1.5 + Math.abs(v) * 0.05) * dt)
-      if (hand) v -= Math.sign(v) * Math.min(Math.abs(v), 7.5 * dt)
+      if (hand && Math.abs(this.spin) < 0.4) v -= Math.sign(v) * Math.min(Math.abs(v), 7.5 * dt)
       if (this.onCurb && Math.abs(v) > 7) v -= Math.sign(v) * 6 * dt
     }
     this.pull = damp(this.pull, dt ? (v - was) / dt : 0, 8, dt)
@@ -86,16 +99,24 @@ export class Drive {
     let rate = (v / WHEELBASE) * Math.tan(this.steer)
     const grip = 12.5
     if (Math.abs(rate * v) > grip) rate = (Math.sign(rate) * grip) / Math.abs(v)
-    if (hand && Math.abs(v) > 5) rate *= 1.75
     this.turning = damp(this.turning, rate * v, 9, dt)
     const p = this.pose
-    const yaw = p.yaw + rate * dt
+    // With the back wheels locked the car swings round and keeps sliding the way it was going
+    const going = Math.hypot(this.vx, this.vz), loose = hand && !crawl && going > 3.5
+    this.spin = damp(this.spin, loose ? steer * Math.min(2.9, going * 0.42) : 0, loose ? 4.5 : 5, dt)
+    if (Math.abs(this.spin) < 0.02) this.spin = 0
+    if (loose && Math.abs(this.spin) > 0.4) rate *= 0.25
+    const yaw = p.yaw + (rate + this.spin) * dt
     let rx = p.x + Math.sin(p.yaw) * REAR, rz = p.z + Math.cos(p.yaw) * REAR
     const fx = -Math.sin(yaw), fz = -Math.cos(yaw)
     // The old velocity seen from the new heading gives the sideways slide
     let side = this.vx * -fz + this.vz * fx
-    side = damp(side, 0, hand ? 1.5 : Math.abs(side) > 4 ? 3.4 : 10, dt)
-    if (Math.abs(v) < 1.5) side = 0
+    if (loose && Math.abs(this.spin) > 0.4) {
+      const slow = Math.max(0, 1 - (6.2 * dt) / going)
+      v = (this.vx * fx + this.vz * fz) * slow
+      side *= slow
+    } else side = damp(side, 0, hand ? 1.5 : Math.abs(side) > 4 ? 3.4 : 10, dt)
+    if (Math.abs(v) < 1.5 && !(loose && this.spin)) side = 0
     this.slide = side
     this.vx = fx * v - fz * side
     this.vz = fz * v + fx * side
@@ -104,13 +125,13 @@ export class Drive {
     this.speed = v
     const next: Pose = { x: rx - Math.sin(yaw) * REAR, z: rz - Math.cos(yaw) * REAR, yaw }
 
-    const hit = this.collide(next, extra, cars)
+    const hit = this.collide(next, extra, cars, folk)
     this.pose = next
-    this.onCurb = corners(next).some(([x, z]) => !onRoad(x, z, 0.1) && Math.abs(x) < 400 && !DRIVABLE.slice(7).some((r) => inside(r, x, z)) && !extra.some((r) => inside(r, x, z)))
+    this.onCurb = corners(next).some(([x, z]) => !onRoad(x, z, 0.1) && Math.abs(x) < 400 && !LOTS.some((r) => inside(r, x, z)) && !extra.some((r) => inside(r, x, z)))
     return hit
   }
 
-  private collide(p: Pose, extra: Rect[], cars: P2[][]): Impact | null {
+  private collide(p: Pose, extra: Rect[], cars: P2[][], folk: P2[][]): Impact | null {
     let hit: Impact | null = null
     const push = (nx: number, nz: number, depth: number, twist: number, what: Impact['what']) => {
       p.x += nx * depth
@@ -143,6 +164,12 @@ export class Drive {
         if (!m) continue
         const l = Math.hypot(m[0], m[1]) || 1
         push(m[0] / l, m[1] / l, l, 0, 'car')
+      }
+      for (const c of folk) {
+        const m = separate(corners(p), c)
+        if (!m) continue
+        const l = Math.hypot(m[0], m[1]) || 1
+        push(m[0] / l, m[1] / l, l, 0, 'person')
       }
     }
     return hit

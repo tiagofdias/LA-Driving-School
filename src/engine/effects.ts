@@ -40,8 +40,8 @@ export class Tyres {
       fragmentShader: /* glsl */ `
         ${COMMON} varying vec2 vUv; varying float vAge; varying vec3 vW;
         void main() {
-          float r = length(vUv) * 2.0, n = noise(vUv * 5.0 + vW.xz * 3.0 + vAge);
-          vec3 c = uAmbient * 0.7 + uSun * uSunPower * 0.12 + vec3(1.0, 0.75, 0.5) * uNight * 0.12;
+          float r = length(vUv) * 2.0, n = texture2D(tNoise, vUv * 0.35 + vW.xz * 0.2 + vAge * 0.05).r;
+          vec3 c = mix(uMid, uHorizon, 0.5) * 0.6 + uSun * uSunPower * 0.12 + vec3(1.0, 0.75, 0.5) * uNight * 0.12;
           gl_FragColor = vec4(haze(c, vW), smoothstep(1.0, 0.1, r + n * 0.35) * (1.0 - vAge) * smoothstep(0.0, 0.08, vAge) * 0.42);
           ${END}
         }`,

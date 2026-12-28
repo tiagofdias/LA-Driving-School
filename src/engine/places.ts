@@ -1,11 +1,12 @@
 import {
-  BoxGeometry, BufferAttribute, Color, ConeGeometry, CylinderGeometry, Group, Matrix4, Mesh, PlaneGeometry, ShaderMaterial, TorusGeometry,
-  type BufferGeometry, type CanvasTexture,
+  BoxGeometry, ConeGeometry, CylinderGeometry, DoubleSide, Group, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, ShaderMaterial, TorusGeometry,
+  type CanvasTexture,
 } from 'three'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { FAQ, INCLUDED, PLANS, SCHOOL as INFO, STEPS } from '../content'
-import { canvas, fitText, FONT, wrapText } from './city'
+import { Builder, canvas, fitText, FONT, wrapText } from './build'
 import { CUSTOMS, SCHOOL, type Rect } from './map'
+import { world } from './materials'
 import { COMMON, END, shared } from './shared'
 
 export type SpotId = 'prices' | 'book' | 'questions' | 'lessons'
@@ -20,39 +21,9 @@ export const BIKES = [{ id: 'cb500x' as const, x: 49.2, z: -116.6, yaw: 0.7 }, {
 
 /* ---------------------------------------------------------------- materials */
 
-/** Painted surfaces. aFx is (glow, indoors): rooms carry their own light, whatever the time of day. */
-const solid = new ShaderMaterial({
-  uniforms: shared,
-  vertexShader: /* glsl */ `
-    ${COMMON} attribute vec3 aColor; attribute vec2 aFx; varying vec3 vW, vN, vC; varying vec2 vFx;
-    void main() { vN = mat3(modelMatrix) * normal; vC = aColor; vFx = aFx; vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`,
-  fragmentShader: /* glsl */ `
-    ${COMMON} varying vec3 vW, vN, vC; varying vec2 vFx;
-    void main() {
-      vec3 n = normalize(vN), v = normalize(cameraPosition - vW);
-      vec3 outside = uAmbient * (0.55 + 0.45 * n.y) + uSun * uSunPower * max(dot(n, uSunDir), 0.0) * 0.5 + vec3(1.0, 0.72, 0.45) * uNight * 0.16 * (1.0 - smoothstep(0.0, 7.0, vW.y));
-      float room = 0.62 + 0.24 * n.y + 0.1 * n.x;
-      room *= 0.62 + 0.38 * smoothstep(0.0, 1.1, vW.y);
-      vec3 c = vC * mix(outside, vec3(1.0, 0.965, 0.92) * room, vFx.y);
-      float edge = pow(1.0 - max(dot(n, v), 0.0), 4.0);
-      c += edge * mix(mix(uHorizon, uMid, 0.5) * 0.12, vec3(0.06), vFx.y);
-      c = mix(c, vC * vFx.x, step(0.01, vFx.x));
-      gl_FragColor = vec4(haze(c, vW), 1.0);
-      ${END}
-    }`,
-})
-const glass = new ShaderMaterial({
-  uniforms: shared, transparent: true, depthWrite: false, side: 2,
-  vertexShader: `${COMMON} varying vec3 vW, vN; void main() { vN = mat3(modelMatrix) * normal; vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`,
-  fragmentShader: /* glsl */ `
-    ${COMMON} varying vec3 vW, vN;
-    void main() {
-      vec3 v = normalize(vW - cameraPosition), r = reflect(v, normalize(vN));
-      float edge = 0.05 + 0.95 * pow(1.0 - abs(dot(v, normalize(vN))), 4.0);
-      vec3 sky = mix(uHorizon, uMid, clamp(r.y * 4.0, 0.0, 1.0));
-      gl_FragColor = vec4(sky, 0.05 + edge * 0.6);
-      ${END}
-    }`,
+const LEATHER = '#8a5a2c'
+const glass = world(new MeshStandardMaterial({ color: '#0b1210', roughness: 0.04, metalness: 0, transparent: true, opacity: 0.12, depthWrite: false, side: DoubleSide }), 'shop-glass', {
+  light: 'diffuseColor.a = 0.08 + 0.75 * pow(1.0 - abs(dot(N, normalize(cameraPosition - vW))), 4.0);',
 })
 /** A printed or lit panel. Keeps its own brightness indoors. */
 function panel(map: CanvasTexture, w: number, h: number, light: number) {
@@ -61,27 +32,6 @@ function panel(map: CanvasTexture, w: number, h: number, light: number) {
     vertexShader: 'varying vec2 vUv; varying vec3 vW; void main() { vUv = uv; vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }',
     fragmentShader: `${COMMON} uniform sampler2D uMap; uniform float uLight; varying vec2 vUv; varying vec3 vW; void main() { vec4 t = texture2D(uMap, vUv); if (t.a < 0.02) discard; gl_FragColor = vec4(haze(t.rgb * uLight, vW), 1.0); ${END} }`,
   }))
-}
-
-/** Collects simple shapes into one mesh. */
-class Builder {
-  private readonly parts: BufferGeometry[] = []
-  indoors = 0
-
-  add(g: BufferGeometry, color: string, glow = 0) {
-    const flat = g.index ? g.toNonIndexed() : g, n = flat.getAttribute('position').count
-    const c = new Color(color), rgb = new Float32Array(n * 3), fx = new Float32Array(n * 2)
-    for (let i = 0; i < n; i++) { rgb.set([c.r, c.g, c.b], i * 3); fx.set([glow, this.indoors], i * 2) }
-    flat.deleteAttribute('uv')
-    flat.setAttribute('aColor', new BufferAttribute(rgb, 3))
-    flat.setAttribute('aFx', new BufferAttribute(fx, 2))
-    this.parts.push(flat)
-  }
-  /** A box by its limits: x0, x1, y0, y1, z0, z1. */
-  box(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, color: string, glow = 0) {
-    this.add(new BoxGeometry(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), color, glow)
-  }
-  mesh() { return new Mesh(mergeGeometries(this.parts), solid) }
 }
 
 const WHITE = '#eceae4', GREEN = '#006b54', DARK = '#17191d'
@@ -186,7 +136,7 @@ export class Places {
     b.box(x0 - 0.05, x0 + 0.05, 2.9, 2.98, z0, z1, DARK)
 
     b.indoors = 1
-    b.box(x0 + 0.05, x1, H, H + 0.1, z0, z1, '#1d2b3c')
+    b.box(x0 + 0.05, x1, H, H + 0.1, z0, z1, '#d9d5cc')
     b.box(x0 + 0.1, x1 - 0.02, 0, H, z0, z0 + 0.06, WHITE)
     b.box(x0 + 0.1, x1 - 0.02, 0, H, z1 - 0.06, z1, WHITE)
     b.box(x1 - 0.06, x1, 0, H, z0, z1, '#d8c7ad')
@@ -204,10 +154,13 @@ export class Places {
     // Seats by the window
     for (const [x, z] of [[53.4, -103.6], [54.3, -103.6], [55.2, -103.6], [53.4, -116.4], [54.3, -116.4], [55.2, -116.4]]) {
       const back = z > dz ? 0.3 : -0.3
-      b.box(x - 0.36, x + 0.36, 0.38, 0.48, z - 0.33, z + 0.33, '#ffc72c')
-      b.box(x - 0.36, x + 0.36, 0.48, 0.95, z + back - 0.04, z + back + 0.04, '#ffc72c')
-      b.box(x - 0.3, x + 0.3, 0, 0.38, z - 0.03, z + 0.03, DARK)
+      b.add(new RoundedBoxGeometry(0.76, 0.17, 0.7, 3, 0.06).translate(x, 0.4, z), LEATHER)
+      b.add(new RoundedBoxGeometry(0.76, 0.56, 0.15, 3, 0.06).rotateX(Math.sign(back) * 0.16).translate(x, 0.76, z + back), LEATHER)
+      for (const s of [-0.3, 0.3]) b.rod(x + s, 0, z - 0.24, 0.018, 0.34, '#b9bdc2')
+      for (const s of [-0.3, 0.3]) b.rod(x + s, 0, z + 0.24, 0.018, 0.34, '#b9bdc2')
     }
+    // Oak slats along the front of the desk
+    for (let z = dz - 2.84; z < dz + 2.9; z += 0.12) b.box(60.55, 60.6, 0.24, 0.98, z, z + 0.07, '#a9794a')
     this.solids.push({ x0: 53, x1: 55.6, z0: -104, z1: -103.2 }, { x0: 53, x1: 55.6, z0: -116.8, z1: -116 })
     // Plants in the corners, cones by the door
     for (const [x, z] of [[64.8, z0 + 1.2], [64.8, z1 - 1.2], [47.2, z0 + 1.1], [47.2, z1 - 1.1]]) {
@@ -254,8 +207,8 @@ export class Places {
 
     // Roadside totem
     const t = new Builder()
-    t.box(12.4, 15.6, 0, 6.2, -80.8, -80.3, GREEN)
-    t.box(12.3, 15.7, 6.2, 6.35, -80.9, -80.2, '#ffc72c', 1.2)
+    t.box(15.4, 18.6, 0, 6.2, -80.8, -80.3, GREEN)
+    t.box(15.3, 18.7, 6.2, 6.35, -80.9, -80.2, '#ffc72c', 1.2)
     this.group.add(t.mesh())
     const face = canvas(520, 960, (c) => {
       c.fillStyle = GREEN; c.fillRect(0, 0, 520, 960)
@@ -268,9 +221,9 @@ export class Places {
       c.strokeStyle = '#ffc72c'; c.lineWidth = 34; c.lineCap = c.lineJoin = 'round'
       c.beginPath(); c.moveTo(80, 800); c.lineTo(420, 800); c.moveTo(320, 710); c.lineTo(420, 800); c.lineTo(320, 890); c.stroke()
     })
-    this.put(panel(face, 3.1, 5.72, 1.05), 14, 3.2, -80.28)
+    this.put(panel(face, 3.1, 5.72, 1.05), 17, 3.2, -80.28)
     this.solids.push(
-      { x0: 12.4, x1: 15.6, z0: -80.8, z1: -80.3 },
+      { x0: 15.4, x1: 18.6, z0: -80.8, z1: -80.3 },
       { x0: x0 - 0.1, x1: x0 + 0.1, z0, z1: dz - 1.75 }, { x0: x0 - 0.1, x1: x0 + 0.1, z0: dz + 1.75, z1 },
       { x0, x1: x1 + 0.3, z0: z0 - 0.3, z1: z0 + 0.1 }, { x0, x1: x1 + 0.3, z0: z1 - 0.1, z1: z1 + 0.3 }, { x0: x1 - 0.1, x1: x1 + 0.3, z0, z1 },
       { x0: 60.4, x1: 61.8, z0: dz - 3.05, z1: dz + 3.05 },

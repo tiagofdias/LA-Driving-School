@@ -11,6 +11,9 @@ export class EngineSound {
   private readonly squeal = this.ctx.createGain()
   private readonly wind = this.ctx.createGain()
   private rev = 0
+  private readonly siren = this.ctx.createGain()
+  private readonly wail = this.ctx.createOscillator()
+  private tick = false
 
   constructor() {
     this.out.connect(this.ctx.destination)
@@ -43,9 +46,16 @@ export class EngineSound {
     }
     hiss(980, 9, this.squeal)
     hiss(420, 0.6, this.wind)
+    this.wail.type = 'square'
+    const soft = this.ctx.createBiquadFilter()
+    soft.type = 'lowpass'
+    soft.frequency.value = 1500
+    this.siren.gain.value = 0
+    this.wail.connect(soft).connect(this.siren).connect(this.out)
+    this.wail.start()
   }
 
-  update({ mph, throttle, slip, hit, walking }: Telemetry) {
+  update({ mph, throttle, slip, hit, walking, blink, siren }: Telemetry) {
     const t = this.ctx.currentTime
     // Six gears: the note climbs, drops and climbs again.
     const gear = Math.min(5, Math.floor(mph / 17)), climb = (mph - gear * 17) / 17
@@ -57,6 +67,23 @@ export class EngineSound {
     this.squeal.gain.setTargetAtTime(walking ? 0 : Math.max(0, slip - 0.12) * 0.5, t, 0.05)
     this.wind.gain.setTargetAtTime(walking ? 0 : Math.min(0.09, mph * mph * 0.000018), t, 0.2)
     if (hit > 1) this.thud(Math.min(1, hit / 9))
+    // A siren rises and falls. The turn signal clicks twice per blink.
+    this.wail.frequency.setTargetAtTime(820 + 340 * Math.sin(t * 2.4), t, 0.05)
+    this.siren.gain.setTargetAtTime(siren * siren * 0.09, t, 0.1)
+    const on = !!blink && (t * 1.5) % 1 < 0.5
+    if (on !== this.tick) { this.tick = on; if (blink) this.click(on ? 2300 : 1700) }
+  }
+
+  private click(pitch: number) {
+    const t = this.ctx.currentTime, source = this.ctx.createBufferSource(), band = this.ctx.createBiquadFilter(), g = this.ctx.createGain()
+    source.buffer = this.noise
+    band.type = 'bandpass'
+    band.frequency.value = pitch
+    band.Q.value = 5
+    g.gain.setValueAtTime(0.35, t)
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.03)
+    source.connect(band).connect(g).connect(this.out)
+    source.start(t, Math.random() * 0.5, 0.04)
   }
 
   private thud(force: number) {

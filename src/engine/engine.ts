@@ -1,93 +1,91 @@
-import {
-  ACESFilmicToneMapping, Color, DirectionalLight, MathUtils, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, PMREMGenerator,
-  PointLight, Scene, Vector3, WebGLRenderer, type MeshPhysicalMaterial, type Object3D, type WebGLRenderTarget,
-} from 'three'
-import { clone } from 'three/addons/utils/SkeletonUtils.js'
+import { ACESFilmicToneMapping, Color, MathUtils, PCFShadowMap, PerspectiveCamera, Vector3, WebGLRenderer, WebGLRenderTarget, type Object3D } from 'three'
 import type { Review } from '../content'
 import { FLEET, STOCK, type Build, type VehicleId } from '../fleet'
+import { loadAssets } from './assets'
 import { Car } from './car'
-import { City } from './city'
+import { Cones } from './cones'
+import { DrillRun, fits, IDLE, type DrillId, type DrillState } from './drills'
 import { Tyres } from './effects'
-import { Exam, type ExamState } from './exam'
-import {
-  BAY_FLOOR, BLOCK_X, BLOCK_Z, CUSTOMS, EXAM_START, findRoute, inside, LAMP_GAP, LIMIT, nearest, offset, PARK_Z, REACH, SCHOOL, START, type P2, type Rect,
-} from './map'
-import { createLight, sampleLight } from './palette'
-import { BAY, demoPose, NEIGHBOURS, PARK_PATH, ParkingLesson, type ParkingState } from './parking'
-import { CAR, corners, Drive, MPH, walkClear, type Impact, type Pose } from './physics'
-import { BIKES, Places, SPOTS, type SpotId } from './places'
-import { GuideLine, Road } from './road'
+import { allProps } from './events'
+import { Exam, QUIET, type ExamState } from './exam'
+import { GuideLine } from './ground'
+import { BAY_FLOOR, BLOCK_X, BLOCK_Z, CUSTOMS, findRoute, inside, LIMIT, nearest, offset, PARK_Z, REACH, SCHOOL, YARD, type P2, type Rect } from './map'
+import { LOOKS } from './palette'
+import { People, type Person } from './people'
+import { CAR, corners, Drive, MPH, placeFrom, walkClear, type Impact, type Pose } from './physics'
+import { BIKES, SPOTS, type SpotId } from './places'
+import { along, lotAt, turnIn } from './route'
 import { shared } from './shared'
-import { createSky } from './sky'
+import { Stage } from './stage'
 import { Traffic } from './traffic'
 
-export type Mode = 'intro' | 'drive' | 'walk' | 'customs'
+export type Mode = 'drive' | 'walk' | 'customs'
 export type View = 'chase' | 'hood' | 'inside'
-export type PlaceId = 'school' | 'customs' | 'parking' | 'exam'
-export type Action = 'out' | 'in' | 'parking' | 'exam' | SpotId
+export type PlaceId = 'school' | 'customs' | 'yard' | 'exam'
+export type Action = 'out' | 'in' | 'drills' | 'parallel' | SpotId
 export type Key = 'gas' | 'brake' | 'left' | 'right' | 'hand' | 'run'
 
-export interface Telemetry { mph: number; over: boolean; x: number; z: number; yaw: number; throttle: number; slip: number; hit: number; walking: boolean }
+export interface Telemetry {
+  mph: number; over: boolean; x: number; z: number; yaw: number; throttle: number; slip: number; hit: number; walking: boolean; blink: number
+  /** 0 to 1, how close a siren is. */
+  siren: number
+  /** The way to the marked spot, and how far along it the car is. */
+  route: P2[] | null
+  at: number
+}
 export interface Ui {
   mode: Mode
+  /** The headline is up and the car waits for its driver. */
+  intro: boolean
   veil: boolean
   prompt: { id: Action; text: string } | null
   view: View
-  goal: PlaceId | null
   vehicle: VehicleId
   loading: boolean
   build: Build
   doors: boolean
-  day: number
-  parking: ParkingState
+  look: number
+  blink: number
+  drill: DrillState
   exam: ExamState
+  waypoint: { x: number; z: number } | null
 }
 export interface EngineOptions {
   canvas: HTMLCanvasElement
   base: string
   reviews: Review[]
-  events: { ready(): void; telemetry(t: Telemetry): void; ui(state: Ui): void; open(spot: SpotId): void }
+  events: { progress(share: number): void; ready(): void; telemetry(t: Telemetry): void; ui(state: Ui): void; open(spot: SpotId | 'drills'): void }
 }
 
 const GUIDE = { go: new Color('#3df5b0'), slow: new Color('#ffc72c'), stop: new Color('#ff3b30') }
-const GOALS: PlaceId[] = ['school', 'customs', 'parking', 'exam']
 const KEYS: Record<string, Key> = {
   KeyW: 'gas', ArrowUp: 'gas', KeyS: 'brake', ArrowDown: 'brake', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
   Space: 'hand', ShiftLeft: 'run', ShiftRight: 'run',
 }
-/** Times of day the clock button steps through. */
-export const DAYS = [0, 0.27, 0.55, 1]
 const EYE = 1.64
-const { damp, clamp, lerp, smoothstep } = MathUtils
+/** Sharpness steps for devices that cannot keep up. */
+const SHARP = [1.6, 1.3, 1.05, 0.85, 0.7]
+/** The most pixels drawn per frame, about 1440p. */
+const PIXELS = 3_700_000
+const { damp, clamp, lerp } = MathUtils
 const turnTo = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a))
 const forward = (yaw: number): P2 => [-Math.sin(yaw), -Math.cos(yaw)]
 
 export class Engine {
   private readonly renderer: WebGLRenderer
-  private readonly scene = new Scene()
-  private readonly camera = new PerspectiveCamera(40, 1, 0.08, 6000)
-  private readonly city: City
-  private readonly places = new Places()
-  private readonly traffic = new Traffic()
+  private readonly camera = new PerspectiveCamera(40, 1, 0.14, 9000)
+  private stage!: Stage
+  private traffic!: Traffic
+  private people!: People
+  private exam!: Exam
+  private line!: GuideLine
   private readonly tyres = new Tyres()
-  private readonly road = new Road()
-  private readonly line = new GuideLine(this.road.guide)
-  private readonly light = createLight()
-  private readonly sun = new DirectionalLight('#fff', 1)
-  private readonly lamp = new PointLight('#ffb066', 0, 26, 1.6)
-  private readonly hall = new PointLight('#fff2dd', 90, 26, 1.7)
-  private readonly studioKey = new DirectionalLight('#eaf4ff', 0)
-  private readonly pmrem: PMREMGenerator
-  private readonly envScene = new Scene()
-  private readonly envPanels: Mesh[] = []
-  private env?: WebGLRenderTarget
-  private envKey = ''
-  private envAt = 0
+  private readonly cones = new Cones()
+  private ready = false
 
   private readonly ui: Ui = {
-    mode: 'intro', veil: false, prompt: null, view: 'chase', goal: 'school', vehicle: 'centenario', loading: true, build: { ...STOCK }, doors: false, day: 0,
-    parking: { playing: false, time: 0, bumps: 0, done: false, started: false },
-    exam: { active: false, say: '', faults: [], result: null, progress: 0 },
+    mode: 'drive', intro: true, veil: false, prompt: null, view: 'chase', vehicle: 'centenario', loading: true, build: { ...STOCK }, doors: false, look: 0, blink: 0,
+    drill: { ...IDLE }, exam: QUIET, waypoint: null,
   }
 
   private time = 0
@@ -95,10 +93,6 @@ export class Engine {
   private frame = 0
   private width = 1
   private height = 1
-  private arrival = 0
-  private tod = 0
-  private todTo: number | null = null
-  private todWay = 1
 
   private readonly drive = new Drive()
   private readonly held = new Set<Key>()
@@ -109,8 +103,10 @@ export class Engine {
   private scan = 1
   private doors = 0
   private studio = 0
-  private neighbours: (Object3D | null)[] = []
-  private displays: 'no' | 'loading' | 'yes' = 'no'
+  /** Turn signals switch themselves off after the turn. */
+  private blinkFrom = 0
+  private blinkTurned = false
+  private folk: Person[] = []
 
   /* On foot */
   private readonly foot = { x: 0, z: 0, yaw: 0, pitch: 0, step: 0 }
@@ -118,12 +114,11 @@ export class Engine {
   /* Workshop: slides the car onto its mark, and turns it round on the way out */
   private berth: { from: Pose; to: Pose; t: number; leave: boolean } | null = null
 
-  private readonly lesson = new ParkingLesson()
-  private readonly exam = new Exam()
+  private readonly drill = new DrillRun()
+  private coneHits = 0
   private route: P2[] = []
   private routeAt = 0
   private routeAge = 9
-  private readonly visited = new Set<PlaceId>()
 
   /* Camera */
   private camYaw = 0
@@ -132,13 +127,14 @@ export class Engine {
   private readonly look = new Vector3()
   private readonly fromEye = new Vector3()
   private readonly fromLook = new Vector3()
+  private readonly focus = new Vector3()
   private fromFov = 40
   private fov = 40
   private blend = 1
   private readonly offset = { x: 0, y: 0 }
 
-  private quality = 0
-  private readonly lockedQuality?: number
+  private level = 0
+  private readonly locked?: number
   private samples: number[] = []
   private readonly resizeObserver: ResizeObserver
   private disposed = false
@@ -147,33 +143,13 @@ export class Engine {
     const { canvas } = options
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', alpha: false })
     this.renderer.toneMapping = ACESFilmicToneMapping
-    this.pmrem = new PMREMGenerator(this.renderer)
-    this.city = new City(options.reviews)
-
+    this.renderer.shadowMap.enabled = true
+    this.renderer.shadowMap.type = PCFShadowMap
+    this.renderer.shadowMap.autoUpdate = false
     const query = new URLSearchParams(location.search), wanted = query.get('quality')
-    if (wanted !== null) this.quality = this.lockedQuality = Number(wanted)
-    else if (window.matchMedia('(pointer: coarse)').matches) this.quality = 1
+    if (wanted !== null) this.level = this.locked = Number(wanted)
+    else if (window.matchMedia('(pointer: coarse)').matches) this.level = 1
 
-    this.hall.position.set(56, 3.7, SCHOOL.door.z)
-    this.scene.add(
-      createSky(), this.city.group, this.places.group, this.traffic.group, this.tyres.group, this.road.mesh, this.line.mesh,
-      this.sun, this.sun.target, this.lamp, this.hall, this.studioKey, this.studioKey.target,
-    )
-
-    // What the paint reflects: the sky, plus the tubes of the workshop ceiling while the car is inside.
-    this.envScene.add(createSky())
-    const panel = (w: number, h: number, x: number, y: number, z: number, power: number) => {
-      const m = new Mesh(new PlaneGeometry(w, h), new MeshBasicMaterial({ color: new Color(power, power, power), side: 2, transparent: true }))
-      m.position.set(x, y, z)
-      m.lookAt(0, 0, 0)
-      this.envPanels.push(m)
-      this.envScene.add(m)
-    }
-    for (const z of [-3.6, -1.2, 1.2, 3.6]) panel(9, 0.45, 0, 5, z, 9)
-    panel(1, 4.4, 6, 1.8, -2, 3)
-    panel(1, 4.4, -6, 1.8, 2, 3)
-
-    this.drive.place(START)
     this.resizeObserver = new ResizeObserver(() => this.resize())
     this.resizeObserver.observe(canvas)
     window.addEventListener('resize', this.resize)
@@ -182,25 +158,64 @@ export class Engine {
     window.addEventListener('keyup', this.onKey)
     window.addEventListener('blur', this.onBlur)
     document.addEventListener('mousemove', this.onMouse)
-    this.resize()
-    void this.start()
   }
 
-  private async start() {
-    this.frame = requestAnimationFrame(this.tick)
-    const car = await this.load('centenario')
+  /** Loads and prepares the whole city first. Nothing has to be fetched or compiled once the car moves. */
+  async start() {
+    const { base, reviews, events } = this.options, coarse = window.matchMedia('(pointer: coarse)').matches
+    const [assets, car, ...bikes] = await Promise.all([
+      loadAssets(base, (share) => events.progress(share * 0.8)), this.load('centenario'),
+      ...(coarse ? [] : BIKES.map((b) => this.load(b.id).catch(() => null))),
+    ])
     if (this.disposed) return
+    this.stage = new Stage(this.renderer, assets, reviews)
+    this.traffic = new Traffic(assets.traffic)
+    this.people = new People(assets, coarse ? 8 : 14)
+    this.exam = new Exam(this.traffic, this.people, this.cones)
+    this.line = new GuideLine(this.stage.ground.guide)
+    const { scene } = this.stage
+    scene.add(this.traffic.group, this.people.group, this.tyres.group, this.cones.mesh, this.line.mesh, this.exam.props)
+    bikes.forEach((bike, i) => {
+      if (!bike) return
+      const b = BIKES[i]
+      bike.group.position.set(b.x, 0.12, b.z)
+      bike.group.rotation.y = b.yaw
+      bike.update({ travel: 0, steer: 0.25, lights: 0, flare: 0, brake: 0, time: 0 })
+      scene.add(bike.group)
+    })
     car.setBuild(this.ui.build)
-    // Compile and upload before the car is shown, so it does not arrive with a stutter.
-    this.scene.add(car.group)
-    car.group.visible = false
-    await this.renderer.compileAsync(car.group, this.camera, this.scene)
-    if (this.disposed) return
-    car.group.visible = true
+    scene.add(car.group)
     this.car = car
-    if (this.ui.mode === 'intro') this.arrival = 1
+    this.beginExam(true)
+    events.progress(0.88)
+    await this.warm(scene)
+    if (this.disposed) return
+    events.progress(1)
+    this.resize()
+    this.ready = true
     this.emit({ loading: false })
-    this.options.events.ready()
+    this.frame = requestAnimationFrame(this.tick)
+    events.ready()
+  }
+
+  /** Shows everything to the graphics card once, off screen. */
+  private async warm(scene: Object3D) {
+    const props = allProps(), hidden: Object3D[] = [], culled: Object3D[] = []
+    scene.add(props)
+    this.step(1 / 60)
+    this.present(1 / 60)
+    this.renderer.shadowMap.needsUpdate = true
+    scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true } if (o.frustumCulled) { culled.push(o); o.frustumCulled = false } })
+    await this.renderer.compileAsync(scene, this.camera)
+    if (this.disposed) return
+    const target = new WebGLRenderTarget(64, 64)
+    this.renderer.setRenderTarget(target)
+    this.renderer.render(this.stage.scene, this.camera)
+    this.renderer.setRenderTarget(null)
+    target.dispose()
+    for (const o of hidden) o.visible = false
+    for (const o of culled) o.frustumCulled = true
+    scene.remove(props)
   }
 
   private load(id: VehicleId) {
@@ -211,49 +226,6 @@ export class Engine {
       this.cars.set(id, car)
     }
     return car
-  }
-
-  /** The two cars around the practice bay, fetched shortly before they are needed. */
-  private async loadNeighbours() {
-    if (this.neighbours.length) return
-    this.neighbours = [null, null]
-    try {
-      const pair = await Promise.all([this.load('mclaren'), this.load('aventador')])
-      if (this.disposed) return
-      this.neighbours = pair.map((car, i) => {
-        const copy = clone(car.group.children[0])
-        copy.rotation.set(0, 0, 0)
-        copy.traverse((o) => {
-          const m = o as Mesh, paint = m.material as MeshPhysicalMaterial
-          if (!m.isMesh || paint.name !== 'paint') return
-          m.material = paint.clone()
-          ;(m.material as MeshPhysicalMaterial).color.set(i ? '#0d4fb8' : '#e8edf0')
-        })
-        const at = NEIGHBOURS[i]
-        copy.position.set(at.x, 0, at.z)
-        copy.rotation.y = at.yaw
-        this.road.parked[i].set(at.x, at.z, at.yaw, 1)
-        this.scene.add(copy)
-        return copy
-      })
-    } catch { this.neighbours = [] }
-  }
-
-  /** The motorcycles in the school window. */
-  private async loadDisplays() {
-    if (this.displays !== 'no') return
-    this.displays = 'loading'
-    await Promise.all(BIKES.map(async (b) => {
-      try {
-        const bike = await this.load(b.id)
-        if (this.disposed) return
-        bike.group.position.set(b.x, 0.12, b.z)
-        bike.group.rotation.y = b.yaw
-        bike.update({ travel: 0, steer: 0.25, lights: 0, flare: 0, brake: 0, time: 0 })
-        this.scene.add(bike.group)
-      } catch { /* The window stays empty. Nothing else depends on it. */ }
-    }))
-    this.displays = 'yes'
   }
 
   private emit(change: Partial<Ui>) {
@@ -267,17 +239,19 @@ export class Engine {
     const down = e.type === 'keydown', key = KEYS[e.code]
     if (!down) { if (key) this.held.delete(key); return }
     const el = e.target as HTMLElement
-    if (this.paused || e.metaKey || e.ctrlKey || e.altKey || el.closest?.('input, textarea, select, [role="dialog"]')) return
+    if (!this.ready || this.paused || e.metaKey || e.ctrlKey || e.altKey || el.closest?.('input, textarea, select, [role="dialog"]')) return
     // Space and Enter belong to a focused button until the visitor starts to drive.
     if (key === 'hand' && el.closest?.('button, a')) return
     if (key) {
       if (key !== 'run') e.preventDefault()
       if (el.closest?.('button')) el.blur()
-      if (key === 'gas' && this.ui.mode === 'intro') this.begin()
+      if (key === 'gas') this.begin()
       return void this.held.add(key)
     }
     if (e.repeat) return
-    if (e.code === 'KeyE') this.act()
+    if (e.code === 'KeyF' || (e.code === 'KeyE' && this.ui.mode === 'walk')) this.act()
+    else if (e.code === 'KeyQ') this.signal(1)
+    else if (e.code === 'KeyE') this.signal(-1)
     if (e.code === 'KeyC') this.cycleView()
     if (e.code === 'KeyR') this.recover()
   }
@@ -290,7 +264,15 @@ export class Engine {
 
   /** Touch pedals and pads. */
   press(key: Key, on: boolean) {
-    if (on) { this.held.add(key); if (key === 'gas' && this.ui.mode === 'intro') this.begin() } else this.held.delete(key)
+    if (on) { this.held.add(key); if (key === 'gas') this.begin() } else this.held.delete(key)
+  }
+  /** Turn signals: 1 is left, -1 is right. The same key again switches them off. */
+  signal(side: number) {
+    if (this.ui.mode !== 'drive') return
+    this.begin()
+    this.blinkFrom = this.drive.pose.yaw
+    this.blinkTurned = false
+    this.emit({ blink: this.ui.blink === side ? 0 : side })
   }
   /** While a panel is open the car coasts to a stop and keys belong to the page. */
   pause(on: boolean) {
@@ -298,25 +280,22 @@ export class Engine {
     if (on) { this.held.clear(); if (document.pointerLockElement) document.exitPointerLock() }
   }
 
+  /** The headline goes, the test starts. */
   begin() {
-    if (this.ui.mode !== 'intro' || !this.car) return
-    this.arrival = 0
+    if (!this.ui.intro || !this.ready) return
     this.cut()
     this.camYaw = this.drive.pose.yaw
-    this.emit({ mode: 'drive' })
+    this.emit({ intro: false })
   }
 
   cycleView() {
-    if (this.ui.mode !== 'drive' || this.lesson.state.playing) return
+    if (this.ui.mode !== 'drive' || this.careful) return
     const views: View[] = this.car?.spec.seat ? ['chase', 'hood', 'inside'] : ['chase', 'hood']
     this.cut()
     this.emit({ view: views[(views.indexOf(this.ui.view) + 1) % views.length] })
   }
-  nextDay() {
-    const i = DAYS.findIndex((d) => d > (this.todTo ?? this.tod) + 0.12), day = i < 0 ? 0 : i
-    this.todTo = DAYS[day]
-    this.emit({ day })
-  }
+  nextLook() { this.setLook((this.ui.look + 1) % LOOKS.length) }
+  private setLook(look: number, now = false) { this.stage.setLook(look, now); this.emit({ look }) }
 
   grab() { this.orbit.held = true }
   drag(dx: number, dy: number) {
@@ -331,35 +310,33 @@ export class Engine {
   }
   release() { this.orbit.held = false }
 
-  /** The E key: whatever the prompt says. */
+  /** Whatever the prompt says. */
   act() {
     const { mode, prompt } = this.ui
     if (this.ui.veil) return
     if (prompt) {
       if (prompt.id === 'out') return this.getOut()
       if (prompt.id === 'in') return this.getIn()
-      if (prompt.id === 'parking') return this.startParking()
-      if (prompt.id === 'exam') return this.startExam()
+      if (prompt.id === 'parallel') return this.startDrill('parallel')
       return this.options.events.open(prompt.id)
     }
-    if (mode === 'drive' && Math.abs(this.drive.speed) < 0.8 && !this.lesson.state.playing) this.getOut()
+    if (mode === 'drive' && Math.abs(this.drive.speed) < 0.8 && !this.drill.state.id && !this.exam.state.active) this.getOut()
   }
 
   private getOut() {
     const { x, z, yaw } = this.drive.pose
     this.drive.place(this.drive.pose)
     const [rx, rz] = [Math.cos(yaw), -Math.sin(yaw)]
-    const solids = [...this.places.solids, ...this.city.solids]
     let spot: P2 = [x - rx * 1.75, z - rz * 1.75]
     for (const s of [-1.75, 1.75]) {
-      const want: P2 = [x + rx * s, z + rz * s], got = walkClear(want[0], want[1], 0.35, solids, this.traffic.boxes)
+      const want: P2 = [x + rx * s, z + rz * s], got = walkClear(want[0], want[1], 0.35, this.stage.solids, this.traffic.boxes)
       if (Math.hypot(got[0] - want[0], got[1] - want[1]) < 0.3) { spot = got; break }
     }
     Object.assign(this.foot, { x: spot[0], z: spot[1], pitch: 0, yaw: inside(SCHOOL.lot, x, z) ? Math.atan2(spot[0] - SCHOOL.door.x, spot[1] - SCHOOL.door.z) : yaw })
     this.doors = 1
     this.cut()
     this.held.clear()
-    this.emit({ mode: 'walk', prompt: null })
+    this.emit({ mode: 'walk', prompt: null, blink: 0 })
     this.lockPointer()
   }
   private getIn() {
@@ -376,13 +353,17 @@ export class Engine {
     try { void Promise.resolve(this.options.canvas.requestPointerLock()).catch(() => {}) } catch { /* Dragging still works. */ }
   }
 
-  /** Back onto the nearest street, facing along it. */
+  /** Back onto the nearest street, facing along it. In a lesson, back to its start. */
   recover() {
-    if (this.ui.mode !== 'drive') return
+    if (this.ui.mode !== 'drive' || this.ui.intro || this.exam.state.report) return
+    if (this.drill.state.id) return this.startDrill(this.drill.state.id)
     this.behind(() => {
-      const { x, z, yaw } = this.drive.pose, [dx, dz] = offset(x, z), [fx, fz] = forward(yaw)
-      if (Math.abs(dx) < Math.abs(dz)) { const s = Math.sign(fz) || -1; this.drive.place({ x: x - dx - s * 5.35, z: clamp(z, -596, -4), yaw: s < 0 ? 0 : Math.PI }) }
-      else { const s = Math.sign(fx) || 1; this.drive.place({ x: clamp(x, -156, 156), z: z - dz + s * 5.35, yaw: s > 0 ? -Math.PI / 2 : Math.PI / 2 }) }
+      if (this.exam.state.active) this.drive.place(along(this.exam.route.path, Math.max(1, this.exam.index - 2)))
+      else {
+        const { x, z, yaw } = this.drive.pose, [dx, dz] = offset(x, z), [fx, fz] = forward(yaw)
+        if (Math.abs(dx) < Math.abs(dz)) { const s = Math.sign(fz) || -1; this.drive.place({ x: x - dx - s * 5.35, z: clamp(z, -596, -4), yaw: s < 0 ? 0 : Math.PI }) }
+        else { const s = Math.sign(fx) || 1; this.drive.place({ x: clamp(x, -156, 156), z: z - dz + s * 5.35, yaw: s > 0 ? -Math.PI / 2 : Math.PI / 2 }) }
+      }
       this.camYaw = this.drive.pose.yaw
     })
   }
@@ -396,54 +377,57 @@ export class Engine {
       this.held.clear()
       jump()
       this.blend = 1
+      this.wasCareful = this.careful
       this.orbit.yaw = this.orbit.pitch = 0
       this.routeAge = 9
+      this.people.gather(this.drive.pose.x, this.drive.pose.z)
+      // One frame in the new place before it is shown
       this.emit({ veil: false })
     }, 280)
   }
 
   /** Takes the visitor straight to a place. `spot` puts them in front of a board, on foot. */
   visit(place: PlaceId, spot?: SpotId) {
-    if (!this.car) return
-    this.stopExam()
-    this.lesson.stop()
-    this.arrival = 0
+    if (!this.ready) return
     if (document.pointerLockElement) document.exitPointerLock()
+    if (place === 'exam') return this.startExam()
     this.behind(() => {
+      this.leaveLessons()
       this.berth = null
+      this.emit({ intro: false, prompt: null, view: 'chase', blink: 0 })
       if (place === 'school') {
-        const { stall } = SCHOOL
-        this.drive.place({ x: stall.x, z: stall.z, yaw: -Math.PI / 2 })
+        this.drive.place({ ...SCHOOL.stall, yaw: -Math.PI / 2 })
         const s = SPOTS.find((q) => q.id === spot) ?? { x: 47.6, z: SCHOOL.door.z, face: -Math.PI / 2 }
         Object.assign(this.foot, { x: s.x, z: s.z, yaw: s.face, pitch: 0.04 })
-        this.visited.add('school')
-        this.emit({ mode: 'walk', prompt: null, view: 'chase', parking: { ...this.lesson.state }, goal: this.nextGoal() })
+        this.emit({ mode: 'walk' })
         if (spot) this.options.events.open(spot)
       } else if (place === 'customs') {
         this.drive.place({ ...CUSTOMS.spot, yaw: -Math.PI / 2 })
         this.enterCustoms(true)
-      } else if (place === 'parking') {
-        this.emit({ mode: 'drive', prompt: null, view: 'chase' })
-        this.beginParking()
       } else {
-        this.emit({ mode: 'drive', prompt: null, view: 'chase' })
-        this.beginExam()
+        this.drive.place({ x: YARD.gate.x0 - 8, z: (YARD.gate.z0 + YARD.gate.z1) / 2, yaw: Math.PI / 2 })
+        this.camYaw = Math.PI / 2
+        this.emit({ mode: 'drive' })
       }
     })
   }
 
-  private nextGoal() { return GOALS.find((g) => !this.visited.has(g)) ?? null }
+  /** Marks a spot on the map, or clears it. */
+  setWaypoint(to: { x: number; z: number } | null) {
+    this.routeAge = 9
+    this.route = []
+    this.emit({ waypoint: to && { x: clamp(to.x, -BLOCK_X - 9, BLOCK_X + 9), z: clamp(to.z, -3 * BLOCK_Z - 9, 9) } })
+  }
 
   /* ---------------------------------------------------------------- workshop */
 
   private enterCustoms(now = false) {
-    this.visited.add('customs')
     this.berth = { from: { ...this.drive.pose }, to: { ...CUSTOMS.spot, yaw: -Math.PI / 2 }, t: now ? 1 : 0, leave: false }
     this.held.clear()
     this.cut()
-    this.orbit.yaw = 0
-    this.orbit.pitch = 0
-    this.emit({ mode: 'customs', prompt: null, view: 'chase', goal: this.nextGoal() })
+    this.orbit.yaw = this.orbit.pitch = 0
+    if (this.exam.state.active) this.exam.finish()
+    this.emit({ mode: 'customs', prompt: null, view: 'chase', blink: 0, exam: this.exam.state, waypoint: null })
   }
   leaveCustoms() {
     if (this.ui.mode !== 'customs' || this.berth?.leave) return
@@ -462,15 +446,15 @@ export class Engine {
     let car: Car
     try {
       car = await this.load(id)
-      await this.renderer.compileAsync(car.group, this.camera, this.scene)
+      await this.renderer.compileAsync(car.group, this.camera, this.stage.scene)
     } catch {
       if (this.ui.vehicle === id && this.car) this.emit({ vehicle: this.car.spec.id, loading: false })
       return
     }
     if (this.disposed || this.ui.vehicle !== id) return
     if (this.car !== car) {
-      if (this.car) { this.car.setScan(1); this.scene.remove(this.car.group) }
-      this.scene.add(car.group)
+      if (this.car) { this.car.setScan(1); this.stage.scene.remove(this.car.group) }
+      this.stage.scene.add(car.group)
       this.car = car
       this.doors = 0
       this.scan = 0
@@ -481,35 +465,51 @@ export class Engine {
 
   /* ----------------------------------------------------------------- lessons */
 
-  startParking() { this.stopExam(); this.behind(() => this.beginParking()) }
-  private beginParking() {
-    void this.loadNeighbours()
-    this.visited.add('parking')
-    this.drive.place(demoPose(0))
-    this.lesson.start()
-    this.emit({ prompt: null, parking: { ...this.lesson.state }, goal: this.nextGoal() })
+  private leaveLessons() {
+    if (this.drill.state.id) { this.drill.stop(); this.cones.set([]) }
+    if (this.exam.state.active) this.exam.stop()
+    this.emit({ drill: { ...this.drill.state }, exam: this.exam.state })
   }
-  stopParking() {
-    this.lesson.stop()
+
+  startDrill(id: DrillId) {
+    this.behind(() => {
+      this.leaveLessons()
+      this.berth = null
+      this.drill.start(id)
+      this.cones.set(this.drill.drill.cones)
+      this.drive.place(this.drill.drill.start)
+      this.camYaw = this.drive.pose.yaw
+      this.emit({ mode: 'drive', intro: false, prompt: null, view: 'chase', blink: 0, drill: { ...this.drill.state } })
+    })
+  }
+  stopDrill() {
+    this.leaveLessons()
     this.cut()
     this.camYaw = this.drive.pose.yaw
-    this.emit({ parking: { ...this.lesson.state } })
   }
-  startExam() { this.lesson.stop(); this.behind(() => this.beginExam()) }
-  private beginExam() {
-    void this.loadNeighbours()
-    this.visited.add('exam')
-    this.drive.place(EXAM_START)
-    this.camYaw = 0
-    this.exam.start()
-    this.emit({ prompt: null, parking: { ...this.lesson.state }, exam: this.exam.state, goal: this.nextGoal() })
+
+  startExam(wish?: string[]) {
+    if (!this.ready) return
+    this.behind(() => { this.leaveLessons(); this.beginExam(false, wish) })
   }
+  private beginExam(first: boolean, wish?: string[]) {
+    // The first test shows the city at its best. After that it can be any hour, and it may rain.
+    const looks = first ? [0, 0, 5, 1] : LOOKS.map((_, i) => i).filter((i) => i !== this.ui.look)
+    this.setLook(looks[Math.floor(Math.random() * looks.length)], true)
+    this.berth = null
+    this.drive.place(this.exam.start(wish))
+    this.camYaw = this.drive.pose.yaw
+    this.people.gather(this.drive.pose.x, this.drive.pose.z)
+    this.emit({ mode: 'drive', intro: first, view: 'chase', prompt: null, blink: 0, exam: this.exam.state, waypoint: null })
+  }
+  /** Ends the test, or puts its report away. */
   stopExam() {
     if (!this.exam.state.active) return
-    if (this.exam.parking) { this.cut(); this.camYaw = this.drive.pose.yaw }
     this.exam.stop()
     this.emit({ exam: this.exam.state })
   }
+
+  private get careful() { return (!!this.drill.state.id && this.drill.drill.careful) || (this.exam?.state.active && this.exam.careful) }
 
   /* ------------------------------------------------------------------ layout */
 
@@ -517,29 +517,27 @@ export class Engine {
     const c = this.options.canvas
     this.width = c.clientWidth || window.innerWidth
     this.height = c.clientHeight || window.innerHeight
-    this.applyQuality()
+    this.applyLevel()
   }
-  private applyQuality() {
-    const cap = [1.75, 1.5, 1.15, 0.85][this.quality] ?? 0.85
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, cap))
+  private applyLevel() {
+    // Very large windows get a cap on the number of pixels, not only on their density
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, SHARP[this.level] ?? 0.7, Math.sqrt(PIXELS / (this.width * this.height))))
     this.renderer.setSize(this.width, this.height, false)
-    const k = this.quality === 0 ? 0.55 : 0.4
-    this.road.setMirror(this.quality < 2, Math.round(this.width * k), Math.round(this.height * k))
-    this.city.thin([1, 0.75, 0.6, 0.4][this.quality] ?? 0.4)
+    this.stage?.setShadows(this.level < 4)
   }
-  /** Watches real frame times and gives up detail, never smoothness. */
+  /** Watches real frame times and gives up sharpness, never smoothness. */
   private watch(ms: number) {
-    if (this.lockedQuality !== undefined || ms > 250) return
+    if (this.locked !== undefined || ms > 250) return
     this.samples.push(ms)
-    if (this.samples.length < 45) return
-    const median = this.samples.sort((a, b) => a - b)[22]
+    if (this.samples.length < 40) return
+    const median = this.samples.sort((a, b) => a - b)[20]
     this.samples = []
-    if (median > 22 && this.quality < 3) { this.quality++; this.applyQuality() }
+    if (median > 19.5 && this.level < SHARP.length - 1) { this.level++; this.applyLevel() }
   }
   private readonly onVisibility = () => {
     cancelAnimationFrame(this.frame)
     this.held.clear()
-    if (!document.hidden && !this.disposed) { this.last = 0; this.frame = requestAnimationFrame(this.tick) }
+    if (!document.hidden && !this.disposed && this.ready) { this.last = 0; this.frame = requestAnimationFrame(this.tick) }
   }
 
   /* -------------------------------------------------------------------- loop */
@@ -549,40 +547,60 @@ export class Engine {
     const ms = this.last ? now - this.last : 16
     this.last = now
     this.watch(ms)
-    // Slow devices take several small steps, so the car drives the same everywhere.
-    let left = Math.min(ms / 1000, 0.25)
-    while (left > 0.0005) { const dt = Math.min(left, 1 / 40); this.simulate(dt); left -= dt }
-    this.present(Math.min(ms / 1000, 0.1))
-    this.renderer.render(this.scene, this.camera)
+    const dt = Math.min(ms / 1000, 0.25)
+    this.step(dt)
+    this.present(Math.min(dt, 0.1))
+    // Shadows move slowly enough to be drawn every other frame
+    this.renderer.shadowMap.needsUpdate = this.level === 0 || (this.odd = !this.odd)
+    this.renderer.render(this.stage.scene, this.camera)
   }
 
+  private odd = false
   private hitNow = 0
   private travel = 0
   private slip = 0
 
+  /** Moves the world on. Slow devices take several small steps, so the car drives the same everywhere. */
+  private step(dt: number) {
+    let left = dt
+    while (left > 0.0005) { const d = Math.min(left, 1 / 40); this.simulate(d); left -= d }
+    // People and other cars look right with one step per frame
+    const { pose } = this.drive, at = this.ui.mode === 'walk' ? this.foot : pose, part = Math.min(dt, 0.1)
+    const moving = this.traffic.cars.filter((c) => Math.abs(c.pose.x - at.x) < 110 && Math.abs(c.pose.z - at.z) < 110).map((c) => ({ x: c.pose.x, z: c.pose.z, v: c.v }))
+    if (this.ui.mode === 'drive') moving.push({ x: pose.x, z: pose.z, v: Math.abs(this.drive.speed) })
+    this.people.update(part, this.time, at.x, at.z, moving, this.traffic.obstacles)
+    this.traffic.update(part, this.time, pose)
+    this.traffic.obstacles.length = 0
+    this.folk = this.people.near(at.x, at.z, 7)
+  }
+
   private simulate(dt: number) {
-    const { mode } = this.ui, d = this.drive
+    const { mode } = this.ui, d = this.drive, h = this.held
     this.time += dt
-    const playing = this.lesson.state.playing
+    const report = !!this.exam.state.report
 
     if (mode === 'drive') {
-      const h = this.held
       const throttle = (h.has('gas') ? 1 : 0) - (h.has('brake') ? 1 : 0), steer = (h.has('left') ? 1 : 0) - (h.has('right') ? 1 : 0)
       const boxed = inside(BAY_FLOOR, d.pose.x, d.pose.z, 2)
-      const floor: Rect[] = this.places.open.customs > 0.85 || d.pose.x > 30 && boxed ? [BAY_FLOOR] : []
+      const floor: Rect[] = this.stage.places.open.customs > 0.85 || (d.pose.x > 30 && boxed) ? [BAY_FLOOR] : []
       if (boxed && d.pose.x > 26 && Math.abs(d.speed) > 4.5) d.speed = damp(d.speed, 4.5 * Math.sign(d.speed), 6, dt)
-      const near = this.neighbours[0] ? NEIGHBOURS.map((n) => corners(n, 0.95, 2.25, 2.25)) : []
-      const stopNow = this.paused || this.ui.veil || (playing && this.lesson.state.done) || !!this.exam.state.result
-      const hit: Impact | null = d.step(dt, stopNow ? { throttle: Math.abs(d.speed) > 0.6 ? -Math.sign(d.speed) : 0, steer: 0, hand: true } : { throttle, steer, hand: h.has('hand') }, floor, [...this.traffic.boxes, ...near], playing || (this.exam.parking && Math.abs(d.speed) < 3))
+      const halt = this.paused || this.ui.veil || this.ui.intro || this.drill.state.done || report
+      const folk = this.folk.filter((p) => Math.abs(p.x - d.pose.x) < 5 && Math.abs(p.z - d.pose.z) < 5).map((p): P2[] => [[p.x - 0.25, p.z - 0.25], [p.x + 0.25, p.z - 0.25], [p.x + 0.25, p.z + 0.25], [p.x - 0.25, p.z + 0.25]])
+      const v = d.speed
+      // A key is either up or down. During the exam it presses the pedal only halfway, or 35 would be gone in two seconds.
+      const hit: Impact | null = d.step(dt, halt ? { throttle: Math.abs(d.speed) > 0.6 ? -Math.sign(d.speed) : 0, steer: 0, hand: true } : { throttle: throttle > 0 && this.exam.state.active && !this.careful ? 0.6 : throttle, steer, hand: h.has('hand') }, floor, this.traffic.boxes, folk, this.careful && Math.abs(d.speed) < 3.2)
       if (hit?.what === 'car') this.traffic.bump(d.pose)
       if (hit) { this.shake = Math.min(1, hit.speed / 6); this.hitNow = Math.max(this.hitNow, hit.speed) }
-      if (playing && this.lesson.step(dt, d.pose, d.speed, throttle !== 0 || steer !== 0, !!hit)) this.emit({ parking: { ...this.lesson.state } })
-      if (this.exam.update(dt, this.time, d.pose, d.speed, d.onCurb, hit)) this.emit({ exam: this.exam.state })
-      if (boxed && d.pose.x > 35 && Math.cos(d.pose.yaw + Math.PI / 2) > 0.3 && !this.ui.veil) this.enterCustoms()
+      this.coneHits = this.cones.update(dt, d.pose, v)
+      if (this.coneHits) this.hitNow = Math.max(this.hitNow, 2.2)
+      this.selfCancel()
+      if (this.drill.step(dt, d.pose, Math.abs(d.speed) * MPH, throttle !== 0 || steer !== 0, this.coneHits + (hit ? 1 : 0))) this.emit({ drill: { ...this.drill.state } })
+      if (!this.ui.intro && !this.ui.veil && !this.paused && this.exam.update(dt, this.time, d.pose, d.speed, { throttle, brake: h.has('brake'), blink: this.ui.blink }, d.onCurb, hit, this.coneHits)) this.emit({ exam: this.exam.state })
+      if (boxed && d.pose.x > 35 && Math.cos(d.pose.yaw + Math.PI / 2) > 0.3 && !this.ui.veil && !this.exam.state.report) this.enterCustoms()
     }
     this.travel += d.speed * dt
-    const hard = this.held.has('gas') && d.speed > 0 && d.speed < 5 && mode === 'drive' && !playing
-    this.slip = mode === 'drive' ? clamp(Math.abs(d.slide) / 5 + (this.held.has('hand') && Math.abs(d.speed) > 4 ? 0.4 : 0) + (hard ? 0.25 : 0) + (d.pull < -11 ? 0.3 : 0), 0, 1) : 0
+    const hard = h.has('gas') && d.speed > 0 && d.speed < 5 && mode === 'drive' && !this.careful
+    this.slip = mode === 'drive' ? clamp(Math.abs(d.slide) / 5 + (h.has('hand') && Math.abs(d.speed) > 4 ? 0.4 : 0) + (hard ? 0.25 : 0) + (d.pull < -11 ? 0.3 : 0), 0, 1) : 0
     this.tyres.update(dt, d.pose, this.slip)
 
     if (this.berth && this.berth.t < 1) {
@@ -601,24 +619,31 @@ export class Engine {
     }
 
     if (mode === 'walk' && !this.paused) this.walk(dt)
-    this.traffic.update(dt, this.time, d.pose)
     this.shake = Math.max(0, this.shake - dt * 2.5)
+  }
+
+  /** The signal clicks off once the car has turned and runs straight again. */
+  private selfCancel() {
+    if (!this.ui.blink) return
+    const turned = Math.abs(turnTo(this.blinkFrom, this.drive.pose.yaw))
+    if (turned > 1.05) this.blinkTurned = true
+    if (this.blinkTurned && Math.abs(this.drive.steer) < 0.03) this.emit({ blink: 0 })
   }
 
   private walk(dt: number) {
     const f = this.foot, h = this.held
     const go = (h.has('gas') ? 1 : 0) - (h.has('brake') ? 1 : 0), aside = (h.has('right') ? 1 : 0) - (h.has('left') ? 1 : 0)
-    const locked = !!document.pointerLockElement
+    const mouse = !!document.pointerLockElement
     // Without mouse look, left and right turn instead of stepping sideways.
-    if (!locked) f.yaw -= aside * dt * 1.9
+    if (!mouse) f.yaw -= aside * dt * 1.9
     const pace = h.has('run') ? 5 : 2.9, [fx, fz] = forward(f.yaw)
     let mx = fx * go, mz = fz * go
-    if (locked) { mx += -fz * aside; mz += fx * aside }
+    if (mouse) { mx += -fz * aside; mz += fx * aside }
     const l = Math.hypot(mx, mz)
     if (!l) return
     const box = corners(this.drive.pose, CAR.half, CAR.front, CAR.back)
-    const solids = [...this.places.solids, ...this.city.solids]
-    const [x, z] = walkClear(f.x + (mx / l) * pace * dt, f.z + (mz / l) * pace * dt, 0.32, solids, [box, ...this.traffic.boxes])
+    const folk = this.folk.filter((p) => Math.hypot(p.x - f.x, p.z - f.z) < 2).map((p): Rect => ({ x0: p.x - 0.25, x1: p.x + 0.25, z0: p.z - 0.25, z1: p.z + 0.25 }))
+    const [x, z] = walkClear(f.x + (mx / l) * pace * dt, f.z + (mz / l) * pace * dt, 0.32, [...this.stage.solids, ...folk], [box, ...this.traffic.boxes])
     f.step += Math.hypot(x - f.x, z - f.z)
     f.x = clamp(x, -BLOCK_X - 14, BLOCK_X + 14)
     f.z = clamp(z, -3 * BLOCK_Z - 14, 14)
@@ -632,130 +657,115 @@ export class Engine {
       if (spot && f.x > SCHOOL.hall.x0) return { id: spot.id, text: spot.prompt }
       return Math.hypot(pose.x - f.x, pose.z - f.z) < 3.4 ? { id: 'in', text: 'Get in' } : null
     }
-    if (mode !== 'drive' || this.lesson.state.playing || this.exam.state.active || v > 3) return null
-    const north = Math.cos(pose.yaw) > 0.7
+    if (mode !== 'drive' || this.ui.intro || this.drill.state.id || this.exam.state.active || v > 3) return null
     if (inside(SCHOOL.lot, pose.x, pose.z) && pose.x > 13 && v < 1.2) return { id: 'out', text: 'Get out and walk in' }
-    if (north && pose.x > 1 && pose.x < 9 && Math.abs(pose.z - PARK_Z) < 22) return { id: 'parking', text: 'Practice parking here' }
-    if (north && pose.x > 1 && pose.x < 9 && Math.abs(pose.z - EXAM_START.z) < 12) return { id: 'exam', text: 'Start the driving test' }
+    if (inside(YARD.lot, pose.x, pose.z)) return { id: 'drills', text: 'Pick a maneuver' }
+    if (Math.cos(pose.yaw) > 0.7 && pose.x > 1 && pose.x < 9 && Math.abs(pose.z - PARK_Z) < 22) return { id: 'parallel', text: 'Practice parking here' }
     return null
   }
 
   private present(dt: number) {
-    const d = this.drive, { pose } = d, { mode } = this.ui, car = this.car
-
+    const d = this.drive, { pose } = d, { mode } = this.ui, car = this.car, { stage } = this
     const prompt = this.findPrompt()
     if (prompt?.id !== this.ui.prompt?.id) this.emit({ prompt })
-    if (mode === 'walk' && !this.visited.has('school') && inside(SCHOOL.hall, this.foot.x, this.foot.z)) { this.visited.add('school'); this.emit({ goal: this.nextGoal() }) }
-    if (inside({ x0: 8, x1: 72, z0: -160, z1: -60 }, pose.x, pose.z)) void this.loadDisplays()
-    if (pose.z < -330 && Math.abs(pose.x) < 40) void this.loadNeighbours()
 
-    /* Light. The clock runs slowly while you are out. */
-    if (this.todTo !== null) {
-      this.tod += clamp(this.todTo - this.tod, -dt * 0.45, dt * 0.45)
-      if (Math.abs(this.todTo - this.tod) < 0.001) { this.todTo = null; this.todWay = this.tod >= 1 ? -1 : 1 }
-    } else if (mode !== 'intro' && !this.paused) {
-      this.tod += (this.todWay * dt) / 420
-      if (this.tod > 1 || this.tod < 0) { this.todWay *= -1; this.tod = clamp(this.tod, 0, 1) }
-      const day = DAYS.reduce((best, v, i) => (Math.abs(v - this.tod) < Math.abs(DAYS[best] - this.tod) ? i : best), 0)
-      if (day !== this.ui.day) this.emit({ day })
-    }
-    sampleLight(this.tod, this.light)
-    const indoors = inside(CUSTOMS.hall, pose.x, pose.z)
+    const indoors = inside(CUSTOMS.hall, pose.x, pose.z) && mode !== 'walk'
     this.studio = damp(this.studio, indoors ? 1 : 0, 5, dt)
-    this.applyLight(pose)
-
-    /* Places */
     const toCustoms = inside({ x0: 3, x1: 31, z0: -309, z1: -276 }, pose.x, pose.z)
-    this.places.update(dt, (mode === 'drive' && (toCustoms || indoors)) || !!this.berth?.leave, mode === 'walk' && Math.abs(this.foot.x - SCHOOL.door.x) < 4 && Math.abs(this.foot.z - SCHOOL.door.z) < 3.4)
-    this.city.update(this.time, this.camera.position.x, this.camera.position.z)
+    stage.places.update(dt, (mode === 'drive' && (toCustoms || indoors)) || !!this.berth?.leave, mode === 'walk' && Math.abs(this.foot.x - SCHOOL.door.x) < 4 && Math.abs(this.foot.z - SCHOOL.door.z) < 3.4)
 
     /* The car */
-    let entrance = 0
-    if (this.arrival > 0) {
-      this.arrival = Math.max(0, this.arrival - dt / 1.9)
-      entrance = this.arrival ** 3 * 13
-      this.travel += this.arrival * this.arrival * 20 * dt
-    }
     this.scan = Math.min(1, this.scan + dt / 1.25)
     this.doors = damp(this.doors, this.ui.doors ? 1 : 0, this.ui.doors ? 4 : 2.6, dt)
-    const lights = 0.3 + 0.7 * this.light.night
-    const braking = this.arrival > 0 && this.arrival < 0.55 || (mode === 'drive' && (this.held.has('brake') && d.speed > 0.2 || this.held.has('hand') || this.paused))
+    const { night, wet } = stage.light, lights = 0.25 + 0.75 * Math.max(night, wet * 0.6)
+    const braking = mode === 'drive' && (this.held.has('brake') && d.speed > 0.2 || this.held.has('hand') || this.paused || this.ui.intro)
     if (car) {
-      car.group.position.set(pose.x, d.onCurb ? 0.05 * Math.abs(Math.sin(this.travel * 1.3)) : 0, pose.z + entrance)
+      car.group.position.set(pose.x, d.onCurb ? 0.05 * Math.abs(Math.sin(this.travel * 1.3)) + 0.05 : 0, pose.z)
       car.group.rotation.y = pose.yaw
       car.setScan(this.scan)
       car.setDoors(this.doors)
       car.showSign(true)
+      car.tint(this.ui.view === 'inside' && mode === 'drive' ? 0.12 : 0.72)
       car.lean(clamp(d.pull * 0.0019, -0.024, 0.02), clamp(-d.turning * 0.0024, -0.03, 0.03))
-      car.update({ travel: this.travel, steer: d.steer, lights, flare: 1 - this.studio * 0.6, brake: braking ? 1 : 0, time: this.time })
+      car.update({ travel: this.travel, steer: d.steer, lights, flare: 1 - this.studio * 0.6, brake: braking ? 1 : 0, time: this.time, blink: this.ui.blink })
       const { glow } = this.ui.build
-      if (glow && car.spec.paintable) { const c = new Color(glow); shared.uGlow.value.set(c.r, c.g, c.b, 0.9 + 1.5 * this.light.night) }
+      if (glow && car.spec.paintable) { const c = new Color(glow); shared.uGlow.value.set(c.r, c.g, c.b, 0.9 + 1.5 * night) }
       else shared.uGlow.value.w = 0
-      shared.uCar.value.set(pose.x, pose.z + entrance, pose.yaw, lights * (1 - this.studio * 0.8))
-    } else shared.uCar.value.set(0, 900, 0, 0)
+      shared.uCar.value.set(pose.x, pose.z, pose.yaw, lights * (1 - this.studio * 0.8))
+    }
     this.travel = 0
+    this.seats(pose, mode)
     shared.uTime.value = this.time
     this.guide(dt, mode)
 
     this.placeCamera(dt)
+    const cam = this.camera.position
     if (car) {
-      this.eye.copy(this.camera.position)
       car.group.updateMatrixWorld()
-      car.faceLamps(car.group.worldToLocal(this.eye).z)
+      car.faceLamps(car.group.worldToLocal(this.eye.copy(cam)).z)
+      this.eye.copy(cam)
     }
+    this.traffic.draw(cam.x, cam.z)
+    // Shadows cover what lies in front of the camera
+    this.focus.copy(this.look).sub(cam).setY(0)
+    this.focus.setLength(mode === 'drive' && !this.careful ? 27 : 8).add(cam).setY(0)
+    stage.update(dt, this.time, cam, this.focus, this.studio)
 
     const mph = Math.abs(d.speed) * MPH, walking = mode === 'walk'
+    const police = this.traffic.cars.find((c) => c.siren)
     this.options.events.telemetry({
       mph, over: mph > LIMIT + 4, x: walking ? this.foot.x : pose.x, z: walking ? this.foot.z : pose.z, yaw: walking ? this.foot.yaw : pose.yaw,
-      throttle: this.held.has('gas') && mode === 'drive' ? 1 : 0, slip: this.slip, hit: this.hitNow, walking,
+      throttle: this.held.has('gas') && mode === 'drive' ? 1 : 0, slip: this.slip, hit: this.hitNow, walking, blink: this.ui.blink,
+      siren: police ? clamp(1 - Math.hypot(police.pose.x - pose.x, police.pose.z - pose.z) / 110, 0, 1) : 0,
+      route: this.ui.waypoint && this.route.length ? this.route : null, at: this.routeAt,
     })
     this.hitNow = 0
   }
 
-  /** The green line: to the next place, along the test route, or into the parking space. */
+  /** Who sits in the car. The other models have dark windows, so nobody is drawn there. */
+  private seats(pose: Pose, mode: Mode) {
+    const { examiner, instructor, driver } = this.people, open = !!this.car?.spec.seat && this.scan >= 1 && mode !== 'customs'
+    const beside = this.exam.state.active ? examiner : this.drill.state.id ? instructor : null
+    for (const p of [examiner, instructor]) { p.object.visible = false; if (open && p === beside) this.people.seat(p, pose, 0.39, 0.2, -0.39) }
+    driver.object.visible = false
+    if (open && mode === 'drive' && !(this.ui.view === 'inside' && this.blend === 1)) this.people.seat(driver, pose, -0.39, 0.2, -0.39)
+  }
+
+  /** The green line: to the marked spot, or through a maneuver. The examiner gives no such help. */
   private guide(dt: number, mode: Mode) {
-    const { pose, speed } = this.drive, playing = this.lesson.state.playing || this.exam.parking
-    const mph = Math.abs(speed) * MPH
-    this.road.guide.value.lerp(mph > LIMIT + 12 ? GUIDE.stop : mph > LIMIT + 4 ? GUIDE.slow : GUIDE.go, 1 - Math.exp(-dt * 6))
-    this.road.bay.set(BAY.x, PARK_Z, playing ? 1 : this.ui.goal === 'parking' || this.exam.state.active ? 0.6 : 0, this.lesson.state.done && playing ? 1 : 0)
+    const { pose, speed } = this.drive, { ground } = this.stage, mph = Math.abs(speed) * MPH, { drill } = this
+    ground.guide.value.lerp(mph > LIMIT + 12 && !drill.state.id ? GUIDE.stop : mph > LIMIT + 4 && !drill.state.id ? GUIDE.slow : GUIDE.go, 1 - Math.exp(-dt * 6))
+    const space = drill.state.id ? drill.drill.space : this.exam.state.active ? this.exam.space : null
+    if (space) { ground.bay.set(space.x, space.z, space.yaw, 1); ground.bayShape.set(space.half, space.long, drill.state.done || fits(pose, space) ? 1 : 0, 0) }
+    else ground.bay.w = damp(ground.bay.w, 0, 8, dt)
 
     let show = 0
-    if (playing) {
-      show = 1
-      this.line.update(PARK_PATH, 0, 1, 0.3)
-    } else if (this.exam.state.active && !this.exam.state.result) {
-      show = 1
-      this.line.update(this.exam.path, this.exam.at + 3)
-    } else if (this.ui.goal && (mode === 'drive' || mode === 'intro')) {
+    if (drill.state.id) {
+      const { path } = drill.drill
+      if (drill.drill.careful) this.line.update(path, 0, path.length / GuideLine.POINTS, 0.3)
+      else {
+        const [i, off] = nearest(path, pose.x, pose.z, this.routeAt, 25)
+        if (off < 7) this.routeAt = i
+        this.line.update(path, this.routeAt + 2)
+      }
+      show = drill.state.done ? 0 : 1
+    } else if (this.ui.waypoint && !this.exam.state.active && mode === 'drive') {
+      const to = this.ui.waypoint
       this.routeAge += dt
       const [i, off] = nearest(this.route, pose.x, pose.z, this.routeAt, 60)
       if (off < 10) this.routeAt = i
-      if (!this.route.length || this.routeGoal !== this.ui.goal || (off > 10 && this.routeAge > 1)) {
-        this.route = this.plan(this.ui.goal, pose)
-        this.routeGoal = this.ui.goal
+      if (!this.route.length || (off > 10 && this.routeAge > 0.8)) {
+        const lot = lotAt(to.x, to.z)
+        this.route = lot ? turnIn(findRoute(pose.x, pose.z, pose.yaw, { x: 9, z: lot.end.z + 11 }), lot.end) : findRoute(pose.x, pose.z, pose.yaw, to)
         this.routeAt = 0
         this.routeAge = 0
       }
-      show = this.routeAt < this.route.length - 4 ? 1 : 0
-      this.line.update(this.route, this.routeAt + 3)
+      const end = this.route[this.route.length - 1]
+      if (Math.hypot(end[0] - pose.x, end[1] - pose.z) < 9) this.setWaypoint(null)
+      else { show = 1; this.line.update(this.route, this.routeAt + 3) }
     }
-    this.line.strength.value = damp(this.line.strength.value, show * (0.6 + 0.4 * this.light.night), 6, dt)
-  }
-  private routeGoal: PlaceId | null = null
-
-  private plan(goal: PlaceId, pose: Pose): P2[] {
-    const mark = { school: { x: 5.35, z: SCHOOL.stall.z + 12 }, customs: { x: 5.35, z: CUSTOMS.door.z + 11 }, parking: { x: 5.35, z: PARK_Z - 6 }, exam: { x: 5.35, z: EXAM_START.z } }[goal]
-    const path = findRoute(pose.x, pose.z, pose.yaw, mark)
-    const end = goal === 'school' ? SCHOOL.stall : goal === 'customs' ? CUSTOMS.spot : null
-    if (!end) return path
-    // Turn off the avenue: a quarter circle, then straight in
-    const [ax, az] = path[path.length - 1], R = 9
-    for (let i = 1; i <= 14; i++) {
-      const u = i / 14, v = 1 - u
-      path.push([v * v * ax + 2 * u * v * ax + u * u * (ax + R + 2), v * v * az + 2 * u * v * end.z + u * u * end.z])
-    }
-    for (let x = ax + R + 3; x < end.x; x += 1) path.push([x, end.z])
-    return path
+    if (!drill.state.id && !this.ui.waypoint) this.routeAt = 0
+    this.line.strength.value = damp(this.line.strength.value, show * (0.6 + 0.4 * this.stage.light.night), 6, dt)
   }
 
   /* ------------------------------------------------------------------ camera */
@@ -767,12 +777,14 @@ export class Engine {
     this.fromFov = this.fov
     this.blend = 0
   }
+  private wasCareful = false
 
   private placeCamera(dt: number) {
     const { pose, speed } = this.drive, { mode, view } = this.ui, aspect = this.width / this.height, tall = aspect < 0.85
-    const [fx, fz] = forward(pose.yaw), cam = this.camera, o = this.orbit
+    const cam = this.camera, o = this.orbit
     let fov: number, shift: P2 = [0, 0]
-    const overhead = this.lesson.state.playing || (this.exam.parking && this.exam.state.active)
+    const above = this.careful && mode === 'drive'
+    if (above !== this.wasCareful) { this.wasCareful = above; if (!this.ui.veil) this.cut(); if (!above) this.camYaw = pose.yaw }
 
     if (!o.held && mode !== 'customs') {
       o.rest -= dt
@@ -780,13 +792,13 @@ export class Engine {
     }
     if (mode === 'customs' && !o.held && !this.paused) o.yaw += dt * 0.09
 
-    if (mode === 'intro') {
-      const wide = aspect < 1.25 ? 1 + (1.25 - aspect) * 0.9 : 1
-      this.look.set(pose.x + 0.9, 1.75, pose.z - 3)
-      this.eye.set(this.look.x - 4.2 * wide, 1.75 - 0.5 * wide, this.look.z + 10.4 * wide)
-      this.eye.x = Math.max(this.eye.x, -8)
-      fov = 40
-      shift = tall ? [-0.04, 0.25] : [0.1, 0.1]
+    if (this.ui.intro) {
+      const wide = aspect < 1.25 ? 1 + (1.25 - aspect) * 0.9 : 1, drift = Math.sin(this.time * 0.17) * 0.35
+      const [lx, lz] = placeFrom(pose, -1.4, 6), [ex, ez] = placeFrom(pose, -4.6 * wide + drift, -6.4 * wide)
+      this.look.set(lx, 1.5, lz)
+      this.eye.set(ex, 1.55, ez)
+      fov = 42
+      shift = tall ? [-0.2, 0.2] : [0.05, 0.05]
     } else if (mode === 'walk') {
       const f = this.foot, [lx, lz] = forward(f.yaw), c = Math.cos(f.pitch)
       this.eye.set(f.x, EYE + Math.sin(f.step * 4.4) * 0.022, f.z)
@@ -797,11 +809,16 @@ export class Engine {
       this.look.set(pose.x, 0.62, pose.z)
       this.eye.set(clamp(pose.x + Math.sin(a) * r, CUSTOMS.hall.x0 + 0.9, CUSTOMS.hall.x1 - 0.9), up, clamp(pose.z + Math.cos(a) * r, CUSTOMS.hall.z0 + 1.5, CUSTOMS.hall.z1 - 1.5))
       fov = tall ? 58 : 46
-      shift = tall ? [0, -0.16] : [-0.15, 0.02]
-    } else if (overhead) {
-      this.look.set(BAY.x - 2.2, 0, PARK_Z - 2.4)
-      this.eye.set(BAY.x - (tall ? 4 : 5.4), tall ? 20 : 12.5, PARK_Z + (tall ? 9 : 7.5))
-      fov = 42
+      // The report stands on the left, the workshop panel on the right
+      shift = tall ? [0, this.exam.state.report ? 0.2 : -0.16] : [this.exam.state.report ? 0.2 : -0.15, 0.02]
+    } else if (above) {
+      const s = this.drill.state.id ? this.drill.drill.space : this.exam.space ?? { ...pose }, yaw = this.drill.state.id ? this.drill.drill.start.yaw : s.yaw
+      const [lx, lz] = placeFrom({ x: (s.x + pose.x) / 2, z: (s.z + pose.z) / 2, yaw }, -0.6, 0.6), [ex, ez] = placeFrom({ x: lx, z: lz, yaw }, tall ? -2 : -3.4, tall ? -9.5 : -9)
+      const k = 1 - Math.exp(-dt * 3), jump = this.blend === 1 && Math.hypot(this.look.x - lx, this.look.z - lz) > 12
+      this.look.set(jump ? lx : lerp(this.look.x, lx, this.blend < 1 ? 1 : k), 0, jump ? lz : lerp(this.look.z, lz, this.blend < 1 ? 1 : k))
+      this.eye.set(this.look.x + ex - lx, tall ? 24 : 12.6, this.look.z + ez - lz)
+      fov = 43
+      if (tall) shift = [0, -0.09]
     } else if (view === 'chase') {
       // Look where the car is going, not only where it points
       const drift = clamp(this.drive.slide * 0.03, -0.35, 0.35)
@@ -815,15 +832,14 @@ export class Engine {
       fov = (tall ? 62 : 50) + v * 17
     } else {
       const seat = view === 'inside', a = pose.yaw + o.yaw, [lx, lz] = forward(a)
-      const ahead = seat ? -0.36 : 0.25, left = seat ? 0.4 : 0, y = seat ? 0.97 : 1.3
-      // Left of forward is (fz, -fx)
-      this.eye.set(pose.x + fx * ahead + fz * left, y, pose.z + fz * ahead - fx * left)
-      this.look.set(this.eye.x + lx * 4, y - 0.18 - o.pitch * 3, this.eye.z + lz * 4)
+      const [ex, ez] = placeFrom(pose, seat ? -0.4 : 0, seat ? -0.36 : 0.25), y = seat ? 0.97 : 1.3
+      this.eye.set(ex, y, ez)
+      this.look.set(ex + lx * 4, y - 0.18 - o.pitch * 3, ez + lz * 4)
       fov = tall ? 80 : 64 + Math.min(Math.abs(speed) / 38, 1) * 8
     }
 
     if (this.shake > 0.01) { this.eye.x += Math.sin(this.time * 71) * this.shake * 0.09; this.eye.y += Math.sin(this.time * 57) * this.shake * 0.07 }
-    if (mode === 'drive' && !overhead) this.eye.y += Math.sin(this.time * 31) * Math.min(Math.abs(speed), 40) * (this.drive.onCurb ? 0.0016 : 0.00012)
+    if (mode === 'drive' && !above) this.eye.y += Math.sin(this.time * 31) * Math.min(Math.abs(speed), 40) * (this.drive.onCurb ? 0.0016 : 0.00012)
 
     this.blend = Math.min(1, this.blend + dt / 0.95)
     if (this.blend < 1) {
@@ -838,73 +854,23 @@ export class Engine {
     cam.lookAt(this.look)
     cam.fov = fov
     cam.aspect = aspect
-    this.offset.x = this.blend === 1 && mode === 'intro' ? -shift[0] : damp(this.offset.x, -shift[0], 5, dt)
-    this.offset.y = this.blend === 1 && mode === 'intro' ? -shift[1] : damp(this.offset.y, -shift[1], 5, dt)
+    const snap = this.blend === 1 && this.ui.intro
+    this.offset.x = snap ? -shift[0] : damp(this.offset.x, -shift[0], 5, dt)
+    this.offset.y = snap ? -shift[1] : damp(this.offset.y, -shift[1], 5, dt)
     cam.setViewOffset(this.width, this.height, this.offset.x * this.width, this.offset.y * this.height, this.width, this.height)
     // Interiors need a close near plane. Streets are better off without one.
-    cam.near = view === 'inside' && mode === 'drive' ? 0.06 : 0.14
+    cam.near = view === 'inside' && mode === 'drive' ? 0.06 : 0.2
     cam.updateProjectionMatrix()
   }
 
   private blocked(x: number, z: number) {
-    if (inside(CUSTOMS.hall, this.drive.pose.x, this.drive.pose.z)) return !inside(CUSTOMS.hall, x, z, -0.6) && !inside(BAY_FLOOR, x, z)
+    const { pose } = this.drive
+    if (inside(CUSTOMS.hall, pose.x, pose.z)) return !inside(CUSTOMS.hall, x, z, -0.6) && !inside(BAY_FLOOR, x, z)
     const [dx, dz] = offset(x, z)
     if (Math.abs(dx) < REACH || Math.abs(dz) < REACH) return false
-    return this.places.solids.some((r) => inside(r, x, z, 0.4)) || inside(SCHOOL.hall, x, z, 0.4) || inside(CUSTOMS.hall, x, z, 0.4) || this.city.solids.some((r) => inside(r, x, z, 0.4))
+    return inside(SCHOOL.hall, x, z, 0.4) || inside(CUSTOMS.hall, x, z, 0.4) || this.stage.solids.some((r) => inside(r, x, z, 0.4))
   }
 
-  /* ------------------------------------------------------------------- light */
-
-  private applyLight(pose: Pose) {
-    const l = this.light, u = shared, s = this.studio
-    u.uZenith.value.copy(l.zenith)
-    u.uMid.value.copy(l.mid)
-    u.uHorizon.value.copy(l.horizon)
-    u.uSun.value.copy(l.sun)
-    u.uFog.value.copy(l.fog)
-    u.uAmbient.value.copy(l.ambient)
-    u.uSunDir.value.copy(l.sunDir)
-    u.uSunPower.value = l.sunPower
-    u.uNight.value = l.night
-    u.uHaze.value = l.haze
-    this.renderer.toneMappingExposure = lerp(l.exposure, 1.05, s)
-    this.sun.color.copy(l.sun)
-    this.sun.target.position.set(pose.x, 0, pose.z)
-    this.sun.position.copy(l.sunDir).multiplyScalar(50)
-    this.sun.position.y = Math.max(this.sun.position.y, 6)
-    this.sun.position.add(this.sun.target.position)
-    this.sun.intensity = l.sunPower * 1.1 * (1 - s)
-    // One soft key light: from above in the workshop, from behind the camera at night.
-    const [bx, bz] = forward(this.camYaw)
-    this.studioKey.target.position.set(pose.x, 0, pose.z)
-    this.studioKey.position.set(pose.x - bx * 13 * (1 - s) + 3 * s, 6, pose.z - bz * 13 * (1 - s) - 4 * s)
-    this.studioKey.intensity = 1.1 * s + 1.5 * l.night * (1 - s)
-    this.scene.environmentIntensity = 1 + 1.2 * Math.max(0, l.night - 0.4) * (1 - s)
-
-    // The nearest street lamp sweeps over the paint as the car passes beneath it.
-    const [dx, dz] = offset(pose.x, pose.z), ns = Math.abs(dx) < Math.abs(dz)
-    const snap = (v: number) => Math.round(v / LAMP_GAP) * LAMP_GAP
-    if (ns) this.lamp.position.set(pose.x - dx + Math.sign(dx || 1) * 8.8, 7.6, snap(pose.z))
-    else this.lamp.position.set(snap(pose.x), 7.6, pose.z - dz + Math.sign(dz || 1) * 8.8)
-    const along = ns ? pose.z - this.lamp.position.z : pose.x - this.lamp.position.x
-    this.lamp.intensity = 150 * l.night * (1 - s) * smoothstep(LAMP_GAP / 2 - Math.abs(along), 0, 6)
-
-    // The reflections only need a refresh when the light has visibly changed.
-    const key = `${Math.round(this.tod * 50)}|${Math.round(s * 12)}`
-    if (key === this.envKey || (this.env && performance.now() - this.envAt < 120)) return
-    this.envKey = key
-    this.envAt = performance.now()
-    for (const p of this.envPanels) {
-      p.visible = s > 0.02
-      ;(p.material as MeshBasicMaterial).opacity = s
-    }
-    u.uStudio.value = s
-    const old = this.env
-    this.env = this.pmrem.fromScene(this.envScene, 0.015, 0.1, 100)
-    this.scene.environment = this.env.texture
-    u.uStudio.value = 0
-    old?.dispose()
-  }
 
   dispose() {
     this.disposed = true
@@ -917,8 +883,7 @@ export class Engine {
     window.removeEventListener('blur', this.onBlur)
     document.removeEventListener('mousemove', this.onMouse)
     if (document.pointerLockElement === this.options.canvas) document.exitPointerLock()
-    this.env?.dispose()
-    this.pmrem.dispose()
+    this.stage?.dispose()
     this.renderer.dispose()
   }
 }

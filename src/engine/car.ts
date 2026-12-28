@@ -2,11 +2,10 @@ import {
   AdditiveBlending, BoxGeometry, CanvasTexture, Color, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, Raycaster,
   ShaderMaterial, Sprite, SpriteMaterial, SRGBColorSpace, Vector3, type Material, type Object3D,
 } from 'three'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { STOCK, type Build, type Vehicle } from '../fleet'
+import { gltf } from './assets'
+import { world } from './materials'
 
-const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
 const FULL = 3
 /** Scissor doors: the open pose comes from the model's own animation. */
 const SHUT = new Quaternion()
@@ -89,6 +88,8 @@ export class Car {
   private readonly white: MeshStandardMaterial[] = []
   private readonly tails: Sprite[] = []
   private readonly heads: Sprite[] = []
+  private readonly signals: Sprite[] = []
+  private readonly glass: { m: Material; opacity: number }[] = []
   private readonly scan = { value: FULL }
   private readonly time = { value: 0 }
   private readonly holo = new Group()
@@ -104,8 +105,8 @@ export class Car {
   readonly wheelRadius: number
 
   static async load(spec: Vehicle, base: string) {
-    const gltf = await loader.loadAsync(`${base}models/${spec.file}`)
-    return new Car(spec, gltf.scene)
+    const file = await gltf.loadAsync(`${base}models/${spec.file}`)
+    return new Car(spec, file.scene)
   }
 
   private constructor(spec: Vehicle, scene: Object3D) {
@@ -155,6 +156,8 @@ export class Car {
     }
     lamp(spec.head, '#fff0d6', this.heads)
     lamp(spec.tail, '#ff1a12', this.tails)
+    // Turn signals: left and right, front and back
+    if (!spec.bike) for (const [x, y, z] of [spec.head, spec.tail]) lamp([x + 0.1, y, z], '#ff9a10', this.signals)
   }
 
   /** A rear wing and a number plate, fitted to whatever shape the tail has. */
@@ -199,21 +202,15 @@ export class Car {
       // The Centenario wears its paint again on the splitter, the sills and a line around each tyre
       if (this.spec.id === 'centenario' && /^(Material|TIRE32)$/.test(m.name)) this.trim.push(m)
       if (/LIGT_BLC/i.test(m.name)) { m.emissive = new Color('#ffeedd'); this.white.push(m) }
-      if (m.transparent || m.opacity < 1) m.depthWrite = false
+      if (m.transparent || m.opacity < 1) { m.depthWrite = false; if (/^(Glass|GLS_AR|material_31)$/.test(m.name)) this.glass.push({ m, opacity: m.opacity }) }
     }
     m.envMapIntensity = 1
-    m.onBeforeCompile = (shader) => {
-      shader.uniforms.uScan = this.scan
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying float vScanY;')
-        .replace('#include <project_vertex>', '#include <project_vertex>\nvScanY = (modelMatrix * vec4(transformed, 1.0)).y;')
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying float vScanY; uniform float uScan;')
-        .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vScanY > uScan) discard;')
-        .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb += vec3(0.24, 0.96, 0.69) * 3.0 * smoothstep(0.05, 0.0, uScan - vScanY);')
-    }
-    m.customProgramCacheKey = () => 'scan'
-    return m
+    return world(m, 'car', {
+      uniforms: { uScan: this.scan },
+      head: 'uniform float uScan;',
+      albedo: 'if (vW.y > uScan) discard;',
+      end: 'gl_FragColor.rgb += vec3(0.24, 0.96, 0.69) * 3.0 * smoothstep(0.05, 0.0, uScan - vW.y);',
+    })
   }
 
   private holoMaterial() {
@@ -287,9 +284,11 @@ export class Car {
     for (const side of ['l', 'r'] as const) this.parts[`door_${side}`]?.quaternion.slerpQuaternions(SHUT, OPEN[side], k * k * (3 - 2 * k))
   }
 
+  /** Lets more or less through the windows of a car with people in it. */
+  tint(share: number) { if (this.spec.seat) for (const g of this.glass) g.m.opacity = g.opacity * share }
   showSign(on: boolean) { this.sign.sign.visible = on && this.signOn && !this.spec.bike }
 
-  update(input: { travel: number; steer: number; lights: number; flare: number; brake: number; time: number }) {
+  update(input: { travel: number; steer: number; lights: number; flare: number; brake: number; time: number; blink?: number }) {
     this.time.value = input.time
     this.spin = (this.spin - input.travel / this.wheelRadius) % (Math.PI * 2)
     for (const w of this.wheels) {
@@ -305,12 +304,15 @@ export class Car {
     }
     view(this.tails, 0.7 + input.brake * 0.7, Math.min(1, input.lights * 0.75 + input.brake * 0.6) * input.flare)
     view(this.heads, 1.5, input.lights * 0.9 * input.flare)
+    // The first of each pair sits on the left
+    this.signals.forEach((s, i) => { s.scale.setScalar(0.85); s.visible = !!input.blink && (i % 2 ? -1 : 1) === input.blink && (input.time * 1.5) % 1 < 0.55 })
   }
 
   /** Lamps only glow towards the side they point at. */
   faceLamps(cameraLocalZ: number) {
     for (const s of this.tails) s.visible &&= cameraLocalZ > 0.5
     for (const s of this.heads) s.visible &&= cameraLocalZ < -0.5
+    this.signals.forEach((s, i) => { s.visible &&= i < 2 ? cameraLocalZ < 0.5 : cameraLocalZ > -0.5 })
   }
 }
 

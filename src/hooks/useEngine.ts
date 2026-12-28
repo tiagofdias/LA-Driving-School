@@ -13,12 +13,13 @@ export function hasWebGL() {
  * Owns the 3D city. The engine is a separate download that starts after the first paint,
  * so the headline and buttons never wait for it.
  */
-export function useEngine(onOpen: (spot: SpotId) => void, onFail: () => void) {
+export function useEngine(onOpen: (spot: SpotId | 'drills') => void, onFail: () => void) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const engine = useRef<Engine | null>(null)
   const listeners = useRef(new Set<(t: Telemetry) => void>())
   const [status, setStatus] = useState<SceneStatus>('loading')
   const [ui, setUi] = useState<Ui | null>(null)
+  const [progress, setProgress] = useState(0)
 
   useEffect(() => {
     let cancelled = false
@@ -36,14 +37,17 @@ export function useEngine(onOpen: (spot: SpotId) => void, onFail: () => void) {
           base: import.meta.env.BASE_URL,
           reviews: REVIEWS,
           events: {
+            progress: (share) => setProgress(Math.round(share * 100)),
             ready: () => setStatus('ready'),
             telemetry: (t) => listeners.current.forEach((l) => l(t)),
             ui: setUi,
             open: onOpen,
           },
         })
+        const { current } = engine
         // For trying things from the console: add ?debug to the address.
-        if (new URLSearchParams(location.search).has('debug')) Object.assign(window, { engine: engine.current })
+        if (new URLSearchParams(location.search).has('debug')) Object.assign(window, { engine: current })
+        await current.start()
       } catch (error) {
         console.error('The 3D city could not start.', error)
         if (!cancelled) onFail()
@@ -69,6 +73,6 @@ export function useEngine(onOpen: (spot: SpotId) => void, onFail: () => void) {
     if (engine.current) command(engine.current)
   }, [])
 
-  return { canvas, status, ui, onTelemetry, run }
+  return { canvas, status, progress, ui, onTelemetry, run }
 }
 export type Scene = Omit<ReturnType<typeof useEngine>, 'canvas'>

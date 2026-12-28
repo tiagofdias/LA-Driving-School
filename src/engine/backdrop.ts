@@ -1,9 +1,6 @@
 import { BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial } from 'three'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { seeded } from './build'
-import { T, Walls, type Facades, facadeMaterial } from './buildings'
-import { dress, roofOf, type Tower } from './downtown'
-import { crown, skyline } from './landmarks'
+import type { Facades } from './buildings'
+import { skyline } from './landmarks'
 import { buildSign } from './letters'
 import { world } from './materials'
 
@@ -49,41 +46,19 @@ function hills() {
   }))
 }
 
-/** The real downtown of Los Angeles. Where the ground rises, the towers stand on it. */
-function towers(facades: Facades, list: Tower[]) {
-  const rand = seeded(77), walls = new Walls(), layers = [T.glass, T.ribbon, T.office, T.glass, T.fins, T.slab], roofs: BufferGeometry[] = [], extra: Mesh[] = []
-  list.forEach((tower, i) => {
-    const x = tower.walls[0] * 0.05, z = tower.walls[1] * 0.05, sink = 4 - Math.max(0, hill(x, z)) * 0.8
-    // The tallest is white granite, the others are glass, bronze and concrete
-    const best = tower.height > 300, tone = 1.2 + rand() * 1.7
-    dress(tower, walls, 0, 0, best ? T.slab : layers[i % layers.length], best ? [2.5, 2.4, 2.2] : [tone, tone * (0.94 + rand() * 0.06), tone * (0.86 + rand() * 0.16)], i, sink)
-    if (best) {
-      // The middle of its highest walls
-      const w = tower.walls, top: number[][] = []
-      for (let k = 0; k < w.length; k += 6) if (w[k + 5] * 0.05 > tower.height - 1) top.push([w[k], w[k + 1]], [w[k + 2], w[k + 3]])
-      const middle = (axis: number) => (Math.min(...top.map((p) => p[axis])) + Math.max(...top.map((p) => p[axis]))) * 0.025
-      extra.push(crown(middle(0), tower.height - sink, middle(1), 15))
-    }
-    if (tower.roof.length) roofs.push(roofOf(tower, 0, 0, sink))
-  })
-  const roof = mergeGeometries(roofs)
-  roof.computeVertexNormals()
-  return [...extra, walls.mesh(facadeMaterial(facades, 0.42)), new Mesh(roof, world(new MeshStandardMaterial({ color: '#6a6762', roughness: 1 }), 'tower-roof', { air: 0.42, dry: true }))]
-}
-
 const NAMES = ['LOS ANGELES', 'HOLLYWOOD']
 const letters = (text: string) => buildSign(text, 40, (x) => Math.max(hill(x + SIGN.x, SIGN.z), hill(x + SIGN.x, SIGN.z + 45)) + 3).translate(SIGN.x, 0, SIGN.z + 20)
 
-/** Hills, the sign and downtown. They follow the car most of the way, so they never come close. */
+/** Hills, the sign, City Hall and the observatory. They follow the car most of the way, so they never come close. */
 export class Backdrop {
   readonly group = new Group()
   private readonly sign: Mesh
   private name = 0
-  constructor(facades: Facades, downtown: Tower[]) {
+  constructor(facades: Facades) {
     const sign = this.sign = new Mesh(letters(NAMES[0]),
       world(new MeshStandardMaterial({ color: '#f4f2ea', roughness: 0.8 }), 'letters', { air: 0.24, dry: true, light: 'totalEmissiveRadiance += vec3(1.0, 0.95, 0.86) * max(N.z, 0.0) * uNight * 0.75;' }),
     )
-    this.group.add(hills(), sign, skyline(facades, hill), ...towers(facades, downtown))
+    this.group.add(hills(), sign, skyline(facades, hill))
     this.group.traverse((m) => { m.frustumCulled = false; m.castShadow = m.receiveShadow = false })
   }
   rename() {

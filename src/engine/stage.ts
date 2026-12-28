@@ -50,9 +50,9 @@ export class Stage {
     this.pmrem = new PMREMGenerator(renderer)
     this.ground = new Ground(assets.asphalt, assets.concrete)
     this.street = new Street(reviews, assets, this.solids, this.props)
-    this.backdrop = new Backdrop(assets.facades, assets.downtown.skyline)
+    this.backdrop = new Backdrop(assets.facades)
     this.solids.push(...this.places.solids)
-    const { group: buildings, relief } = createBuildings(assets.facades, this.solids, assets.downtown.towers)
+    const { group: buildings, relief } = createBuildings(assets.facades, this.solids, assets.downtown)
     this.relief = relief
     this.city = [createSky(), this.backdrop.group, buildings, this.street.group, landmarks(this.solids)]
     this.scene.add(...this.city, this.places.group, this.props.group, this.ground.group, this.sun, this.sun.target)

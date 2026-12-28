@@ -457,7 +457,7 @@ export class Street {
     this.group.add(group, lampGlow(lamps), palms(rand, assets.frond, solids), ...this.greenery, this.signals.group, roadSigns(), this.rain)
     const stand = (o: Group, x: number, z: number, yaw = 0) => { o.position.set(x, 0, z); o.rotation.y = yaw; o.traverse((m) => { m.receiveShadow = true }); this.group.add(o) }
     stand(gantry('LA Customs', 'NEXT RIGHT', true), 0, -236)
-    stand(gantry(CROSS_STREETS[3].name.replace(/ Bl$/, ' Blvd'), 'NEXT SIGNAL'), 0, -440)
+    stand(gantry(CROSS_STREETS[3].name.replace(/ St$/, ' Street'), 'NEXT SIGNAL'), 0, -440)
     reviews.slice(0, BOARDS.length).forEach((r, i) => stand(billboard(r, i), BOARDS[i].x, BOARDS[i].z, BOARDS[i].yaw))
   }
 

@@ -8,12 +8,6 @@ import { world } from './materials'
 
 /* ---------------------------------------------------------------- downtown */
 
-/** Walls that run around a point. `flat` turns the first corner, so four sides make a box. */
-function ring(walls: Walls, x: number, z: number, r: number, sides: number, y0: number, y1: number, layer: number, tint: number[], id: number, flat = 0) {
-  const at = (i: number) => { const a = flat - (i / sides) * Math.PI * 2; return [x + Math.sin(a) * r, z + Math.cos(a) * r] }
-  const [wide, storeys] = tile(layer), step = (2 * r * Math.sin(Math.PI / sides)) / wide
-  for (let i = 0; i < sides; i++) { const a = at(i + 1), b = at(i); walls.quad(a[0], a[1], b[0], b[1], y0, y1, step, (y1 - y0) / FLOOR / storeys, layer, tint, id, i * step) }
-}
 function block(walls: Walls, x: number, z: number, w: number, d: number, y0: number, y1: number, layer: number, tint: number[], id: number) {
   const c = [[x - w, z + d], [x + w, z + d], [x + w, z - d], [x - w, z - d]], [wide, storeys] = tile(layer)
   c.forEach((a, i) => { const b = c[(i + 1) % 4]; walls.quad(a[0], a[1], b[0], b[1], y0, y1, ((i % 2 ? d : w) * 2) / wide, (y1 - y0) / FLOOR / storeys, layer, tint, id) })
@@ -21,23 +15,12 @@ function block(walls: Walls, x: number, z: number, w: number, d: number, y0: num
 
 /** A few that the model of downtown does not have, or not in this detail. `slope` is the height of the hills. */
 export function skyline(facades: Facades, slope: (x: number, z: number) => number) {
-  const walls = new Walls(), b = new Builder(), pale = '#d9d2c4', glassy = [1.5, 1.7, 1.85], stone = [2, 1.9, 1.7]
+  const walls = new Walls(), b = new Builder(), pale = '#d9d2c4', stone = [2, 1.9, 1.7]
   const roof = (x: number, z: number, r: number, y: number, sides: number, color = '#8b8780') => b.add(new CylinderGeometry(r, r, 0.6, sides).translate(x, y, z), color)
 
-  // A glass slab whose roof swings up like a sail, with a needle
-  {
-    const x = -590, z = -1040, w = 17, d = 30, H = 236
-    block(walls, x, z, w, d, -6, H, T.glass, glassy, 902)
-    const n = 14, curve = (t: number) => H + 34 * Math.sin((t * Math.PI) / 2) ** 1.4
-    for (let i = 0; i < n; i++) {
-      const z0 = z + d - (i / n) * 2 * d, z1 = z + d - ((i + 1) / n) * 2 * d, y = curve((i + 0.5) / n)
-      b.box(x - w, x + w, H, y, Math.min(z0, z1), Math.max(z0, z1), '#5d7f93', { rough: 0.1, metal: 0.6 })
-    }
-    b.rod(x, H + 30, z - d + 3, 0.9, 54, '#dfe5e8', undefined, 8, 0.2)
-  }
   // City Hall: white stone, a tower on wide shoulders, a pyramid for a hat
   {
-    const x = -330, z = -900
+    const x = 330, z = -1010
     block(walls, x, z, 44, 20, -6, 30, T.slab, stone, 903); block(walls, x, z, 24, 18, 30, 46, T.slab, stone, 903)
     block(walls, x, z, 13, 13, 46, 122, T.slab, [2.3, 2.2, 2], 903)
     roof(x, z, 44, 30.2, 4, pale)
@@ -47,12 +30,6 @@ export function skyline(facades: Facades, slope: (x: number, z: number) => numbe
     b.box(x - 9, x + 9, 124, 136, z - 9, z + 9, '#b9b2a4'); b.box(x - 12.4, x + 12.4, 136, 139, z - 12.4, z + 12.4, pale)
     for (let i = 0; i < 7; i++) b.box(x - 11 + i * 1.45, x + 11 - i * 1.45, 139 + i * 2.6, 141.6 + i * 2.6, z - 11 + i * 1.45, z + 11 - i * 1.45, pale)
     b.rod(x, 157, z, 0.7, 7, '#ffdf9b', { glow: 1.2 }, 8, 0.3)
-  }
-  // Five mirrored tubes around a hotel lobby
-  {
-    const x = -415, z = -880
-    for (const [dx, dz, r, y] of [[0, 0, 13, 108], [-19, -17, 10, 92], [19, -17, 10, 92], [-19, 17, 10, 92], [19, 17, 10, 92]]) { ring(walls, x + dx, z + dz, r, 20, -6, y, T.glass, [1.25, 1.35, 1.5], 904); roof(x + dx, z + dz, r, y, 20) }
-    b.box(x - 32, x + 32, -6, 17, z - 30, z + 30, '#a29a8c')
   }
   // The observatory looks down on all of it from its ledge
   const g = new Group()
@@ -168,8 +145,47 @@ function donuts(solids: Rect[]) {
   return g
 }
 
+/** Paint on the bare walls beside the school and LA Customs, as on half the car parks downtown. */
+function murals() {
+  const W = 1024, H = 512, rand = seeded(31), g = new Group()
+  /** Thin the paint out, so the wall looks as old as its neighbors. */
+  const wear = (c: CanvasRenderingContext2D) => { for (let i = 0; i < 2600; i++) { c.fillStyle = `rgba(${rand() < 0.5 ? '40,28,30' : '235,225,210'},${0.02 + rand() * 0.06})`; const w = 4 + rand() * 26; c.fillRect(rand() * W, Math.floor(rand() * 52) * 10, w, 9) } }
+  const palm = (c: CanvasRenderingContext2D, x: number, y: number, h: number, lean: number) => {
+    c.strokeStyle = c.fillStyle = '#1d1233'; c.lineWidth = h * 0.035; c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + lean * 0.2, y - h * 0.6, x + lean, y - h); c.stroke()
+    for (let i = 0; i < 9; i++) { const a = -Math.PI * (0.02 + (i / 8) * 0.96), r = h * 0.34, ex = x + lean + Math.cos(a) * r, ey = y - h + Math.sin(a) * r * 0.55 + r * 0.42; c.beginPath(); c.moveTo(x + lean, y - h); c.quadraticCurveTo(x + lean + Math.cos(a) * r * 0.6, y - h + Math.sin(a) * r * 0.9 - r * 0.12, ex, ey); c.quadraticCurveTo(x + lean + Math.cos(a) * r * 0.5, y - h + Math.sin(a) * r * 0.5, x + lean, y - h); c.fill() }
+  }
+  const drive = canvas(W, H, (c) => {
+    const sky = c.createLinearGradient(0, 0, 0, 330)
+    for (const [k, color] of [[0, '#2b2a73'], [0.45, '#c2407f'], [0.8, '#ff8a4c'], [1, '#ffc65a']] as const) sky.addColorStop(k, color)
+    c.fillStyle = sky; c.fillRect(0, 0, W, H)
+    // The sun, cut into bands towards the horizon
+    c.save(); c.beginPath(); c.arc(512, 300, 150, 0, 7); c.clip(); c.fillStyle = '#ffe27a'; c.fillRect(300, 100, 424, 400); c.fillStyle = '#f2694f'; for (let i = 0; i < 7; i++) c.fillRect(300, 222 + i * 17, 424, 2 + i * 1.6); c.restore()
+    c.fillStyle = '#4b2466'; c.beginPath(); c.moveTo(0, 330); for (let x = 0; x <= W; x += 16) c.lineTo(x, 300 - 26 * Math.sin(x / 90) - 14 * Math.sin(x / 37 + 1) - Math.abs(x - 512) * 0.07); c.lineTo(W, 330); c.fill()
+    c.fillStyle = '#2a1746'; c.fillRect(0, 326, W, 190)
+    // A road to the horizon
+    c.fillStyle = '#3a3546'; c.beginPath(); c.moveTo(500, 326); c.lineTo(524, 326); c.lineTo(880, H); c.lineTo(144, H); c.fill()
+    c.fillStyle = '#ffcf3f'; for (const [u, v] of [[-1, -0.35], [0.35, 1]]) { c.beginPath(); c.moveTo(512 + u, 326); c.lineTo(512 + v, 326); c.lineTo(512 + v * 17, H); c.lineTo(512 + u * 17, H); c.fill() }
+    for (const [x, y, h, lean] of [[70, 420, 300, 24], [170, 380, 210, -10], [872, 380, 220, 12], [962, 430, 320, -26]]) palm(c, x, y, h, lean)
+    c.textAlign = 'center'; c.fillStyle = '#1d1233'; fitText(c, 'Learn to drive in LA', 516, 116, 620, 92, 850); c.fillStyle = '#fff3da'; fitText(c, 'Learn to drive in LA', 512, 111, 620, 92, 850)
+    wear(c)
+  })
+  const built = canvas(W, H, (c) => {
+    c.fillStyle = '#14131c'; c.fillRect(0, 0, W, H)
+    ;['#ff4f8b', '#ff8a3d', '#ffd23f', '#2ec4b6', '#3a86ff'].forEach((color, i) => { c.fillStyle = color; c.beginPath(); c.moveTo(0, 470 - i * 34); c.lineTo(360, 470 - i * 34); c.lineTo(620, 210 - i * 34); c.lineTo(W, 210 - i * 34); c.lineTo(W, 236 - i * 34); c.lineTo(632, 236 - i * 34); c.lineTo(372, 496 - i * 34); c.lineTo(0, 496 - i * 34); c.fill() })
+    c.fillStyle = '#fff3da'; c.textAlign = 'left'; fitText(c, 'Built', 50, 170, 420, 180, 850); c.textAlign = 'right'; fitText(c, 'in LA', 984, 440, 420, 190, 850)
+    wear(c)
+  })
+  // Lamps on the edge of the roof light them at night
+  for (const [map, x, y, z, w, yaw] of [[drive, 45, 7.3, -78.05, 24, Math.PI], [built, 33, 16.6, -307.95, 24, 0]] as const) {
+    const m = new Mesh(new PlaneGeometry(w, w / 2), printed(map, 0.35))
+    m.position.set(x, y, z); m.rotation.y = yaw; m.receiveShadow = true
+    g.add(m)
+  }
+  return g
+}
+
 export function landmarks(solids: Rect[]) {
   const g = new Group()
-  g.add(walkOfFame(), records(solids), donuts(solids))
+  g.add(walkOfFame(), records(solids), donuts(solids), murals())
   return g
 }

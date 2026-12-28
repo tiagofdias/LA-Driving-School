@@ -5,6 +5,8 @@ import { Hud } from './components/Hud'
 import { DrillPanel, Errors, ExamReport, Voice } from './components/Lesson'
 import { Pads } from './components/Pads'
 import { Panel } from './components/Panel'
+import { Written } from './components/Written'
+import type { Sheet as Paper } from './written'
 import type { PlaceId } from './engine/engine'
 import type { SpotId } from './engine/places'
 import { useEngine } from './hooks/useEngine'
@@ -20,17 +22,19 @@ type Sheet = SpotId | 'places' | 'credits' | 'map'
 interface Stop { name: string; note: string; place: PlaceId; spot?: SpotId }
 const STOPS: Stop[] = [
   { name: 'Driving exam', note: 'A new route and other maneuvers every time', place: 'exam' },
+  { name: 'Written test', note: 'Signs and rules, at a desk in the school', place: 'school', spot: 'written' },
   { name: 'LA Customs', note: 'Paint, wheels, neon and more', place: 'customs' },
   { name: 'Prices', note: 'Walk into the school', place: 'school', spot: 'prices' },
   { name: 'Lessons', note: 'How it works, on the school wall', place: 'school', spot: 'lessons' },
   { name: 'Questions', note: 'Answers before you book', place: 'school', spot: 'questions' },
 ]
-const LABELS: Record<Sheet, string> = { prices: 'Prices', book: 'Book a lesson', questions: 'Questions', lessons: 'Lessons', places: 'Places', credits: '3D model credits', map: 'Map' }
+const LABELS: Record<Sheet, string> = { prices: 'Prices', book: 'Book a lesson', questions: 'Questions', lessons: 'Lessons', written: 'Written test', places: 'Places', credits: '3D model credits', map: 'Map' }
 
 export function CityView({ booking, onResults, onPage, onFail }: { booking: BookingProps; onResults: (change: (r: Results) => Results) => void; onPage: () => void; onFail: () => void }) {
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const { canvas, ...scene } = useEngine(setSheet, onFail)
   const { ui, status, progress, run, onTelemetry } = scene
+  const [paper, setPaper] = useState<Paper | null>(null)
   const last = useRef<[number, number] | null>(null)
   const [moved, setMoved] = useState(false)
   const mode = ui?.mode ?? 'drive', intro = ui?.intro ?? true
@@ -38,6 +42,9 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
   const examining = !!exam?.active && !report
 
   const close = useCallback(() => setSheet(null), [])
+  const wrote = useCallback((w: 'pass' | 'fail') => onResults((r) => ({ ...r, written: r.written === 'pass' ? 'pass' : w })), [onResults])
+  // Whoever takes the written test sits down for it
+  useEffect(() => { if (sheet === 'written') { run((g) => g.sit(true)); return () => run((g) => g.sit(false)) } }, [sheet, run])
   useEffect(() => run((g) => g.pause(sheet !== null)), [sheet, run])
   useEffect(() => { document.documentElement.classList.add('locked'); return () => document.documentElement.classList.remove('locked') }, [])
 
@@ -49,7 +56,7 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
   }, [moved, onTelemetry])
 
   useEffect(() => {
-    if (report) onResults((r) => ({ test: r.test === 'pass' ? 'pass' : report.result }))
+    if (report) onResults((r) => ({ ...r, test: r.test === 'pass' ? 'pass' : report.result }))
   }, [report, onResults])
 
   // M opens and closes the map
@@ -107,7 +114,7 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
         {intro && (
           <section className="intro">
             <h1>Learn to drive in Los&nbsp;Angeles</h1>
-            <p>You’re behind the wheel and your examiner is already in the car. Drive the exam, pass, and pick up your keys at LA Customs.</p>
+            <p>Your driving exam is today. Pick up your examiner at the door, show your maneuvers in the training yard, then take the road to LA Customs.</p>
             <div className="actions">
               <button type="button" className="button button-signal" disabled={status !== 'ready'} onClick={() => run((g) => g.begin())}>{status === 'ready' ? 'Start the exam' : `Building the city, ${progress}%`}</button>
               <button type="button" className="button button-ghost" onClick={onPage}>Read it as a page</button>
@@ -155,11 +162,12 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
       </main>
 
       {sheet && (
-        <Panel key={sheet} label={LABELS[sheet]} wide={sheet === 'prices' || sheet === 'book' || sheet === 'map'} onClose={close}>
+        <Panel key={sheet} label={LABELS[sheet]} wide={sheet === 'prices' || sheet === 'book' || sheet === 'map'} paper={sheet === 'written'} onClose={close}>
           {sheet === 'prices' && <Prices onPick={book} />}
           {sheet === 'book' && <Booking {...booking} />}
           {sheet === 'questions' && <Questions />}
           {sheet === 'lessons' && <Lessons />}
+          {sheet === 'written' && <Written sheet={paper} onSheet={setPaper} onDone={wrote} onDrive={() => go(STOPS[0])} onBook={() => book()} />}
           {sheet === 'credits' && <Credits />}
           {sheet === 'map' && <FullMap scene={scene} waypoint={ui?.waypoint ?? null} onClose={close} />}
           {sheet === 'places' && (

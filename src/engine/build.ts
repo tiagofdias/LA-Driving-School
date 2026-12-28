@@ -1,0 +1,108 @@
+import {
+  BoxGeometry, BufferAttribute, CanvasTexture, Color, CylinderGeometry, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SRGBColorSpace, Vector3,
+  type BufferGeometry, type Material,
+} from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { built, world } from './materials'
+
+/** Small seeded generator, so the city looks the same on every visit. */
+export function seeded(seed: number) {
+  return () => {
+    seed = (seed * 16807) % 2147483647
+    return (seed - 1) / 2147483646
+  }
+}
+export type Rand = () => number
+export const pick = <T>(list: readonly T[], rand: Rand): T => list[Math.floor(rand() * list.length) % list.length]
+
+const UP = new Vector3(0, 1, 0)
+export const place = (x: number, y: number, z: number, yaw = 0, sx = 1, sy = sx, sz = sx) =>
+  new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromAxisAngle(UP, yaw), new Vector3(sx, sy, sz))
+
+export function instanced(geometry: BufferGeometry, material: Material, matrices: Matrix4[]) {
+  const mesh = new InstancedMesh(geometry, material, matrices.length)
+  matrices.forEach((m, i) => mesh.setMatrixAt(i, m))
+  mesh.computeBoundingSphere()
+  return mesh
+}
+
+export interface Finish { glow?: number; rough?: number; metal?: number }
+const STEEL: Finish = { rough: 0.4, metal: 0.8 }
+
+/** Collects simple shapes into one mesh. `at` moves everything that follows. */
+export class Builder {
+  private readonly parts: BufferGeometry[] = []
+  private readonly matrix = new Matrix4()
+  indoors = 0
+
+  at(x: number, y: number, z: number, yaw = 0) { this.matrix.copy(place(x, y, z, yaw)); return this }
+  home() { this.matrix.identity(); return this }
+
+  add(g: BufferGeometry, color: string, finish: Finish | number = 0) {
+    const f = typeof finish === 'number' ? { glow: finish } : finish
+    const flat = g.index ? g.toNonIndexed() : g, n = flat.getAttribute('position').count
+    const c = new Color(color), rgb = new Float32Array(n * 3), fx = new Float32Array(n * 4)
+    for (let i = 0; i < n; i++) { rgb.set([c.r, c.g, c.b], i * 3); fx.set([f.glow ?? 0, this.indoors, f.rough ?? 0.75, f.metal ?? 0], i * 4) }
+    flat.deleteAttribute('uv')
+    flat.setAttribute('aColor', new BufferAttribute(rgb, 3))
+    flat.setAttribute('aFx', new BufferAttribute(fx, 4))
+    flat.applyMatrix4(this.matrix)
+    this.parts.push(flat)
+  }
+  /** A box by its limits: x0, x1, y0, y1, z0, z1. */
+  box(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, color: string, finish: Finish | number = 0) {
+    this.add(new BoxGeometry(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), color, finish)
+  }
+  /** An upright post, or a rod between two points when `to` is given. */
+  rod(x: number, y: number, z: number, r: number, h: number, color: string, finish: Finish | number = STEEL, sides = 8, top = r) {
+    this.add(new CylinderGeometry(top, r, h, sides).translate(x, y + h / 2, z), color, finish)
+  }
+  beam(a: [number, number, number], b: [number, number, number], r: number, color: string, finish: Finish | number = STEEL, sides = 6) {
+    const A = new Vector3(...a), d = new Vector3(...b).sub(A), l = d.length()
+    const m = new Matrix4().compose(A.addScaledVector(d, 0.5), new Quaternion().setFromUnitVectors(UP, d.normalize()), new Vector3(1, 1, 1))
+    this.add(new CylinderGeometry(r, r, l, sides).applyMatrix4(m), color, finish)
+  }
+  get empty() { return !this.parts.length }
+  mesh(material: Material = built) {
+    const m = new Mesh(mergeGeometries(this.parts), material)
+    m.castShadow = m.receiveShadow = true
+    return m
+  }
+}
+
+/* ------------------------------------------------------------ painted signs */
+
+export function canvas(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
+  const el = document.createElement('canvas')
+  el.width = w
+  el.height = h
+  draw(el.getContext('2d')!)
+  const t = new CanvasTexture(el)
+  t.colorSpace = SRGBColorSpace
+  t.anisotropy = 8
+  return t
+}
+export const FONT = '"Overpass Variable", Overpass, sans-serif'
+
+export function wrapText(c: CanvasRenderingContext2D, text: string, width: number) {
+  const lines = ['']
+  for (const word of text.split(' ')) {
+    const next = lines[lines.length - 1] ? `${lines[lines.length - 1]} ${word}` : word
+    if (c.measureText(next).width > width && lines[lines.length - 1]) lines.push(word)
+    else lines[lines.length - 1] = next
+  }
+  return lines
+}
+
+/** Draws one line of text and makes it smaller until it fits. Nothing painted in the city may run off its sign. */
+export function fitText(c: CanvasRenderingContext2D, text: string, x: number, y: number, width: number, size: number, weight = 800) {
+  do c.font = `${weight} ${size}px ${FONT}`
+  while (c.measureText(text).width > width && (size -= 2) > 10)
+  c.fillText(text, x, y)
+  return size
+}
+
+/** A printed surface outdoors. `lit` is how brightly it shines once the lamps are on. */
+export const printed = (map: CanvasTexture, lit: number) => world(new MeshStandardMaterial({ map, roughness: 0.55 }), `printed${lit}`, {
+  light: `totalEmissiveRadiance += diffuseColor.rgb * ${lit.toFixed(2)} * uNight;`,
+})

@@ -4,7 +4,11 @@ import { FLEET } from '../fleet'
 const CreditList = () => (
   <>
     <ul>{FLEET.map((v) => <li key={v.id}><a href={v.credit.url}>{v.name}</a> by {v.credit.author}, {v.credit.licence}{v.paintable && ', customized'}</li>)}</ul>
-    <p>All models were compressed for the web.</p>
+    <ul>
+      <li><a href="https://github.com/microsoft/Microsoft-Rocketbox">Microsoft Rocketbox</a>, the people and how they move, MIT license</li>
+      <li><a href="https://github.com/dgreenheck/ez-tree">EZ-Tree</a> by Daniel Greenheck, the street trees, MIT license</li>
+    </ul>
+    <p>All models were simplified and compressed for the web.</p>
   </>
 )
 export const Credits = () => <div className="credits"><h2>3D model credits</h2><CreditList /></div>

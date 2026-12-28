@@ -1,0 +1,267 @@
+import { AnimationMixer, Group, LoopRepeat, MeshStandardMaterial, Object3D, SkinnedMesh, Sphere, Vector3, type AnimationAction } from 'three'
+import { clone } from 'three/addons/utils/SkeletonUtils.js'
+import type { Assets, Role } from './assets'
+import { pick, seeded } from './build'
+import { BLOCK_X, BLOCK_Z, broken, COLS, floorAt, MID_AVENUE, MID_STREET, onRoad, ROWS, SCHOOL, walkSign, type P2 } from './map'
+import { world } from './materials'
+import type { Obstacle } from './traffic'
+
+const turnTo = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a))
+const FEMALE = /^(w\d|instructor|desk)$/
+
+/** Someone in the city: a body, its clothes and what it is doing. Yaw 0 looks north, like the cars. */
+export class Person {
+  readonly object = new Group()
+  readonly sex: 'm' | 'f'
+  x = 0
+  z = 0
+  yaw = 0
+  /** Set for people who sit; everyone else stands on the ground. */
+  y: number | null = null
+  private readonly mixer: AnimationMixer
+  private readonly actions = new Map<string, AnimationAction>()
+  private now?: AnimationAction
+  private doing = ''
+
+  constructor(readonly role: Role, model: Object3D, private readonly clips: Assets['clips']) {
+    this.sex = FEMALE.test(role) ? 'f' : 'm'
+    const body = clone(model)
+    body.rotation.y = Math.PI
+    body.traverse((o) => {
+      if (!(o as SkinnedMesh).isSkinnedMesh) return
+      const m = o as SkinnedMesh
+      m.castShadow = m.receiveShadow = true
+      m.boundingSphere = new Sphere(new Vector3(0, 0.9, 0), 2)
+    })
+    this.object.add(body)
+    this.mixer = new AnimationMixer(body)
+    this.play('idle')
+    this.mixer.update(Math.random() * 4)
+  }
+
+  /** Clips come in a version for men and one for women where the difference shows. */
+  play(name: string, pace = 0) {
+    const key = this.clips.has(`${name}_${this.sex}`) ? `${name}_${this.sex}` : this.clips.has(`${name}_m`) ? `${name}_m` : `${name}_f`, found = this.clips.get(key)
+    if (!found) return
+    let action = this.actions.get(key)
+    if (!action) { action = this.mixer.clipAction(found.clip); action.setLoop(LoopRepeat, Infinity); this.actions.set(key, action) }
+    action.timeScale = pace && found.speed ? pace / found.speed : 1
+    if (this.doing === key) return
+    this.doing = key
+    action.reset().play()
+    if (this.now) this.now.crossFadeTo(action, 0.28, false)
+    this.now = action
+  }
+
+  place(x: number, z: number, yaw: number) { this.x = x; this.z = z; this.yaw = yaw; this.sync(1) }
+
+  /** Takes a step towards a point. Returns the distance that is left. */
+  step(dt: number, tx: number, tz: number, pace: number) {
+    const dx = tx - this.x, dz = tz - this.z, l = Math.hypot(dx, dz)
+    if (l > 0.02) {
+      this.yaw += turnTo(this.yaw, Math.atan2(-dx, -dz)) * Math.min(1, dt * 7)
+      const s = Math.min(l, pace * dt)
+      this.x += (dx / l) * s
+      this.z += (dz / l) * s
+    }
+    this.play(pace > 2.1 ? 'run' : 'walk', pace)
+    return Math.max(0, l - pace * dt)
+  }
+  face(dt: number, yaw: number) { this.yaw += turnTo(this.yaw, yaw) * Math.min(1, dt * 5) }
+
+  update(dt: number) { this.mixer.update(dt); this.sync(Math.min(1, dt * 12)) }
+  private sync(k: number) {
+    const o = this.object, floor = this.y ?? floorAt(this.x, this.z)
+    o.position.set(this.x, o.position.y + (floor - o.position.y) * k, this.z)
+    o.rotation.y = this.yaw
+  }
+}
+
+/* -------------------------------------------------------------- the crowd */
+
+/** Pavement corners at every crossing, joined by pavements and crosswalks. */
+interface Corner { x: number; z: number; ways: { to: number; kind: 'pavement' | 'avenue' | 'street' | 'open'; row: number; col: number }[] }
+const RING = 12.6
+
+function footpaths() {
+  const list: Corner[] = [], index = new Map<string, number>()
+  const add = (key: string, x: number, z: number) => { index.set(key, list.length); list.push({ x, z, ways: [] }) }
+  const join = (a: string, b: string, kind: Corner['ways'][0]['kind'], row = 0, col = 0) => {
+    const i = index.get(a), j = index.get(b)
+    if (i === undefined || j === undefined) return
+    list[i].ways.push({ to: j, kind, row, col })
+    list[j].ways.push({ to: i, kind, row, col })
+  }
+  for (const c of COLS) for (const r of ROWS) for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(`${c}|${r}|${sx}|${sz}`, c * BLOCK_X + sx * RING, r * BLOCK_Z + sz * RING)
+  // Halfway points, where there is a crossing as well
+  for (const c of COLS) for (const sx of [-1, 1]) MID_AVENUE.forEach((z, k) => {
+    add(`a${c}|${k}|${sx}`, c * BLOCK_X + sx * RING, z)
+    join(`${c}|${-k}|${sx}|-1`, `a${c}|${k}|${sx}`, 'pavement')
+    join(`a${c}|${k}|${sx}`, `${c}|${-k - 1}|${sx}|1`, 'pavement')
+  })
+  for (const r of ROWS) for (const sz of [-1, 1]) MID_STREET.forEach((x, k) => {
+    add(`s${r}|${k}|${sz}`, x, r * BLOCK_Z + sz * RING)
+    join(`${k - 1}|${r}|1|${sz}`, `s${r}|${k}|${sz}`, 'pavement')
+    join(`s${r}|${k}|${sz}`, `${k}|${r}|-1|${sz}`, 'pavement')
+  })
+  for (const c of COLS) for (const r of ROWS) for (const s of [-1, 1]) {
+    join(`${c}|${r}|-1|${s}`, `${c}|${r}|1|${s}`, 'avenue', r, c)
+    join(`${c}|${r}|${s}|-1`, `${c}|${r}|${s}|1`, 'street', r, c)
+  }
+  for (const c of COLS) MID_AVENUE.forEach((_, k) => join(`a${c}|${k}|-1`, `a${c}|${k}|1`, 'open'))
+  for (const r of ROWS) MID_STREET.forEach((_, k) => join(`s${r}|${k}|-1`, `s${r}|${k}|1`, 'open'))
+  return list
+}
+
+interface Walker { who: Person; from: number; to: number; kind: Corner['ways'][0]['kind']; row: number; col: number; side: number; pace: number; waiting: boolean; rest: number; mate?: Person }
+
+export class People {
+  readonly group = new Group()
+  private readonly paths = footpaths()
+  private readonly rand = seeded(4242)
+  private readonly walkers: Walker[] = []
+  private readonly staff: Person[] = []
+  private readonly actors: Person[] = []
+  /** The two people who can sit next to the driver. */
+  readonly examiner: Person
+  readonly instructor: Person
+  readonly driver: Person
+  /** How busy the pavements are. */
+  private active: number
+
+  constructor(private readonly assets: Assets, walkers: number) {
+    for (const [role, scene] of assets.people) scene.traverse((o) => {
+      const m = o as SkinnedMesh
+      if (!m.isMesh) return
+      const source = m.material as MeshStandardMaterial
+      m.material = world(new MeshStandardMaterial({ map: source.map, normalMap: source.normalMap, roughness: 0.8 }), 'person', {
+        // Skin and cloth let a little light through at the edges
+        light: 'reflectedLight.indirectDiffuse *= 0.7 + 0.3 * smoothstep(0.0, 1.2, vW.y); reflectedLight.directDiffuse += diffuseColor.rgb * uSun * uSunPower * 0.05 * pow(1.0 - max(dot(N, normalize(cameraPosition - vW)), 0.0), 3.0);',
+      })
+      m.name = role
+    })
+    this.examiner = this.hire('examiner')
+    this.instructor = this.hire('instructor')
+    this.driver = this.hire('m2')
+    for (const p of [this.examiner, this.instructor, this.driver]) p.object.visible = false
+
+    // The people who work in the two buildings
+    const post = (role: Role, x: number, z: number, yaw: number, doing: string) => { const p = this.hire(role); p.place(x, z, yaw); p.play(doing); this.staff.push(p); return p }
+    post('desk', 62.5, SCHOOL.door.z + 0.2, Math.PI / 2, 'idle')
+    post('instructor', 53.6, -97.6, Math.PI * 0.8, 'talk')
+    post('w3', 54.9, -99.4, -Math.PI * 0.25, 'idle')
+    post('m6', 52.6, -100.2, Math.PI * 0.02, 'look')
+    for (const [role, x] of [['w1', 54.3], ['m5', 55.2]] as const) { const p = post(role, x, -116.2, Math.PI, 'sit'); p.y = 0.02; p.place(x, -116.1, Math.PI) }
+    post('mechanic', 39.6, -287.4, Math.PI * 0.85, 'look')
+    post('m4', 50.6, -300.6, -Math.PI * 0.3, 'phone')
+
+    this.active = walkers
+    const roles: Role[] = ['w1', 'm1', 'w2', 'm2', 'm3', 'w4', 'm4', 'w3', 'm5', 'm6', 'm7', 'w2', 'm1', 'w4']
+    for (let i = 0; i < walkers; i++) {
+      const w: Walker = { who: this.hire(roles[i % roles.length]), from: 0, to: 0, kind: 'pavement', row: 0, col: 0, side: 0, pace: 1.3, waiting: false, rest: 0 }
+      this.walkers.push(w)
+    }
+  }
+
+  private hire(role: Role) {
+    const p = new Person(role, this.assets.people.get(role)!, this.assets.clips)
+    this.group.add(p.object)
+    return p
+  }
+
+  /** Someone who does what an event tells them. */
+  actor(role: Role) {
+    const p = this.hire(role)
+    this.actors.push(p)
+    return p
+  }
+  dismiss(p: Person) {
+    const i = this.actors.indexOf(p)
+    if (i >= 0) this.actors.splice(i, 1)
+    this.group.remove(p.object)
+  }
+
+  /** Spreads the crowd around a point again. */
+  gather(x: number, z: number) { for (const w of this.walkers) this.settle(w, x, z, 12) }
+
+  /** Puts a walker on a pavement near the visitor, but not in plain sight. */
+  private settle(w: Walker, x: number, z: number, nearest = 45) {
+    for (let k = 0; k < 60; k++) {
+      const from = Math.floor(this.rand() * this.paths.length), a = this.paths[from], way = pick(a.ways.filter((v) => v.kind === 'pavement'), this.rand)
+      if (!way) continue
+      const b = this.paths[way.to], t = this.rand(), px = a.x + (b.x - a.x) * t, pz = a.z + (b.z - a.z) * t, d = Math.hypot(px - x, pz - z)
+      if (d < nearest || d > 88) continue
+      Object.assign(w, { from, to: way.to, kind: 'pavement', side: this.rand() * 1.5, pace: 1.15 + this.rand() * 0.45, waiting: false, rest: this.rand() < 0.28 ? 12 + this.rand() * 40 : 0 })
+      const [sx, sz] = this.aside(w)
+      w.who.place(px + sx, pz + sz, Math.atan2(-(b.x - a.x), -(b.z - a.z)))
+      if (w.rest) { w.who.yaw += Math.PI * 0.5; w.who.play(pick(['phone', 'idle', 'look'], this.rand)) }
+      return
+    }
+  }
+
+  /** Everyone keeps their own distance to the curb. */
+  private aside(w: Walker): P2 {
+    const a = this.paths[w.from], out = (v: number, size: number, lo: number, hi: number) => { const o = v - Math.min(hi, Math.max(lo, Math.round(v / size))) * size; return Math.sign(o) }
+    return Math.abs(this.paths[w.to].x - a.x) < 1 ? [out(a.x, BLOCK_X, -1, 1) * w.side, 0] : [0, out(a.z, BLOCK_Z, -3, 0) * w.side]
+  }
+
+  /** `cars` is where moving cars are, `obstacles` collects everyone who stands on a road. */
+  update(dt: number, time: number, x: number, z: number, cars: { x: number; z: number; v: number }[], obstacles: Obstacle[]) {
+    for (let i = 0; i < this.walkers.length; i++) {
+      const w = this.walkers[i]
+      if (i >= this.active) { w.who.object.visible = false; continue }
+      if (Math.hypot(w.who.x - x, w.who.z - z) > 96 || w.from === w.to) this.settle(w, x, z)
+      this.walk(w, dt, time, cars)
+      w.who.object.visible = true
+      w.who.update(dt)
+      if (onRoad(w.who.x, w.who.z, -0.3)) obstacles.push({ x: w.who.x, z: w.who.z, r: 0.5 })
+    }
+    for (const p of this.actors) p.update(dt)
+    for (const p of this.staff) {
+      const near = Math.hypot(p.x - x, p.z - z) < 70
+      p.object.visible = near
+      if (near) p.update(dt)
+    }
+    for (const p of [this.examiner, this.instructor, this.driver]) if (p.object.visible) p.update(dt)
+  }
+
+  private walk(w: Walker, dt: number, time: number, cars: { x: number; z: number; v: number }[]) {
+    const { who } = w, a = this.paths[w.from], b = this.paths[w.to]
+    if (w.rest > 0) { w.rest -= dt; return }
+    const crossing = w.kind !== 'pavement'
+    if (w.waiting) {
+      const lights = w.col === 0 && broken.row !== w.row
+      const free = !cars.some((c) => c.v > 0.6 && Math.hypot(c.x - (a.x + b.x) / 2, c.z - (a.z + b.z) / 2) < 26)
+      const go = w.kind === 'open' ? free : lights ? walkSign(w.row, w.kind === 'avenue', time) : free
+      who.play('idle')
+      who.face(dt, Math.atan2(-(b.x - who.x), -(b.z - who.z)))
+      if (!go) return
+      w.waiting = false
+    }
+    const [sx, sz] = crossing ? [0, 0] : this.aside(w)
+    // People hurry a little on a crosswalk. Everyone stops for a car that comes too close, also at a driveway
+    const pace = crossing ? 1.65 : w.pace
+    if (cars.some((c) => { const dx = c.x - who.x, dz = c.z - who.z, d = Math.hypot(dx, dz); return d < 5.5 && (c.v > 3 || (c.v > 0.4 && dx * -Math.sin(who.yaw) + dz * -Math.cos(who.yaw) > 0)) })) { who.play('idle'); return }
+    if (who.step(dt, b.x + sx, b.z + sz, pace) > 0.3) return
+    const ways = b.ways.filter((v) => v.to !== w.from && !(crossing && v.kind !== 'pavement') && !(v.kind === 'open' && this.rand() < 0.6))
+    const next = pick(ways.length ? ways : b.ways, this.rand)
+    Object.assign(w, { from: w.to, to: next.to, kind: next.kind, row: next.row, col: next.col, waiting: next.kind !== 'pavement' })
+  }
+
+  /** People close to a point, for the car and for whoever is on foot. */
+  near(x: number, z: number, r = 6): Person[] {
+    const out: Person[] = []
+    for (const p of [...this.walkers.slice(0, this.active).map((w) => w.who), ...this.actors, ...this.staff]) if (Math.abs(p.x - x) < r && Math.abs(p.z - z) < r) out.push(p)
+    return out
+  }
+
+  /** Puts someone in a seat of the visitor's car. */
+  seat(p: Person, car: { x: number; z: number; yaw: number }, right: number, back: number, height: number) {
+    const c = Math.cos(car.yaw), s = Math.sin(car.yaw)
+    p.y = height
+    p.object.visible = true
+    p.play('sit')
+    p.place(car.x + right * c + back * s, car.z - right * s + back * c, car.yaw)
+  }
+}
+

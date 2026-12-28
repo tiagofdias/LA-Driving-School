@@ -1,42 +1,63 @@
-import { useEffect, useRef } from 'react'
-import type { PlaceId } from '../engine/engine'
-import { BLOCK_X, BLOCK_Z, COLS, NORTH, ROWS } from '../engine/map'
+import { useEffect, useRef, type PointerEvent } from 'react'
+import type { Ui } from '../engine/engine'
 import type { Scene } from '../hooks/useEngine'
+import { drawCity, drawFlag, drawMe, drawPin, fit, PINS } from './map'
 
-const PINS: { id: PlaceId; x: number; z: number; mark: string }[] = [
-  { id: 'school', x: 40, z: -110, mark: 'S' }, { id: 'customs', x: 36, z: -295, mark: 'C' }, { id: 'parking', x: 8, z: -500, mark: 'P' }, { id: 'exam', x: 8, z: -152, mark: 'T' },
-]
-const RANGE = 118
+/** Metres from the car to the top edge of the picture. */
+const AHEAD = 118
+/** The car sits below the middle, because the way ahead matters more. */
+const LOW = 0.66
 
-/** Turns with the car, like a phone on the dashboard. Written straight to the DOM, once per frame. */
-export function MiniMap({ scene, goal }: { scene: Scene; goal: PlaceId | null }) {
-  const world = useRef<SVGGElement>(null)
-  const pins = useRef<(SVGGElement | null)[]>([])
-  const { onTelemetry } = scene
-  useEffect(() => onTelemetry(({ x, z, yaw }) => {
-    const deg = (yaw * 180) / Math.PI, c = Math.cos(yaw), s = Math.sin(yaw)
-    world.current?.setAttribute('transform', `rotate(${deg.toFixed(1)}) translate(${(-x).toFixed(1)} ${(-z).toFixed(1)})`)
-    PINS.forEach((p, i) => {
-      const dx = p.x - x, dz = p.z - z
-      let px = dx * c - dz * s, py = dx * s + dz * c
-      const l = Math.hypot(px, py), edge = RANGE - 17
-      if (l > edge) { px *= edge / l; py *= edge / l }
-      pins.current[i]?.setAttribute('transform', `translate(${px.toFixed(1)} ${py.toFixed(1)})`)
+/** Turns with the car, like a sat nav. A click marks that spot. */
+export function MiniMap({ scene, waypoint, onOpen }: { scene: Scene; waypoint: Ui['waypoint']; onOpen: () => void }) {
+  const el = useRef<HTMLCanvasElement>(null)
+  const me = useRef({ x: 0, z: 0, yaw: 0 })
+  const { onTelemetry, run } = scene
+  useEffect(() => {
+    const c = el.current!.getContext('2d')!
+    let drawn = 0
+    return onTelemetry((t) => {
+      if (!el.current) return
+      const now = performance.now()
+      // Thirty pictures a second are plenty for a map
+      if (now - drawn < 30) return
+      drawn = now
+      me.current = { x: t.x, z: t.z, yaw: t.yaw }
+      const { d, w, h } = fit(el.current!), k = (h * LOW) / AHEAD
+      c.setTransform(1, 0, 0, 1, 0, 0)
+      c.fillStyle = '#141924'
+      c.fillRect(0, 0, w, h)
+      c.translate(w / 2, h * LOW)
+      c.scale(k, k)
+      c.rotate(t.yaw)
+      c.translate(-t.x, -t.z)
+      const mark = drawCity(c, { ...t, waypoint }, d / k, t.yaw)
+      // Places outside the picture wait at its edge
+      const edge = (x: number, z: number, draw: () => void) => {
+        const cos = Math.cos(t.yaw), sin = Math.sin(t.yaw), dx = x - t.x, dz = z - t.z, pad = 19 * d
+        let sx = (dx * cos - dz * sin) * k, sy = (dx * sin + dz * cos) * k
+        const f = Math.min(1, (w / 2 - pad) / Math.abs(sx || 1), (sy < 0 ? h * LOW - pad : h * (1 - LOW) - pad) / Math.abs(sy || 1))
+        sx = (sx * f) / k; sy = (sy * f) / k
+        mark(t.x + sx * cos + sy * sin, t.z - sx * sin + sy * cos, draw, f < 1 ? 0.78 : 1)
+      }
+      for (const p of PINS) edge(p.x, p.z, () => drawPin(c, p))
+      if (waypoint) edge(waypoint.x, waypoint.z, () => drawFlag(c))
+      mark(t.x, t.z, () => drawMe(c, 0))
     })
-  }), [onTelemetry])
+  }, [onTelemetry, waypoint])
 
+  const pick = (e: PointerEvent<HTMLCanvasElement>) => {
+    const r = e.currentTarget.getBoundingClientRect(), k = AHEAD / (r.height * LOW), { x, z, yaw } = me.current
+    const sx = (e.clientX - r.left - r.width / 2) * k, sy = (e.clientY - r.top - r.height * LOW) * k
+    run((g) => g.setWaypoint({ x: x + sx * Math.cos(yaw) + sy * Math.sin(yaw), z: z - sx * Math.sin(yaw) + sy * Math.cos(yaw) }))
+  }
   return (
-    <svg className="map" viewBox={`${-RANGE} ${-RANGE} ${RANGE * 2} ${RANGE * 2}`} aria-hidden="true">
-      <clipPath id="map-round"><circle r={RANGE - 3} /></clipPath>
-      <circle r={RANGE - 1} className="map-ground" />
-      <g clipPath="url(#map-round)">
-        <g ref={world}>
-          {COLS.map((c) => <line key={`c${c}`} x1={c * BLOCK_X} x2={c * BLOCK_X} y1={NORTH} y2={0} />)}
-          {ROWS.map((r) => <line key={`r${r}`} x1={-BLOCK_X} x2={BLOCK_X} y1={r * BLOCK_Z} y2={r * BLOCK_Z} />)}
-        </g>
-      </g>
-      {PINS.map((p, i) => <g key={p.id} ref={(el) => { pins.current[i] = el }} className="pin" data-goal={goal === p.id || undefined}><circle r="14" /><text textAnchor="middle" y="7">{p.mark}</text></g>)}
-      <path className="me" d="M0-15 11 12 0 6-11 12z" />
-    </svg>
+    <div className="minimap">
+      <canvas ref={el} onPointerDown={pick} aria-hidden="true" />
+      <div className="minimap-bar">
+        <button type="button" onClick={onOpen}>Open the map<kbd className="keys-only">M</kbd></button>
+        {waypoint && <button type="button" onClick={() => run((g) => g.setWaypoint(null))}>Clear the way</button>}
+      </div>
+    </div>
   )
 }

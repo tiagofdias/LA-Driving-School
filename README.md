@@ -1,24 +1,26 @@
 # LA Driving School
 
-A driving school's website as a small city you drive through. Press W, follow the green line, and the information is where you would expect it: prices on the wall of the school, reviews on billboards.
+A driving school's website as a small city you drive through. You start behind the wheel, in the middle of a driving exam that ends at LA Customs. Prices hang on the wall of the school, reviews stand on billboards.
 
 ![The opening scene](docs/screenshots/hero.jpg)
 
-| Driving | Inside the school |
+| Someone always wants to cross | The night exam |
 | --- | --- |
-| ![Driving](docs/screenshots/drive.jpg) | ![The school hall](docs/screenshots/school.jpg) |
-| **LA Customs** | **Parking practice** |
-| ![LA Customs](docs/screenshots/customs.jpg) | ![Parking practice](docs/screenshots/parking.jpg) |
+| ![Waiting at a crosswalk](docs/screenshots/exam.jpg) | ![A police car passes](docs/screenshots/night.jpg) |
+| **Maneuvers** | **The map** |
+| ![Reversing into a garage](docs/screenshots/maneuver.jpg) | ![The full map with a marked way](docs/screenshots/map.jpg) |
+| **LA Customs** | **Inside the school** |
+| ![LA Customs](docs/screenshots/customs.jpg) | ![The school hall](docs/screenshots/school.jpg) |
 
 ## What is in the city
 
 | Place | What happens |
 | --- | --- |
-| The streets | Three avenues and four cross streets with traffic, signals and stop signs. |
+| The driving exam | A new route every time, always to LA Customs. People step onto the crosswalk, cars pull out or brake, someone runs after a ball, roadworks close a lane, a police car wants past, the traffic lights fail. The examiner asks for one maneuver. You only see how many errors you made. What they were comes at the end. |
+| Seven maneuvers | Parallel parking, reversing into a garage, three-point turn, slalom, figure eight, emergency stop and handbrake turn, with an instructor, cones and medals. |
+| The streets | Three avenues and four cross streets with traffic, people, signals and stop signs. Click the map to mark a spot and a green line shows the way. |
 | The driving school | Park, get out and walk in. Prices, lessons and common questions hang on the walls, and the desk takes bookings. |
-| LA Customs | Drive in to change the car, paint, finish, rims, ride height, neon, wing and plate. |
-| Parking practice | A parallel park between two cars, seen from above and timed. |
-| The driving test | An examiner gives directions along a fixed route and marks speeding, red lights, stop signs, curbs and collisions. |
+| LA Customs | Change the car, paint, finish, rims, ride height, neon, wing and plate. |
 
 The menu jumps straight to any of these. "Read it as a page" shows the same content as a normal page, which is also what people get if they ask for reduced motion or have no WebGL.
 
@@ -26,11 +28,13 @@ The menu jumps straight to any of these. "Read it as a page" shows the same cont
 | --- | --- |
 | W A S D or arrows | Drive or walk |
 | Space | Handbrake |
-| E | Get in, get out, use |
+| Q and E | Turn signals |
+| F | Get in, get out, use |
+| M | Map |
 | C | Camera |
-| R | Back to the road |
+| R | Back to the road, or start the maneuver over |
 
-Phones get pedals and steering buttons.
+Phones get pedals, steering and turn signals as buttons.
 
 The booking form has no backend. It produces the card and a calendar file, and asks the visitor to call.
 
@@ -50,13 +54,26 @@ React renders the interface. Everything 3D is plain three.js in `src/engine`, lo
 
 - `map.ts` is the city plan: streets, lots, signals and routes. Everything else reads its place from here.
 - `physics.ts` is the car (a bicycle model with tyres that can slide) and the collision checks, with no rendering in it.
-- `traffic.ts`, `parking.ts` and `exam.ts` hold the other cars, the parking lesson and the test.
-- `city.ts` and `places.ts` build the streets and the two interiors. Buildings, palms, lamps and traffic are instanced.
-- `road.ts` draws the ground, its reflections and the guide line.
-- `palette.ts` holds the times of day. Every color and light comes from here.
-- `engine.ts` ties it together and lowers resolution, then reflections, if frames take too long.
+- `traffic.ts` and `people.ts` are everyone else on the road and on the pavement.
+- `exam.ts` marks the exam, `route.ts` draws its way and `events.ts` holds what can happen on it. `drills.ts` has the maneuvers.
+- `stage.ts` puts the scene together from `ground.ts`, `buildings.ts`, `street.ts`, `backdrop.ts`, `places.ts` and `sky.ts`. Buildings, trees, lamps, cars and cones are instanced.
+- `materials.ts` gives every material the same air and street light. `palette.ts` holds the times of day.
+- `engine.ts` ties it together. It loads and compiles everything before the first frame, so nothing has to be prepared while driving, and lowers the resolution if frames take too long.
 
-Useful while developing: `?quality=0` (full detail) to `?quality=3` (lowest) fixes the detail level, `?view=page` opens the plain page, and `?debug` puts the engine on `window.engine`.
+Useful while developing: `?quality=0` (full detail) to `?quality=4` (lowest) fixes the detail level, `?view=page` opens the plain page, and `?debug` puts the engine on `window.engine`.
+
+## Models and textures
+
+The scripts that made the files are in `scripts`, and each one explains how to run it:
+
+| Files | Script | Source |
+| --- | --- | --- |
+| The garage | `build-models.mjs` | Sketchfab, authors and licences in `src/fleet.ts` |
+| Traffic | `build-traffic.mjs` | Simplified from the garage |
+| People | `build-people.mjs` | [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), MIT |
+| Trees | `build-trees.mjs` | [EZ-Tree](https://github.com/dgreenheck/ez-tree), MIT |
+| Facades | `build-facades.py` | Modelled and baked in Blender by the script |
+| Asphalt, concrete, palm leaves | `build-ground.py` | Painted by the script |
 
 ## Vehicles
 

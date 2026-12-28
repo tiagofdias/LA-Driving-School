@@ -1,6 +1,6 @@
 import { useRef, type PointerEvent } from 'react'
 import { formatDay, type CardDetails } from '../lib/downloads'
-import { describeParking, describeTest } from '../results'
+import { describeDrills, describeTest } from '../results'
 
 export function LearnerCard({ name, plan, date, results, issued }: CardDetails & { issued: boolean }) {
   const el = useRef<HTMLDivElement>(null)
@@ -25,8 +25,8 @@ export function LearnerCard({ name, plan, date, results, issued }: CardDetails &
           <dl>
             <div><dt>Learning</dt><dd>{plan}</dd></div>
             <div><dt>First meeting</dt><dd>{formatDay(date)}</dd></div>
-            <div><dt>Parallel parking</dt><dd>{describeParking(results.parking)}</dd></div>
-            <div><dt>Driving test</dt><dd>{describeTest(results.test)}</dd></div>
+            <div><dt>Maneuvers</dt><dd>{describeDrills(results)}</dd></div>
+            <div><dt>Driving exam</dt><dd>{describeTest(results.test)}</dd></div>
           </dl>
         </div>
         <div className="card-foil" aria-hidden="true" />

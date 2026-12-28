@@ -1,6 +1,7 @@
 import { BackSide, Mesh, ShaderMaterial, SphereGeometry } from 'three'
-import { COMMON, shared } from './shared'
+import { COMMON, END, shared } from './shared'
 
+/** The sky. The same dome is drawn behind the city and captured for every reflection in it. */
 export function createSky() {
   const material = new ShaderMaterial({
     side: BackSide,
@@ -16,34 +17,42 @@ export function createSky() {
     fragmentShader: /* glsl */ `
       ${COMMON}
       varying vec3 vDir;
-      float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * noise(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }
+      float puffs(vec2 p) {
+        float s = texture2D(tNoise, p * 0.035).b * 0.62 + texture2D(tNoise, p * 0.075 + 0.31).r * 0.3 + texture2D(tNoise, p * 0.31 + 0.7).r * 0.13;
+        return s;
+      }
       void main() {
         vec3 d = normalize(vDir);
         float h = max(d.y, 0.0);
-        vec3 c = mix(uHorizon, uMid, smoothstep(0.0, 0.17, h));
-        c = mix(c, uZenith, smoothstep(0.1, 0.62, h));
+        vec3 c = mix(uHorizon, uMid, smoothstep(0.0, 0.2, h));
+        c = mix(c, uZenith, smoothstep(0.12, 0.75, h));
 
-        float s = max(dot(d, uSunDir), 0.0);
-        float up = smoothstep(-0.12, 0.05, uSunDir.y);
-        c += uSun * (pow(s, 5.0) * 0.16 + pow(s, 60.0) * 0.45) * uSunPower * 0.5;
-        c += uSun * smoothstep(0.99905, 0.99935, s) * 5.0 * up;
+        float s = max(dot(d, uSunDir), 0.0), up = smoothstep(-0.05, 0.05, uSunDir.y);
+        float open = 1.0 - smoothstep(0.75, 1.0, uClouds);
+        c += uSun * (pow(s, 6.0) * 0.1 + pow(s, 48.0) * 0.28 + pow(s, 700.0) * 1.2) * uSunPower * 0.32 * open;
+        c += uSun * smoothstep(0.99955, 0.9998, s) * 26.0 * up * open * (1.0 - 0.9 * uNight);
 
-        // Long thin clouds, lit from underneath by a low sun.
-        vec2 q = vec2(atan(d.x, -d.z) * 2.6, h * 15.0);
-        float cloud = smoothstep(0.5, 0.82, fbm(q + vec2(uTime * 0.004, 0.0))) * smoothstep(0.02, 0.1, h) * (1.0 - smoothstep(0.3, 0.55, h));
-        vec3 lit = mix(uMid, uHorizon, 0.55) * (0.75 + 0.6 * pow(s, 3.0) * min(uSunPower, 1.6));
-        c = mix(c, lit, cloud * mix(0.75, 0.25, uNight));
+        // Clouds on a flat ceiling. The side that faces the sun is bright, the underside is not.
+        if (h > 0.012) {
+          vec2 q = d.xz / (h + 0.09) + vec2(uTime * 0.0025, 0.0);
+          float a = puffs(q), b = puffs(q + uSunDir.xz * 0.16 / (abs(uSunDir.y) + 0.35));
+          float edge = 0.66 - 0.36 * uClouds, cover = smoothstep(edge, edge + 0.16, a) * smoothstep(0.012, 0.13, h);
+          float lit = clamp(0.55 + (a - b) * 3.4, 0.0, 1.0);
+          vec3 shade = mix(uMid, uZenith, 0.35) * mix(0.62, 0.9, uClouds) + uHorizon * 0.12;
+          vec3 bright = mix(vec3(1.0), uSun, 0.75) * (0.2 + 0.2 * uSunPower) + uHorizon * 0.22 + uSun * pow(s, 8.0) * uSunPower * 0.18;
+          c = mix(c, mix(shade, bright, lit * open + 0.25 * (1.0 - open)), cover * (0.9 - 0.45 * uNight));
+          c += uSun * uSunPower * 0.25 * pow(s, 24.0) * cover * (1.0 - cover) * open;
+        }
 
-        vec2 g = vec2(atan(d.x, -d.z), d.y) * 160.0;
-        vec2 cell = floor(g);
+        vec2 g = vec2(atan(d.x, -d.z), d.y) * 160.0, cell = floor(g);
         float star = hash(cell);
-        float spark = smoothstep(0.24, 0.0, length(fract(g) - 0.5)) * step(0.991, star) * (0.25 + 0.75 * hash(cell + 9.0));
-        c += spark * (0.5 + 0.5 * sin(uTime * (1.0 + star * 3.0) + star * 90.0)) * smoothstep(0.55, 1.0, uNight) * smoothstep(0.06, 0.4, h);
+        c += smoothstep(0.24, 0.0, length(fract(g) - 0.5)) * step(0.991, star) * (0.25 + 0.75 * hash(cell + 9.0)) * (0.5 + 0.5 * sin(uTime * (1.0 + star * 3.0) + star * 90.0)) * smoothstep(0.7, 1.0, uNight) * smoothstep(0.06, 0.4, h);
+        // Below the horizon: the city's own ground, which lights walls and car sills from underneath
+        c = mix(c, uGround * (0.45 + 0.1 * uSunPower), smoothstep(0.0, -0.06, d.y));
 
-        c = mix(c, (vec3(0.0, 0.002, 0.0025) + vec3(0.012, 0.05, 0.053) * exp(-h * 5.0) * smoothstep(0.0, 0.3, h)) * smoothstep(0.9, 1.0, uStudio), smoothstep(0.0, 0.9, uStudio));
+        c = mix(c, vec3(0.012, 0.05, 0.053) * exp(-h * 5.0) * smoothstep(0.0, 0.3, h) + 0.02, uStudio);
         gl_FragColor = vec4(c, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
+        ${END}
       }`,
   })
   const mesh = new Mesh(new SphereGeometry(10, 32, 20), material)

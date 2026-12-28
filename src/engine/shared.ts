@@ -1,5 +1,7 @@
-import { Color, Vector2, Vector3, Vector4, type IUniform } from 'three'
+import { Color, RepeatWrapping, SRGBColorSpace, Texture, Vector2, Vector3, Vector4, type IUniform } from 'three'
 import { LAMP_GAP } from './map'
+
+const empty = new Texture()
 
 /** One set of uniform objects, shared by reference between every world material. */
 export const shared = {
@@ -9,43 +11,77 @@ export const shared = {
   uHorizon: { value: new Color() },
   uSun: { value: new Color() },
   uFog: { value: new Color() },
-  uAmbient: { value: new Color() },
-  uSunDir: { value: new Vector3() },
+  uGround: { value: new Color() },
+  uSunDir: { value: new Vector3(0, 1, 0) },
   uSunPower: { value: 1 },
   uNight: { value: 0 },
   uHaze: { value: 1 },
-  /** Soft-box light for the reflections in the workshop. Only on while they are captured. */
+  uClouds: { value: 0 },
+  uWet: { value: 0 },
+  /** Light tubes for the reflections in the workshop. Only on while they are captured. */
   uStudio: { value: 0 },
   /** x, z, yaw, headlight strength */
   uCar: { value: new Vector4() },
-  /** Colour and strength of the light under the car. */
+  /** Color and strength of the light under the car. */
   uGlow: { value: new Vector4() },
   /** Workshop and school doors, 0 shut to 1 open. */
   uDoors: { value: new Vector2() },
+  tNoise: { value: empty },
 } satisfies Record<string, IUniform>
 
-export type Shared = typeof shared
-
 export const COMMON = /* glsl */ `
-uniform float uTime, uSunPower, uNight, uStudio, uHaze;
+uniform float uTime, uSunPower, uNight, uStudio, uHaze, uClouds, uWet;
 uniform vec2 uDoors;
-uniform vec3 uZenith, uMid, uHorizon, uSun, uFog, uAmbient, uSunDir;
+uniform vec3 uZenith, uMid, uHorizon, uSun, uFog, uGround, uSunDir;
 uniform vec4 uCar, uGlow;
+uniform sampler2D tNoise;
 const float LAMP_GAP = ${LAMP_GAP.toFixed(1)};
 
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-}
+/** Air between the eye and a point, thickest near the ground and warmer towards the sun. */
 vec3 haze(vec3 color, vec3 world) {
   vec3 v = world - cameraPosition;
   float d = length(v);
-  float glow = pow(max(dot(v / d, uSunDir), 0.0), 6.0) * uSunPower * 0.25;
-  float k = 1.0 - exp((-d * d * 0.00001 - d * 0.0012) * uHaze);
-  return mix(color, uFog + uSun * glow, k);
+  float glow = pow(max(dot(v / d, uSunDir), 0.0), 5.0);
+  float low = exp(-max(world.y, 0.0) * 0.006);
+  float k = 1.0 - exp(-(d * 0.0009 + d * d * 0.0000016) * uHaze * low);
+  return mix(color, uFog * (0.72 + 0.2 * uSunPower * glow), k);
+}
+`
+/** Light from the street lamps and the car's own headlights. Costs nothing by day. */
+export const LAMPS = /* glsl */ `
+float lampAt(vec3 to, vec3 n) { float d2 = dot(to, to); return max(dot(n, to), 0.0) / sqrt(d2) * 34.0 / (d2 + 14.0); }
+vec3 lampLight(vec3 p, vec3 n) {
+  // Rooms are lit from the ceiling at any hour
+  if (p.x > 46.0 && p.x < 66.0 && p.z > -126.0 && p.z < -94.0) return vec3(1.0, 0.93, 0.84) * (0.55 + 0.45 * n.y + 0.12 * n.x);
+  if (p.x > 30.0 && p.x < 54.0 && p.z > -305.0 && p.z < -285.0) return vec3(0.88, 0.95, 1.0) * (0.45 + 0.5 * n.y + 0.1 * n.z);
+  if (uNight < 0.02) return vec3(0.0);
+  float dx = p.x - 160.0 * clamp(floor(p.x / 160.0 + 0.5), -1.0, 1.0);
+  float dz = p.z - 200.0 * clamp(floor(p.z / 200.0 + 0.5), -3.0, 0.0);
+  float near = 0.0;
+  if (abs(dx) < 34.0 && p.z < 30.0 && p.z > -630.0) near += lampAt(vec3((dx < 0.0 ? -7.9 : 7.9) - dx, 8.0 - p.y, LAMP_GAP * floor(p.z / LAMP_GAP + 0.5) - p.z), n);
+  if (abs(dz) < 34.0 && abs(p.x) < 190.0) near += lampAt(vec3(LAMP_GAP * floor(p.x / LAMP_GAP + 0.5) - p.x, 8.0 - p.y, (dz < 0.0 ? -7.9 : 7.9) - dz), n);
+  vec3 light = vec3(1.0, 0.72, 0.42) * near * uNight * 1.15;
+  vec2 q = p.xz - uCar.xy; float c = cos(uCar.z), s = sin(uCar.z);
+  q = vec2(c * q.x - s * q.y, s * q.x + c * q.y);
+  float ahead = -q.y - 1.9;
+  if (ahead > 0.0 && ahead < 70.0) {
+    float w = 0.5 + ahead * 0.2, beam = 0.0;
+    beam += exp(-pow((q.x - 0.7) / w, 2.0)) + exp(-pow((q.x + 0.7) / w, 2.0));
+    beam *= smoothstep(0.0, 3.0, ahead) * exp(-ahead * 0.045) * exp(-max(p.y - 0.5 - ahead * 0.05, 0.0) * 1.4);
+    light += vec3(1.0, 0.95, 0.86) * beam * uCar.w * 1.5 * uNight;
+  }
+  return light;
 }
 `
 export const END = /* glsl */ `
   #include <tonemapping_fragment>
   #include <colorspace_fragment>`
+
+/** Marks a picture as repeating, and as color when it is one. */
+export const tiled = (t: Texture, color: boolean) => {
+  t.wrapS = t.wrapT = RepeatWrapping
+  t.anisotropy = 8
+  if (color) t.colorSpace = SRGBColorSpace
+  return t
+}

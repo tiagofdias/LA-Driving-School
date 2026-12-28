@@ -1,7 +1,7 @@
 {
   "name": "la-driving-school",
   "private": true,
-  "version": "2.0.0",
+  "version": "3.0.0",
   "type": "module",
   "homepage": "https://tiagofdias.github.io/LA-Driving-School/",
   "scripts": {
@@ -10,6 +10,9 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "models": "node scripts/build-models.mjs",
+    "people": "node scripts/build-people.mjs",
+    "traffic": "node scripts/build-traffic.mjs",
+    "trees": "node scripts/build-trees.mjs",
     "predeploy": "npm run build",
     "deploy": "gh-pages -d dist"
   },
@@ -20,6 +23,7 @@
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "@dgreenheck/ez-tree": "^1.1.0",
     "@eslint/js": "^10.0.1",
     "@gltf-transform/core": "^4.5.1",
     "@gltf-transform/extensions": "^4.5.1",

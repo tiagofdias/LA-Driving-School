@@ -1,112 +1,350 @@
-import { BLOCK_X, BLOCK_Z, EXAM_ROUTE, LIMIT, nearest, PARK_Z, signal, type P2 } from './map'
-import { isParked } from './parking'
-import { MPH, type Impact, type Pose } from './physics'
+import { Group } from 'three'
+import type { Cones } from './cones'
+import { fits, parkPath, type Space } from './drills'
+import { blackout, braker, crosswalk, puller, runner, siren, works, type Happening, type Scene } from './events'
+import { BLOCK_X, broken, CUSTOMS, findRoute, LIMIT, nearest, offset, signal, type P2 } from './map'
+import type { People } from './people'
+import { MPH, placeFrom, seenFrom, type Impact, type Pose } from './physics'
+import { along, drawRoute, laneOf, turnIn, type ExamRoute } from './route'
+import { stopsOf, type Traffic } from './traffic'
 
-export interface Fault { text: string; serious: boolean }
-export interface ExamState { active: boolean; say: string; faults: Fault[]; result: 'pass' | 'fail' | null; progress: number }
+export interface Fault { text: string; critical: boolean; time: number }
+export interface Report { result: 'pass' | 'fail'; faults: Fault[]; praise: string[]; time: number; mph: number }
+export interface ExamState {
+  active: boolean
+  say: string
+  /** All that is shown on the way: how many, not what. */
+  errors: number
+  allowed: number
+  progress: number
+  /** Only there once the exam is over. */
+  report: Report | null
+}
+/** Mistakes allowed. A critical one ends the test at once, as at the DMV. */
+const ALLOWED = 5
+export const QUIET: ExamState = { active: false, say: '', errors: 0, allowed: ALLOWED, progress: 0, report: null }
 
-interface Step { at: number; say: string }
-interface Line { at: number; kind: 'lights' | 'stop'; row: number; ns: boolean; done?: boolean }
+type Phase = 'ask' | 'do' | 'back' | 'done'
+/** Something the examiner asks for on the way. */
+interface Task { kind: 'park' | 'pull' | 'stop'; at: number; phase: Phase; space?: Space; clock: number; from: P2; seen: number }
 
-const APPROACH = 15.2
-/** Minor mistakes allowed. Any serious one fails the test, as at the DMV. */
-export const ALLOWED = 3
-
-/** The driving test: a fixed route with an examiner who only looks at the road and the car. */
+/** One driving test. Every start draws another route and other things that happen on it. */
 export class Exam {
-  readonly path: P2[] = EXAM_ROUTE()
-  state: ExamState = { active: false, say: '', faults: [], result: null, progress: 0 }
-  parking = false
-  private index = 0
+  state: ExamState = { ...QUIET }
+  route: ExamRoute = drawRoute()
+  readonly props = new Group()
+  /** The space the examiner wants the car in, if any. */
+  space: Space | null = null
+  /** Slow gear for the maneuver. */
+  careful = false
+  index = 0
+  private faults: Fault[] = []
+  private praise: string[] = []
+  private readonly cool = new Map<string, number>()
+  private happenings: { h: Happening; on: boolean; over: boolean }[] = []
+  private task: Task | null = null
+  private passed = 0
   private slowest = 99
-  private still = 0
-  private readonly cool: Record<string, number> = {}
-  private readonly steps: Step[]
-  private lines: Line[] = []
+  private said = new Set<string>()
+  private clock = 0
+  private top = 0
+  private idle = 0
+  private wrong = 0
+  private hush = 0
+  private pulled = false
 
-  constructor() {
-    const find = (x: number, z: number) => nearest(this.path, x, z)[0]
-    this.steps = [
-      { at: 0, say: `Pull away when you’re ready. The limit is ${LIMIT}.` },
-      { at: find(5, -160), say: 'At the lights, turn right.' },
-      { at: find(40, -BLOCK_Z), say: 'Stop sign ahead. Come to a full stop, then turn left.' },
-      { at: find(BLOCK_X, -BLOCK_Z - 40), say: 'At the next stop sign, stop, then turn left again.' },
-      { at: find(BLOCK_X - 40, -2 * BLOCK_Z), say: 'At the lights, turn right.' },
-      { at: find(5, -2 * BLOCK_Z - 35), say: 'Park in the lit space on the right. Pull up beside the car in front, then reverse in.' },
-    ]
-  }
+  constructor(private readonly traffic: Traffic, private readonly people: People, private readonly cones: Cones) {}
 
-  start() {
-    const find = (x: number, z: number) => nearest(this.path, x, z)[0]
-    this.lines = [
-      { at: find(5, -BLOCK_Z + APPROACH), kind: 'lights', row: -1, ns: true },
-      { at: find(BLOCK_X - APPROACH, -BLOCK_Z), kind: 'stop', row: -1, ns: false },
-      { at: find(BLOCK_X, -2 * BLOCK_Z + APPROACH), kind: 'stop', row: -2, ns: true },
-      { at: find(APPROACH, -2 * BLOCK_Z), kind: 'lights', row: -2, ns: false },
-    ]
-    this.index = 0
-    this.still = 0
+  /** `wish` picks events by name, for trying things out. */
+  start(wish?: string[]): Pose {
+    this.stop()
+    const rand = Math.random
+    this.route = drawRoute(rand)
+    this.faults = []
+    this.praise = []
+    this.cool.clear()
+    this.said.clear()
+    this.index = this.passed = this.clock = this.top = this.idle = this.wrong = this.hush = 0
     this.slowest = 99
-    this.parking = false
-    for (const k in this.cool) delete this.cool[k]
-    this.state = { active: true, say: this.steps[0].say, faults: [], result: null, progress: 0 }
+    this.pulled = false
+    this.plan(rand, wish)
+    const { start } = this.route
+    // Room to pull out: nobody should meet a parked car in the first seconds
+    for (const ahead of [3, 18, 33]) this.traffic.clear(...placeFrom(start, 0, ahead), 9, 26)
+    this.state = { ...QUIET, active: true, say: 'Good to meet you. I’m your examiner today. Signal left, check over your shoulder, and pull out when it’s clear.' }
+    return start
   }
 
-  stop() { this.state = { ...this.state, active: false }; this.parking = false }
-  get at() { return this.index }
+  /** Fills the straight stretches with things that happen. */
+  private plan(rand: () => number, wish?: string[]) {
+    const { legs, crossings } = this.route
+    const shuffled = <T,>(list: T[]) => list.map((v): [number, T] => [rand(), v]).sort((a, b) => a[0] - b[0]).map((v) => v[1])
+    this.happenings = []
+    this.task = null
+    const add = (h: Happening) => this.happenings.push({ h, on: false, over: false })
+    // A place on a leg that keeps clear of its crosswalk and both crossings
+    const room = (i: number, before = 34, after = 34) => {
+      const l = legs[i], ok: number[] = []
+      for (let k = l.from + (i ? 24 : 78); k < l.to - after; k++) if (l.zebra === null || k > l.zebra + 18 || k < l.zebra - before) ok.push(k)
+      return ok.length ? ok[Math.floor(rand() * ok.length)] : null
+    }
+    const free = shuffled(legs.map((_, i) => i))
+    const take = (use: (i: number) => boolean) => { const k = free.findIndex((i) => use(i)); if (k >= 0) free.splice(k, 1) }
 
-  private fault(text: string, serious: boolean, wait: number, time: number) {
-    if ((this.cool[text] ?? -1) > time) return false
-    this.cool[text] = time + wait
-    this.state = { ...this.state, faults: [...this.state.faults, { text, serious }] }
-    return true
+    // Someone always wants to cross
+    if (!wish || wish.includes('crosswalk')) take((i) => { const z = legs[i].zebra; if (z === null || z < 70) return false; add(crosswalk(z, rand)); return true })
+    // One maneuver
+    const kinds = shuffled((wish ?? ['park', 'pull', 'stop']).filter((k): k is Task['kind'] => ['park', 'pull', 'stop'].includes(k)))
+    for (const kind of kinds.slice(0, 1)) take((i) => {
+      const at = room(i, 50, kind === 'stop' ? 40 : 46)
+      if (at === null) return false
+      // Before a left turn the way runs in the left lane, further from the curb
+      const lane = along(this.route.path, at), curb = along(this.route.path, at, 8.35 - laneOf(lane))
+      this.task = { kind, at, phase: 'ask', clock: 0, from: [0, 0], seen: 0 }
+      if (kind === 'park') {
+        const p = curb, bay: Space = { ...p, half: 1.3, long: 3.45 }
+        this.traffic.clear(p.x, p.z, 17, 0)
+        for (const d of [-7.1, 7.1]) { const [x, z] = placeFrom(p, 0, d); this.traffic.parked.push(this.traffic.make({ model: d > 0 ? 1 : 0, pose: { x, z, yaw: p.yaw } })) }
+        this.task.space = bay
+      } else if (kind === 'pull') this.traffic.clear(curb.x, curb.z, 26, 0)
+      return true
+    })
+    const others: Record<string, (at: number, i: number) => Happening | null> = {
+      runner: (at) => runner(at, rand), braker: (at) => braker(at, rand), puller: (at) => puller(at), 
+      // Only where the way really runs through the closed lane
+      works: (at) => (laneOf(along(this.route.path, at - 20)) > 4.5 && laneOf(along(this.route.path, at)) > 4.5 ? works(at) : null), siren: (at) => siren(at),
+    }
+    for (const name of shuffled((wish ?? Object.keys(others)).filter((n) => others[n]))) take((i) => {
+      const at = room(i, 40, name === 'works' ? 52 : 30), h = at !== null ? others[name](at, i) : null
+      if (h) add(h)
+      return !!h
+    })
+    const dark = crossings.filter((c) => c.lights)
+    if (dark.length && (wish ? wish.includes('blackout') : rand() < 0.3)) { const c = dark[Math.floor(rand() * dark.length)]; add(blackout(c.at, c.node[1])) }
   }
 
-  /** Returns true when the sheet or the instruction has changed. */
-  update(dt: number, time: number, pose: Pose, speed: number, onCurb: boolean, impact: Impact | null): boolean {
-    if (!this.state.active || this.state.result) return false
-    let changed = false
-    const [i, off] = nearest(this.path, pose.x, pose.z, this.index, 45)
-    if (off < 14 && !this.parking) this.index = i
-    const nose = this.index + 2.3
+  stop() {
+    const s = this.scene({ x: 0, z: 0, yaw: 0 }, 0, 0, 0)
+    for (const e of this.happenings) if (e.on && !e.over) e.h.end(s)
+    this.happenings = []
+    this.task = null
+    this.space = null
+    this.careful = false
+    broken.row = 9
+    this.traffic.reset()
+    this.cones.set([])
+    this.state = { ...QUIET }
+  }
 
-    /* What to do next */
-    const step = this.steps.findLast((s) => this.index >= s.at) ?? this.steps[0]
-    if (step.say !== this.state.say && off < 14) { this.state = { ...this.state, say: step.say }; changed = true }
-    this.parking = step === this.steps[5] && pose.z < PARK_Z + 16
-    const progress = Math.round((this.index / this.path.length) * 50) / 50
-    if (progress !== this.state.progress) { this.state = { ...this.state, progress }; changed = true }
+  private scene(pose: Pose, speed: number, time: number, blink: number): Scene {
+    return {
+      route: this.route, traffic: this.traffic, people: this.people, cones: this.cones, props: this.props, pose, speed, index: this.index, time, blink,
+      say: (t) => this.say(t), fault: (t, c) => this.fault(t, c), praise: (t) => { if (!this.praise.includes(t)) this.praise.push(t) },
+    }
+  }
+  private say(text: string, hold = 4) {
+    if (text === this.state.say) return
+    this.state = { ...this.state, say: text }
+    this.hush = hold
+  }
+  private fault(text: string, critical = false, wait = 9) {
+    if ((this.cool.get(text) ?? -1) > this.clock || this.state.report) return
+    this.cool.set(text, this.clock + wait)
+    this.faults.push({ text, critical, time: this.clock })
+    this.state = { ...this.state, errors: this.faults.length }
+    if (critical || this.faults.length > ALLOWED) this.finish()
+  }
+  finish() {
+    if (!this.state.active || this.state.report) return
+    const failed = this.faults.some((f) => f.critical) || this.faults.length > ALLOWED
+    this.state = {
+      ...this.state, progress: failed ? this.state.progress : 1, say: '',
+      report: { result: failed ? 'fail' : 'pass', faults: this.faults, praise: this.praise, time: this.clock, mph: this.top },
+    }
+    this.space = null
+    this.careful = false
+  }
+
+  /** Returns true when there is something new to show. */
+  update(dt: number, time: number, pose: Pose, speed: number, input: { throttle: number; brake: boolean; blink: number }, onCurb: boolean, impact: Impact | null, hits: number): boolean {
+    const old = this.state
+    if (!old.active || old.report) return false
+    const v = Math.abs(speed), mph = v * MPH, { path, crossings } = this.route
+    const [i, off] = nearest(path, pose.x, pose.z, Math.max(0, this.index - 3), 45)
+    if (off < 11) this.index = i
+    if (v > 0.5 || this.pulled) this.clock += dt
+    this.top = Math.max(this.top, mph)
+    this.hush = Math.max(0, this.hush - dt)
+    const progress = Math.round((this.index / path.length) * 40) / 40
+    if (progress !== this.state.progress) this.state = { ...this.state, progress }
+
+    /* Pulling out */
+    if (!this.pulled && laneOf(pose) < 6.6 && off < 6) {
+      this.pulled = true
+      if (input.blink !== 1) this.fault('Pulled out without a signal')
+      this.say(`Good. The limit is ${LIMIT}. Follow the road until I say otherwise.`)
+    }
+
+    /* What happens on the way */
+    const s = this.scene(pose, v, time, input.blink)
+    for (const e of this.happenings) {
+      if (e.over) continue
+      if (!e.on && this.index > e.h.at - Math.max(e.h.early, 0)) { e.on = true; e.h.begin(s) }
+      if (e.on && e.h.update(dt, s)) { e.over = true; e.h.end(s) }
+      if (this.state.report) return true
+    }
+    this.perform(dt, pose, v, speed, input)
+
+    /* Where to go */
+    const next = crossings[this.passed]
+    if (next) {
+      const gap = next.at - this.index, where = next.lights ? (broken.row === next.node[1] ? 'The lights are out ahead. Treat it as a stop sign, then' : 'At the lights,') : 'At the stop sign,'
+      const way = next.turn < 0 ? 'turn right.' : next.turn > 0 ? 'turn left.' : 'go straight on.'
+      if (gap < 88 && this.hush <= 0 && !this.said.has(`c${this.passed}`) && this.task?.phase !== 'do' && this.task?.phase !== 'back') { this.said.add(`c${this.passed}`); this.say(`${where} ${way}`) }
+      if (gap < 11 && gap > -1.5) this.slowest = Math.min(this.slowest, v)
+      if (gap < -1.2 && off < 9) this.cross(next, time, pose, input.blink)
+    } else if (this.index > path.length - 128 && !this.said.has('end') && this.hush <= 0 && this.task?.phase !== 'do') {
+      this.said.add('end')
+      this.say('LA Customs is coming up on the right. Signal, turn in and park inside.')
+    }
 
     /* How it is done */
-    const mph = Math.abs(speed) * MPH
-    if (mph > LIMIT + 4) changed = this.fault('Over the speed limit', mph > LIMIT + 20, 5, time) || changed
-    if (onCurb && mph > 2) changed = this.fault('Wheel on the curb', false, 4, time) || changed
-    if (impact?.what === 'car') changed = this.fault('Hit another car', true, 3, time) || changed
-    if (off > 18) changed = this.fault('Left the route. Follow the green line back.', false, 15, time) || changed
-
-    for (const l of this.lines) {
-      if (l.done) continue
-      const gap = l.at - nose
-      if (gap < 9 && gap > -1.5 && Math.abs(speed) < this.slowest) this.slowest = Math.abs(speed)
-      if (gap > -1.2 || off > 8) continue
-      l.done = true
-      const stopped = this.slowest < 0.45
-      this.slowest = 99
-      if (l.kind === 'stop' && !stopped) changed = this.fault('Didn’t stop at the stop sign', true, 0, time) || changed
-      // Turning right on red is legal in California, after a full stop.
-      if (l.kind === 'lights' && signal(l.row, l.ns, time) === 'stop' && !stopped) changed = this.fault('Ran a red light', true, 0, time) || changed
+    if (mph > LIMIT + 4) this.fault('Drove over the speed limit', mph > LIMIT + 25, 10)
+    if (onCurb && v > 0.8) this.fault('Touched the curb', false, 7)
+    if (impact?.what === 'car' && impact.speed > 0.6) this.fault('Hit another car', true)
+    if (impact?.what === 'person') this.fault('Hit a person', true)
+    if (hits) this.fault('Hit a cone', false, 3)
+    for (const p of this.people.near(pose.x, pose.z)) {
+      const [right, ahead] = seenFrom(pose, p.x, p.z), [dx, dz] = offset(p.x, p.z)
+      if (v > 2.6 && ahead > 0 && ahead < 3.4 && Math.abs(right) < 1.7 && (Math.abs(dx) < 9.4 || Math.abs(dz) < 9.4)) this.fault('Drove at a person on the road', true)
     }
+    // Wrong side of the street, away from the crossings
+    const [dx, dz] = offset(pose.x, pose.z), straight = Math.max(Math.abs(dx), Math.abs(dz)) > 22 && Math.min(Math.abs(dx), Math.abs(dz)) < 9.7
+    this.wrong = straight && laneOf(pose) < -0.7 && v > 2 && off > 3 ? this.wrong + dt : 0
+    if (this.wrong > 1.3) this.fault('Drove on the wrong side of the road', true)
+    this.hesitate(dt, time, pose, v, input.throttle)
+    if (off > 17 && v < 14 && !this.careful) this.detour(pose)
 
-    /* Finished */
-    if (this.parking) {
-      this.still = Math.abs(speed) < 0.08 && isParked(pose) ? this.still + dt : 0
-      if (this.still > 0.5) {
-        const { faults } = this.state
-        const pass = !faults.some((f) => f.serious) && faults.length <= ALLOWED
-        this.state = { ...this.state, result: pass ? 'pass' : 'fail', progress: 1 }
-        changed = true
-      }
-    }
-    return changed
+    return this.state !== old
   }
+
+  /** The car has just gone over a line. */
+  private cross(c: ExamRoute['crossings'][0], time: number, pose: Pose, blink: number) {
+    const slowest = this.slowest, stopped = slowest < 0.45, row = c.node[1], out = broken.row === row
+    this.passed++
+    this.slowest = 99
+    if (!c.lights && !stopped) this.fault(slowest > 3 ? 'Ran a stop sign' : 'Rolled through a stop sign', slowest > 3)
+    if (c.lights && out && !stopped) this.fault('Didn’t stop at lights that were out', true)
+    // Turning right on red is legal in California, after a full stop
+    if (c.lights && !out && signal(row, c.ns, time) === 'stop' && !(stopped && c.turn < 0)) this.fault('Ran a red light', true)
+    if (c.turn && blink !== c.turn) this.fault(`Turned ${c.turn < 0 ? 'right' : 'left'} without a signal`)
+    const lane = laneOf(pose)
+    if (c.turn > 0 && lane > 4.2) this.fault('Turned left from the wrong lane')
+    if (c.turn < 0 && lane < 3) this.fault('Turned right from the wrong lane')
+  }
+
+  /** Standing still without a reason. */
+  private hesitate(dt: number, time: number, pose: Pose, v: number, throttle: number) {
+    const next = this.route.crossings[this.passed], gap = next ? next.at - this.index : 99
+    const red = next && gap < 34 && (next.lights ? signal(next.node[1], next.ns, time) !== 'go' : gap < 4)
+    const ahead = (x: number, z: number, far: number) => { const [r, a] = seenFrom(pose, x, z); return a > 0 && a < far && Math.abs(r) < 7 }
+    const reason = !this.pulled || throttle || red || this.careful || (this.task && this.task.phase !== 'done' && this.task.phase !== 'ask')
+      || this.traffic.cars.some((c) => ahead(c.pose.x, c.pose.z, 18) || c.siren) || this.traffic.obstacles.some((o) => ahead(o.x, o.z, 22)) || this.people.near(pose.x, pose.z, 22).some((p) => ahead(p.x, p.z, 20) && Math.min(...offset(p.x, p.z).map(Math.abs)) < 10.8)
+    this.idle = v < 0.4 && !reason ? this.idle + dt : 0
+    if (this.idle > 8) { this.idle = 0; this.fault('Stood still without a reason', false, 12); this.say('It’s clear. Drive on, please.') }
+  }
+
+  /** A missed turn is a mistake, but the test goes on: here is another way. */
+  private detour(pose: Pose) {
+    const { door, spot } = CUSTOMS
+    this.fault('Missed the way', false, 20)
+    if (this.state.report) return
+    const way = turnIn(findRoute(pose.x, pose.z, pose.yaw, { x: 9, z: door.z + 11 }), spot), old = this.route
+    const s = this.scene(pose, 0, 0, 0)
+    for (const e of this.happenings) if (!e.over) { if (e.on) e.h.end(s); e.over = true }
+    this.task = null
+    this.space = null
+    this.route = { ...old, path: way, crossings: crossingsOn(way), legs: [] }
+    this.index = this.passed = 0
+    this.said.clear()
+    this.slowest = 99
+    this.say('That wasn’t the way I asked for. No problem, I’ll take you back to the route.')
+  }
+
+  /** Parking, pulling over, emergency stop. */
+  private perform(dt: number, pose: Pose, v: number, speed: number, input: { throttle: number; brake: boolean; blink: number }) {
+    const t = this.task
+    if (!t || t.phase === 'done') return
+    const gap = t.at - this.index
+    t.clock += dt
+    const done = (praise?: string) => {
+      t.phase = 'done'
+      this.careful = false
+      this.space = null
+      if (praise && !this.praise.includes(praise)) this.praise.push(praise)
+      this.hush = 0
+    }
+
+    if (t.phase === 'back') {
+      if (t.kind === 'pull') {
+        const [right, ahead] = seenFrom({ ...pose, x: t.from[0], z: t.from[1] }, pose.x, pose.z)
+        if (ahead < -8) {
+          if (Math.abs(right) > 0.7) this.fault('Didn’t keep straight while reversing')
+          else this.praise.push('Reversed in a straight line')
+          t.kind = 'park'; t.clock = 0; this.careful = false
+          this.say('That’s far enough. Signal left and pull out when it’s clear.', 6)
+        } else if (ahead > 4 || t.clock > 40) { this.fault('Didn’t reverse when asked'); done() }
+      } else if (laneOf(pose) < 6.6 && speed > 1) {
+        if (input.blink !== 1) this.fault('Pulled out without a signal')
+        done()
+      }
+      return
+    }
+
+    if (t.kind === 'park') {
+      const bay = t.space!
+      if (t.phase === 'ask' && gap < 62) { t.phase = 'do'; t.clock = 0; this.space = bay; this.say('Park in the marked space on the right. Pull up beside the car in front of it, then reverse in.') }
+      if (t.phase !== 'do') return
+      const near = Math.hypot(pose.x - bay.x, pose.z - bay.z)
+      this.careful = near < 13 && v < 3.4
+      if (v < 0.1 && fits(pose, bay)) { t.seen += dt; if (t.seen > 0.6) { t.phase = 'back'; this.space = null; this.careful = false; this.praise.push('Parked in the space'); this.say('Nicely done. Signal and pull out again when it’s clear.', 6) } } else t.seen = 0
+      if (gap < -30) { this.fault('Didn’t park where the examiner asked'); done() }
+      if (t.clock > 95) { this.fault('Took too long to park'); this.say('Let’s leave it there. Drive on when it’s clear.'); done() }
+    } else if (t.kind === 'pull') {
+      if (t.phase === 'ask' && gap < 48) { t.phase = 'do'; t.clock = 0; this.say('Pull over to the right and stop at the curb, please.') }
+      if (t.phase !== 'do') return
+      if (v < 0.1 && laneOf(pose) > 7.3) {
+        t.seen += dt
+        if (t.seen > 0.7) {
+          if (input.blink !== -1) this.fault('Pulled over without a signal')
+          t.phase = 'back'; t.clock = 0; t.from = [pose.x, pose.z]
+          this.careful = true
+          this.say('Now reverse in a straight line for about two car lengths.', 6)
+        }
+      } else t.seen = 0
+      if (gap < -34 || t.clock > 40) { this.fault('Didn’t pull over when asked'); done() }
+    } else {
+      if (t.phase === 'ask' && gap < 74) { t.phase = 'do'; t.clock = 0; this.say('In a moment I’ll say stop. When I do, stop the car as fast as you safely can.', 3) }
+      if (t.phase !== 'do') return
+      if (!t.seen && gap < 0 && v > 6 && t.clock > 3) { t.seen = 1; t.clock = 0; t.from = [pose.x, pose.z]; this.say('Stop!', 5) }
+      if (!t.seen && gap < -26) done()
+      if (t.seen && v < 0.2) {
+        const metres = Math.hypot(pose.x - t.from[0], pose.z - t.from[1])
+        if (metres > 24) this.fault('Too slow in the emergency stop')
+        this.say(metres > 24 ? 'You need to react faster than that. Drive on.' : 'Good stop. Drive on when it’s clear.')
+        done(metres > 24 ? undefined : `Emergency stop in ${Math.round(metres * 3.28)} feet`)
+      }
+      if (t.seen && t.clock > 4.5 && v > 3) { this.fault('Ignored the emergency stop'); done() }
+    }
+  }
+
+  /** The line to show for a space, drawn from the lane into it. */
+  get guide(): P2[] | null { return this.space ? parkPath(this.space) : null }
 }
+
+/** The crossings on a way that was found rather than planned. */
+const crossingsOn = (path: P2[]): ExamRoute['crossings'] =>
+  stopsOf(path).map((c) => {
+    const a = along(path, c.at - 6), b = along(path, Math.min(path.length - 2, c.at + 42)), d = Math.sin(b.yaw - a.yaw)
+    return { at: c.at, node: [Math.round(path[c.at][0] / BLOCK_X), c.row], ns: c.ns, lights: c.lights, turn: d > 0.5 ? 1 : d < -0.5 ? -1 : 0 }
+  })

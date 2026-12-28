@@ -1,187 +1,360 @@
 import {
-  AdditiveBlending, Color, CylinderGeometry, ExtrudeGeometry, Group, InstancedBufferAttribute, Matrix4, Mesh, PlaneGeometry, ShaderMaterial, Shape,
-  type InstancedMesh,
+  AdditiveBlending, Color, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshStandardMaterial, PlaneGeometry, ShaderMaterial,
 } from 'three'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { instanced, place, seeded } from './city'
-import { BLOCK_X, BLOCK_Z, layLanes, offset, SCHOOL, signal, type P2 } from './map'
+import type { TrafficModel } from './assets'
+import { Builder, pick, seeded } from './build'
+import { BLOCK_X, BLOCK_Z, broken, COLS, isClear, layLanes, MID_AVENUE, MID_STREET, offset, PARK_Z, ROWS, SCHOOL, signal, type P2 } from './map'
+import { world } from './materials'
 import { corners, type Pose } from './physics'
 import { COMMON, END, shared } from './shared'
 
-interface Loop { path: P2[]; stops: { at: number; row: number; ns: boolean; lights: boolean }[] }
-interface Other { loop: Loop | null; s: number; v: number; pose: Pose; waited: number; cleared: number; stunned: number }
+interface Line { at: number; row: number; ns: boolean; lights: boolean }
+export interface Loop { path: P2[]; stops: Line[]; closed: boolean }
+/** Another car on the road, or standing next to it. */
+export interface Other {
+  model: number
+  paint: Color
+  loop: Loop | null
+  /** Place along the loop, in metres. */
+  s: number
+  v: number
+  pose: Pose
+  roll: number
+  brake: number
+  waited: number
+  cleared: number
+  stunned: number
+  /** Metres to the left of its lane, now and wanted. */
+  shift: number
+  shiftTo: number
+  cruise: number
+  /** -1 blinks right, 1 blinks left, 2 is the hazard lights. */
+  blink: number
+  /** Emergency cars stop for nobody. */
+  siren?: boolean
+  /** Told to stand still by an event. */
+  hold?: boolean
+  gone?: boolean
+}
+export interface Obstacle { x: number; z: number; r: number }
 
+/** Where a path meets the lines of the crossings on its way. */
+export function stopsOf(path: P2[]): Line[] {
+  const stops: Line[] = []
+  for (let i = 1; i < path.length; i++) {
+    const [ax, az] = offset(...path[i - 1]), [bx, bz] = offset(...path[i])
+    const ns = Math.abs(ax) < 7.4 && Math.abs(az) >= 17.6 && Math.abs(bz) < 17.6
+    const ew = Math.abs(az) < 7.4 && Math.abs(ax) >= 17.6 && Math.abs(bx) < 17.6
+    if (ns || ew) stops.push({ at: i, row: Math.round(path[i][1] / BLOCK_Z), ns, lights: Math.round(path[i][0] / BLOCK_X) === 0 })
+  }
+  return stops
+}
 /** A lap around some blocks that only ever turns right. */
 function lap(c0: number, c1: number, r0: number, r1: number): Loop {
   const W = c0 * BLOCK_X, E = c1 * BLOCK_X, S = r0 * BLOCK_Z, N = r1 * BLOCK_Z, mid = S - BLOCK_Z * 0.5
   const path = layLanes([[W, mid], [W, N], [E, N], [E, S], [W, S], [W, mid]], 5.35)
-  const stops: Loop['stops'] = []
-  for (let i = 1; i < path.length; i++) {
-    const [ax, az] = offset(...path[i - 1]), [bx, bz] = offset(...path[i])
-    const ns = Math.abs(ax) < 7 && Math.abs(az) >= 17.6 && Math.abs(bz) < 17.6
-    const ew = Math.abs(az) < 7 && Math.abs(ax) >= 17.6 && Math.abs(bx) < 17.6
-    if (!ns && !ew) continue
-    const col = Math.round(path[i][0] / BLOCK_X)
-    stops.push({ at: i, row: Math.round(path[i][1] / BLOCK_Z), ns, lights: col === 0 })
-  }
-  return { path, stops }
+  return { path, stops: stopsOf(path), closed: true }
 }
 
-const COUNT = 22
-/** Parked outside the school, nose in. */
-const PARKED: Pose[] = [{ x: 37, z: SCHOOL.door.z + 16.1, yaw: -Math.PI / 2 }, { x: 37, z: SCHOOL.door.z - 9.6, yaw: Math.PI / 2 }, { x: 37, z: SCHOOL.door.z - 16, yaw: -Math.PI / 2 }]
-
+const PAINTS = ['#c9ccd1', '#1b1d22', '#8b1f24', '#1f3f73', '#e9e6df', '#4b5058', '#0f4f41', '#b98a2e', '#6e7175', '#33373d', '#dadcd8', '#7b2f1c'].map((c) => new Color(c))
+const MOVING = 18, ROOM = 34, SEEN = 165
 /** The speed that keeps a safe distance to something `gap` metres ahead. */
-const follow = (gap: number) => Math.max(0, gap - 6.8) * 0.9
+const follow = (gap: number) => Math.max(0, gap - 6.6) * 0.9
 
 export class Traffic {
   readonly group = new Group()
-  /** Footprints of every other car, for collisions. */
+  /** Footprints of the cars close to the visitor, for collisions. */
   readonly boxes: P2[][] = []
   readonly cars: Other[] = []
-  private readonly meshes: InstancedMesh[]
+  readonly parked: Other[] = []
+  /** People and things on the road that everyone brakes for. */
+  obstacles: Obstacle[] = []
+  /** A closed stretch of a right lane. Cars pass it on the left. */
+  works: { x: number; z: number; ns: boolean; dir: number } | null = null
+  private readonly rand = seeded(991)
+  private readonly bodies: { mesh: InstancedMesh; paint: InstancedBufferAttribute; state: InstancedBufferAttribute; n: number }[]
+  private readonly flare: InstancedMesh
+  private readonly blob: InstancedMesh
+  private readonly bar: Group
   private readonly m = new Matrix4()
 
-  constructor() {
-    const rand = seeded(991)
-    const loops = [lap(0, 1, 0, -1), lap(-1, 0, 0, -1), lap(0, 1, -1, -2), lap(-1, 0, -1, -2), lap(0, 1, -2, -3), lap(-1, 0, -2, -3), lap(-1, 1, 0, -3), lap(-1, 0, 0, -3)]
-    for (let i = 0; i < COUNT; i++) {
-      const loop = loops[i % loops.length], n = Math.floor(i / loops.length)
-      this.cars.push({ loop, s: ((n + 0.35 + rand() * 0.4) / 3) * loop.path.length, v: 9, pose: { x: 0, z: 0, yaw: 0 }, waited: 0, cleared: -1, stunned: 0 })
-    }
-    // Nobody starts inside another car
-    const spot = (c: Other) => c.loop!.path[Math.floor(c.s) % c.loop!.path.length]
-    this.cars.forEach((c, i) => {
-      for (let k = 0; k < 40 && this.cars.slice(0, i).some((o) => Math.hypot(spot(o)[0] - spot(c)[0], spot(o)[1] - spot(c)[1]) < 14); k++) c.s += 6
+  constructor(models: TrafficModel[]) {
+    this.bodies = models.map((t) => {
+      const mesh = new InstancedMesh(t.geometry, this.material(t), ROOM)
+      const paint = new InstancedBufferAttribute(new Float32Array(ROOM * 4), 4), state = new InstancedBufferAttribute(new Float32Array(ROOM * 4), 4)
+      for (const a of [paint, state, mesh.instanceMatrix]) a.setUsage(DynamicDrawUsage)
+      t.geometry.setAttribute('aPaint', paint)
+      t.geometry.setAttribute('aState', state)
+      mesh.castShadow = mesh.receiveShadow = true
+      mesh.frustumCulled = false
+      this.group.add(mesh)
+      return { mesh, paint, state, n: 0 }
     })
-    for (const pose of PARKED) this.cars.push({ loop: null, s: 0, v: 0, pose, waited: 0, cleared: -1, stunned: 0 })
+    this.flare = this.flares()
+    this.blob = this.blobs()
+    this.bar = this.lightBar()
+    this.group.add(this.flare, this.blob, this.bar)
+    this.park()
+    this.populate()
+  }
 
-    // A sedan, cut out from its side profile
-    const side = new Shape()
-    side.moveTo(-2.2, 0.32)
-    for (const [x, y] of [[-2.25, 0.72], [-1.9, 0.95], [-1.15, 1.02], [-0.55, 1.42], [0.75, 1.45], [1.4, 1.02], [2.1, 0.86], [2.28, 0.6], [2.2, 0.3]]) side.lineTo(x, y)
-    const shell = new ExtrudeGeometry(side, { depth: 1.5, bevelSize: 0.13, bevelThickness: 0.14, bevelSegments: 2 }).translate(0, 0, -0.75).rotateY(-Math.PI / 2)
-    const wheel = (x: number, z: number) => new CylinderGeometry(0.33, 0.33, 0.24, 14).rotateZ(Math.PI / 2).translate(x, 0.33, z).toNonIndexed()
-    const geometry = mergeGeometries([shell, wheel(0.8, 1.4), wheel(-0.8, 1.4), wheel(0.8, -1.4), wheel(-0.8, -1.4)])
-    const colors = ['#c9ccd1', '#23262d', '#8b1f24', '#1f3f73', '#e9e6df', '#4b5058', '#0f5a4a'].map((c) => new Color(c))
-    geometry.setAttribute('aTint', new InstancedBufferAttribute(new Float32Array(this.cars.flatMap(() => { const c = colors[Math.floor(rand() * colors.length)]; return [c.r, c.g, c.b] })), 3))
-    const start = this.cars.map(() => place(0, -50, 0))
-    const body = instanced(geometry, new ShaderMaterial({
-      uniforms: shared,
-      vertexShader: `${COMMON} attribute vec3 aTint; varying vec3 vWorld, vN, vP, vT; void main() { vN = mat3(instanceMatrix) * normal; vP = position; vT = aTint; vWorld = (instanceMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0); }`,
-      fragmentShader: /* glsl */ `
-        ${COMMON} varying vec3 vWorld, vN, vP, vT;
-        void main() {
-          vec3 n = normalize(vN), v = normalize(vWorld - cameraPosition), r = reflect(v, n);
-          vec3 sky = mix(uHorizon, uMid, clamp(r.y * 3.0, 0.0, 1.0));
-          float edge = 0.06 + 0.94 * pow(1.0 - max(dot(-v, n), 0.0), 4.0);
-          vec3 c = vT * (uAmbient * (0.4 + 0.5 * n.y) + uSun * uSunPower * 0.18 * max(dot(n, uSunDir), 0.0) + vec3(1.0, 0.7, 0.42) * uNight * max(n.y, 0.0) * 0.28);
-          c += sky * edge * 0.55;
-          float shell = step(0.72, abs(vP.x));
-          float glass = step(1.05, vP.y) * step(vP.y, 1.38) * (shell > 0.5 ? step(vP.z, 0.95 - (vP.y - 1.05) * 1.1) * step(-1.05 + (vP.y - 1.05) * 1.1, vP.z) * step(0.045, abs(vP.z + 0.02)) : 1.0);
-          c = mix(c, vec3(0.012) + sky * (0.12 + edge * 0.7), glass);
-          float dark = step(vP.y, 0.4);
-          vec2 wheel = vec2(abs(vP.z) - 1.4, vP.y - 0.33);
-          float tyre = step(length(wheel), 0.36) * shell;
-          c = mix(c, vec3(0.012) + vec3(0.12) * step(length(wheel), 0.2) * uAmbient, max(dark, tyre));
-          float lamp = smoothstep(0.42, 0.5, abs(vP.x)) * step(0.6, vP.y) * step(vP.y, 0.76);
-          c += lamp * step(2.12, vP.z) * vec3(1.0, 0.9, 0.75) * 4.0;
-          c += lamp * step(vP.z, -2.1) * vec3(1.0, 0.06, 0.05) * 2.0;
-          gl_FragColor = vec4(haze(c, vWorld), 1.0);
-          ${END}
-        }`,
-    }), start)
-    const flare = instanced(new PlaneGeometry(1, 1), new ShaderMaterial({
+  private material(t: TrafficModel) {
+    return world(new MeshStandardMaterial({ map: t.map, roughness: 0.4 }), 'traffic', {
+      both: 'varying vec4 vC, vFx, vPaint, vState; varying vec3 vL;',
+      vertexHead: 'attribute vec4 color; attribute vec4 _fx; attribute vec3 _axle; attribute vec4 aPaint, aState;',
+      vertex: /* glsl */ `
+        vC = color; vFx = _fx; vPaint = aPaint; vState = aState; vL = position;
+        if (_axle.x > 0.5) { float c = cos(aState.x), s = sin(aState.x); vec2 q = transformed.yz - _axle.yz; transformed.yz = _axle.yz + vec2(c * q.x - s * q.y, s * q.x + c * q.y); }`,
+      albedo: /* glsl */ `
+        vec3 coat = vPaint.rgb;
+        // Black and white for the police
+        if (vPaint.a > 0.5) coat = abs(vL.z + 0.1) < 1.0 && vL.y < 1.0 ? vec3(0.85) : vec3(0.012);
+        diffuseColor.rgb *= vC.rgb;
+        diffuseColor.rgb = mix(diffuseColor.rgb, coat, vC.a);`,
+      surface: 'roughnessFactor = mix(vFx.x, 0.3, vC.a); metalnessFactor = mix(vFx.y, 0.25, vC.a);',
+      light: /* glsl */ `
+        // Clear coat
+        float edge = pow(1.0 - max(dot(N, normalize(cameraPosition - vW)), 0.0), 5.0);
+        reflectedLight.indirectSpecular += mix(uHorizon, uMid, clamp(reflect(normalize(vW - cameraPosition), N).y * 3.0, 0.0, 1.0)) * (0.02 + 0.55 * edge) * vC.a;
+        float blink = step(0.5, fract(uTime * 1.4)), side = vL.x > 0.0 ? vState.w : vState.z;
+        totalEmissiveRadiance += vec3(1.0, 0.03, 0.015) * vFx.z * (0.12 + 0.7 * uNight + 3.2 * vState.y);
+        totalEmissiveRadiance += vec3(1.0, 0.93, 0.8) * vFx.w * (0.5 + 3.0 * uNight);
+        totalEmissiveRadiance += vec3(1.0, 0.42, 0.02) * max(vFx.z, vFx.w) * side * blink * 4.0 * step(0.35, abs(vL.x));`,
+    })
+  }
+
+  private flares() {
+    const mesh = new InstancedMesh(new PlaneGeometry(1, 1), new ShaderMaterial({
       uniforms: shared, transparent: true, depthWrite: false, blending: AdditiveBlending,
       vertexShader: /* glsl */ `
         ${COMMON} varying vec2 vUv; varying vec3 vC; varying float vSpread;
         void main() {
           vUv = uv - 0.5;
-          vec3 at = (instanceMatrix * vec4(0.0, 0.68, 0.0, 1.0)).xyz, nose = normalize(mat3(instanceMatrix) * vec3(0.0, 0.0, 1.0));
+          vec3 at = (instanceMatrix * vec4(0.0, 0.66, 0.0, 1.0)).xyz, nose = normalize(mat3(instanceMatrix) * vec3(0.0, 0.0, -1.0));
           vec3 eye = normalize(cameraPosition - at);
           float face = dot(nose, eye), front = step(0.0, face);
-          at += nose * (front > 0.5 ? 2.3 : -2.3);
+          at += nose * (front > 0.5 ? 2.2 : -2.3);
           vec4 v = viewMatrix * vec4(at, 1.0);
           vSpread = 0.7 * abs(face);
-          vC = mix(vec3(0.9, 0.06, 0.05), vec3(1.0, 0.86, 0.68), front) * (0.2 + 0.8 * uNight) * exp(v.z * 0.008) * smoothstep(0.25, 0.8, abs(face));
+          vC = mix(vec3(0.9, 0.06, 0.05), vec3(1.0, 0.88, 0.7), front) * uNight * exp(v.z * 0.008) * smoothstep(0.25, 0.8, abs(face));
           v.xy += position.xy * vec2(4.6, 2.4);
-          gl_Position = projectionMatrix * v;
+          gl_Position = uNight < 0.05 ? vec4(2.0) : projectionMatrix * v;
         }`,
       fragmentShader: /* glsl */ `
         ${COMMON} varying vec2 vUv; varying vec3 vC; varying float vSpread;
         void main() {
           vec2 p = vUv * vec2(4.6, 2.4), o = vec2(vSpread, 0.0);
-          float a = exp(-length(p - o) * 4.5) + exp(-length(p + o) * 4.5);
-          gl_FragColor = vec4(vC * a * 1.3 * smoothstep(0.5, 0.3, max(abs(vUv.x), abs(vUv.y))), 1.0);
+          float a = exp(-length(p - o) * 5.0) + exp(-length(p + o) * 5.0);
+          gl_FragColor = vec4(vC * a * smoothstep(0.5, 0.3, max(abs(vUv.x), abs(vUv.y))), 1.0);
           ${END}
         }`,
-    }), start)
-    flare.count = COUNT
-    flare.renderOrder = 6
-    this.meshes = [body, flare]
-    this.group.add(body as Mesh, flare as Mesh)
-    this.update(0, 0, { x: 0, z: 999, yaw: 0 })
+    }), ROOM * 3)
+    mesh.renderOrder = 6
+    mesh.frustumCulled = false
+    return mesh
+  }
+  /** The dark patch under every car that no shadow map gets right. */
+  private blobs() {
+    const mesh = new InstancedMesh(new PlaneGeometry(2.7, 5.4).rotateX(-Math.PI / 2).translate(0, 0.015, 0), new ShaderMaterial({
+      transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+      vertexShader: 'varying vec2 vP; void main() { vP = position.xz; gl_Position = projectionMatrix * viewMatrix * instanceMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'varying vec2 vP; void main() { vec2 q = abs(vP) - vec2(0.62, 1.95); float d = length(max(q, 0.0)); gl_FragColor = vec4(0.0, 0.0, 0.0, 0.82 * smoothstep(0.7, 0.0, d)); }',
+    }), ROOM * 3)
+    mesh.frustumCulled = false
+    return mesh
+  }
+  private lightBar() {
+    const g = new Group(), b = new Builder()
+    b.box(-0.56, 0.56, 1.2, 1.26, -0.14, 0.14, '#15161a')
+    b.box(-0.55, -0.1, 1.26, 1.36, -0.12, 0.12, '#1030ff', 1.6)
+    b.box(0.1, 0.55, 1.26, 1.36, -0.12, 0.12, '#ff1408', 1.6)
+    b.box(-0.1, 0.1, 1.26, 1.34, -0.11, 0.11, '#dfe3e8')
+    const glow = new InstancedMesh(new PlaneGeometry(1, 1), new ShaderMaterial({
+      uniforms: shared, transparent: true, depthWrite: false, blending: AdditiveBlending,
+      vertexShader: `${COMMON} varying vec2 vUv; varying vec3 vC; void main() { vUv = uv - 0.5; float s = float(gl_InstanceID) * 2.0 - 1.0; float on = step(0.5, fract(uTime * 2.6 + s * 0.25)) * step(0.35, fract(uTime * 10.4)); vC = (s < 0.0 ? vec3(0.1, 0.25, 1.0) : vec3(1.0, 0.08, 0.05)) * on * 2.0; vec4 v = viewMatrix * modelMatrix * vec4(s * 0.33, 1.32, 0.0, 1.0); v.xy += position.xy * 2.6; gl_Position = projectionMatrix * v; }`,
+      fragmentShader: `${COMMON} varying vec2 vUv; varying vec3 vC; void main() { float d = length(vUv) * 2.0; gl_FragColor = vec4(vC * (exp(-d * 6.0) + smoothstep(0.12, 0.0, d)) * smoothstep(1.0, 0.7, d), 1.0); ${END} }`,
+    }), 2)
+    glow.frustumCulled = false
+    glow.renderOrder = 7
+    g.add(b.mesh(), glow)
+    g.visible = false
+    return g
   }
 
-  /** Someone drove into car i. */
-  bump(at: Pose) {
-    for (const c of this.cars) if (c.loop && Math.hypot(c.pose.x - at.x, c.pose.z - at.z) < 5.5) { c.v = 0; c.stunned = 2.5 }
+  make(change: Partial<Other>): Other {
+    return {
+      model: Math.floor(this.rand() * 2.2), paint: pick(PAINTS, this.rand), loop: null, s: 0, v: 0, pose: { x: 0, z: 0, yaw: 0 }, roll: 0, brake: 0, waited: 0, cleared: -1, stunned: 0,
+      shift: 0, shiftTo: 0, cruise: 9.5 + this.rand() * 2.2, blink: 0, ...change,
+    }
   }
+
+  /** Cars left at the curb, inside the painted spaces. */
+  private park() {
+    const r = this.rand, near = (v: number, size: number) => Math.abs(v - Math.round(v / size) * size)
+    const add = (pose: Pose) => this.parked.push(this.make({ pose }))
+    for (const c of COLS) for (const side of [-1, 1]) for (let z = PARK_Z - 98; z < 0; z += 7) {
+      const x = c * BLOCK_X + side * 8.4
+      if (near(z, BLOCK_Z) < 27 || MID_AVENUE.some((m) => Math.abs(z - m) < 15) || !isClear(x + side * 2, z) || r() > (c === 0 ? 0.42 : 0.55)) continue
+      if (c === 0 && side > 0 && Math.abs(z - PARK_Z) < 30) continue
+      add({ x: x + (r() - 0.5) * 0.16, z: z + (r() - 0.5) * 0.9, yaw: (side > 0 ? 0 : Math.PI) + (r() - 0.5) * 0.05 })
+    }
+    for (const row of ROWS) for (const side of [-1, 1]) for (let x = -BLOCK_X + 27; x < BLOCK_X; x += 7) {
+      const z = row * BLOCK_Z + side * 8.4
+      if (near(x, BLOCK_X) < 27 || MID_STREET.some((m) => Math.abs(x - m) < 15) || !isClear(x, z + side * 2) || r() > 0.5) continue
+      add({ x: x + (r() - 0.5) * 0.9, z: z + (r() - 0.5) * 0.16, yaw: (side > 0 ? -1 : 1) * (Math.PI / 2) + (r() - 0.5) * 0.05 })
+    }
+    // Around the practice space, and outside the school
+    for (const o of NEIGHBOURS) add({ ...o })
+    for (const [z, way] of [[16.1, -1], [-9.6, 1], [-16, -1]]) add({ x: 37, z: SCHOOL.door.z + z, yaw: (way * Math.PI) / 2 })
+  }
+
+  private populate() {
+    const loops = [lap(0, 1, 0, -1), lap(-1, 0, 0, -1), lap(0, 1, -1, -2), lap(-1, 0, -1, -2), lap(0, 1, -2, -3), lap(-1, 0, -2, -3), lap(-1, 1, 0, -3), lap(-1, 0, 0, -3)]
+    for (let i = 0; i < MOVING; i++) {
+      const loop = loops[i % loops.length], n = Math.floor(i / loops.length)
+      this.cars.push(this.make({ loop, s: ((n + 0.35 + this.rand() * 0.4) / 3) * loop.path.length, v: 9 }))
+    }
+    // Nobody starts inside another car
+    const spot = (c: Other) => c.loop!.path[Math.floor(c.s) % c.loop!.path.length]
+    this.cars.forEach((c, i) => {
+      for (let k = 0; k < 60 && this.cars.slice(0, i).some((o) => Math.hypot(spot(o)[0] - spot(c)[0], spot(o)[1] - spot(c)[1]) < 14); k++) c.s += 6
+    })
+  }
+
+  /** Takes parked cars away from a stretch, and moving ones a little further along their way. */
+  clear(x: number, z: number, r: number, moving = r) {
+    for (let i = this.parked.length; i--;) if (Math.hypot(this.parked[i].pose.x - x, this.parked[i].pose.z - z) < r) this.parked.splice(i, 1)
+    for (const c of this.cars) for (let k = 0; c.loop && k < 40; k++) {
+      const p = c.loop.path[Math.floor(c.s) % c.loop.path.length]
+      if (Math.hypot(p[0] - x, p[1] - z) > moving) break
+      c.s = (c.s + 8) % c.loop.path.length
+    }
+  }
+  /** Back to an ordinary day: no events, all parked cars in their places. */
+  reset() {
+    this.works = null
+    this.obstacles = []
+    this.parked.length = 0
+    this.park()
+    for (let i = this.cars.length; i--;) if (!this.cars[i].loop?.closed) this.cars.splice(i, 1)
+    for (const c of this.cars) c.shiftTo = 0
+  }
+
+  /** Someone drove into a car. */
+  bump(at: Pose) {
+    for (const c of this.cars) if (Math.hypot(c.pose.x - at.x, c.pose.z - at.z) < 5.5) { c.v = 0; c.stunned = 2.5 }
+  }
+
+  /** Nobody sets off from a stop sign while the visitor is on the crossing. */
+  private playerMoves = false
+  private last: P2 = [0, 0]
 
   update(dt: number, time: number, player: Pose) {
+    this.playerMoves = Math.hypot(player.x - this.last[0], player.z - this.last[1]) > dt * 0.8
+    this.last = [player.x, player.z]
     for (const c of this.cars) if (c.loop) this.move(c, c.loop, dt, time, player)
+    for (let i = this.cars.length; i--;) if (this.cars[i].gone) this.cars.splice(i, 1)
     this.boxes.length = 0
-    this.cars.forEach((c, i) => {
-      this.m.makeRotationY(c.pose.yaw + Math.PI).setPosition(c.pose.x, 0, c.pose.z)
-      this.meshes[0].setMatrixAt(i, this.m)
-      if (c.loop) this.meshes[1].setMatrixAt(i, this.m)
-      if (Math.hypot(c.pose.x - player.x, c.pose.z - player.z) < 16) this.boxes.push(corners(c.pose, 0.88, 2.28, 2.28))
-    })
-    for (const m of this.meshes) m.instanceMatrix.needsUpdate = true
+    for (const list of [this.cars, this.parked]) for (const c of list) if (Math.abs(c.pose.x - player.x) < 16 && Math.abs(c.pose.z - player.z) < 16) this.boxes.push(corners(c.pose, 0.94, 2.24, 2.24))
   }
 
-  /** How far along its own path car c would meet something at p. */
-  private gap({ loop, s, pose }: Other, p: Pose) {
-    if (!loop || Math.abs(p.x - pose.x) > 22 || Math.abs(p.z - pose.z) > 22) return Infinity
-    for (let k = 3; k <= 20; k += 1.5) {
-      const [x, z] = loop.path[Math.floor(s + k) % loop.path.length]
-      if (Math.hypot(p.x - x, p.z - z) < 1.9) return k + 1.5
+  /** Hands the cars around a point to the renderer. */
+  draw(x: number, z: number) {
+    for (const b of this.bodies) b.n = 0
+    let all = 0, lit = 0
+    this.bar.visible = false
+    // The nearest come first, in case there are more than the renderer has room for
+    const seen: { c: Other; d: number }[] = []
+    for (const list of [this.cars, this.parked]) for (const c of list) {
+      const d = Math.hypot(c.pose.x - x, c.pose.z - z)
+      // A car right behind the visitor's would fill the picture
+      if (d < SEEN && d > 3.4) seen.push({ c, d })
+    }
+    seen.sort((a, b) => a.d - b.d)
+    for (const { c } of seen) {
+      const { pose } = c
+      const b = this.bodies[c.model], i = b.n
+      if (i >= ROOM) continue
+      b.n++
+      this.m.makeRotationY(pose.yaw).setPosition(pose.x, 0, pose.z)
+      b.mesh.setMatrixAt(i, this.m)
+      b.paint.setXYZW(i, c.paint.r, c.paint.g, c.paint.b, c.siren ? 1 : 0)
+      b.state.setXYZW(i, c.roll, c.brake, c.blink === 1 || c.blink === 2 ? 1 : 0, c.blink === -1 || c.blink === 2 ? 1 : 0)
+      this.blob.setMatrixAt(all++, this.m)
+      if (c.loop) this.flare.setMatrixAt(lit++, this.m)
+      if (c.siren) { this.bar.visible = true; this.bar.position.set(pose.x, 0, pose.z); this.bar.rotation.y = pose.yaw }
+    }
+    for (const b of this.bodies) { b.mesh.count = b.n; for (const a of [b.mesh.instanceMatrix, b.paint, b.state]) a.needsUpdate = true }
+    this.blob.count = all
+    this.flare.count = lit
+    this.blob.instanceMatrix.needsUpdate = this.flare.instanceMatrix.needsUpdate = true
+  }
+
+  /** How far along its own path car c would meet something at a point. */
+  private gap(c: Other, x: number, z: number, r = 1.9) {
+    const { loop, s, pose } = c
+    if (!loop || Math.abs(x - pose.x) > 24 || Math.abs(z - pose.z) > 24) return Infinity
+    const n = loop.path.length
+    for (let k = 3; k <= 21; k += 1.2) {
+      const i = Math.floor(s + k)
+      if (!loop.closed && i >= n - 1) break
+      const [ax, az] = loop.path[i % n], [bx, bz] = loop.path[(i + 1) % n], l = Math.hypot(bx - ax, bz - az) || 1
+      const px = ax + ((bz - az) / l) * c.shift, pz = az - ((bx - ax) / l) * c.shift
+      if (Math.hypot(x - px, z - pz) < r) return k + 1.2
     }
     return Infinity
   }
 
   private move(c: Other, loop: Loop, dt: number, time: number, player: Pose) {
-    const { path, stops } = loop, n = path.length
-    const at = (s: number): P2 => { const i = Math.floor(s), k = s - i, a = path[i % n], b = path[(i + 1) % n]; return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k] }
-    const fx = -Math.sin(c.pose.yaw), fz = -Math.cos(c.pose.yaw)
-    let want = 10.5
-    const [x4, z4] = at(c.s + 9)
-    const bend = Math.abs((x4 - c.pose.x) * -fz + (z4 - c.pose.z) * fx)
-    if (bend > 1) want = 6
+    const { path, stops, closed } = loop, n = path.length
+    if (!closed && c.s > n - 3) { c.gone = true; return }
+    const wrap = (i: number) => (closed ? ((i % n) + n) % n : Math.min(n - 1, Math.max(0, i)))
+    const at = (s: number): P2 => { const i = Math.floor(s), k = s - i, a = path[wrap(i)], b = path[wrap(i + 1)]; return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k] }
+    const [x0, z0] = at(c.s), [x1, z1] = at(c.s + 1), run = Math.hypot(x1 - x0, z1 - z0) || 1, fx = (x1 - x0) / run, fz = (z1 - z0) / run
+    let want = c.cruise
+    const [x4, z4] = at(c.s + 9), bend = (x4 - x0) * -fz + (z4 - z0) * fx
+    if (Math.abs(bend) > 1) want = Math.min(want, 6)
+    if (c.blink !== 2 && closed) { const [x8, z8] = at(c.s + 24), turn = (x8 - x0) * -fz + (z8 - z0) * fx; c.blink = turn > 5 ? -1 : turn < -5 ? 1 : 0 }
 
-    for (const s of stops) {
-      const gap = (s.at - (c.s + 2.3) + n) % n
-      if (gap > 26 || c.cleared === s.at) continue
-      const closed = s.lights ? signal(s.row, s.ns, time) !== 'go' && !(signal(s.row, s.ns, time) === 'slow' && gap < 7) : true
-      if (!closed) continue
+    if (!c.siren) for (const s of stops) {
+      const gap = closed ? (s.at - (c.s + 2.3) + n) % n : s.at - (c.s + 2.3)
+      if (gap > 28 || gap < -0.5 || c.cleared === s.at) continue
+      const lamp = signal(s.row, s.ns, time), working = s.lights && broken.row !== s.row
+      if (working && (lamp === 'go' || (lamp === 'slow' && gap < 7))) continue
       want = Math.min(want, Math.sqrt(Math.max(0, gap - 0.5) * 2 * 3.2))
-      if (!s.lights && gap < 1.4 && c.v < 0.5) { c.waited += dt; if (c.waited > 1.1) { c.cleared = s.at; c.waited = 0 } }
+      if (!working && gap < 1.4 && c.v < 0.5) { c.waited += dt; if (c.waited > 1.1 && !(this.playerMoves && Math.hypot(c.pose.x + fx * 13 - player.x, c.pose.z + fz * 13 - player.z) < 14.5)) { c.cleared = s.at; c.waited = 0 } }
     }
-    if (c.cleared >= 0 && ((c.s - c.cleared + n) % n) > 30 && ((c.s - c.cleared + n) % n) < 60) c.cleared = -1
+    if (c.cleared >= 0) { const past = closed ? (c.s - c.cleared + n) % n : c.s - c.cleared; if (past > 30 && past < 60) c.cleared = -1 }
 
-    // The player is a car like any other, except that everyone gives way to them.
-    want = Math.min(want, follow(this.gap(c, player)))
-    this.cars.forEach((o, i) => {
+    // Around a closed lane
+    if (this.works && closed) {
+      const w = this.works, along = w.ns ? (w.z - c.pose.z) * w.dir : (w.x - c.pose.x) * w.dir, across = w.ns ? Math.abs(c.pose.x - w.x) : Math.abs(c.pose.z - w.z)
+      c.shiftTo = across < 5 && (w.ns ? fz : fx) * w.dir > 0.9 && along < 34 && along > -14 ? 3.5 : 0
+    }
+    c.shift += Math.max(-1.9 * dt, Math.min(1.9 * dt, c.shiftTo - c.shift)) * Math.min(1, c.v / 4)
+
+    // The visitor is a car like any other, except that everyone gives way to them
+    const [px, pz] = [player.x, player.z]
+    want = Math.min(want, follow(this.gap(c, px, pz)))
+    for (const o of this.obstacles) want = Math.min(want, follow(this.gap(c, o.x, o.z, o.r + 1.1) + 2.4))
+    if (!c.siren) this.cars.forEach((o, i) => {
       if (o === c) return
-      const gap = this.gap(c, o.pose)
+      const gap = this.gap(c, o.pose.x, o.pose.z)
       // Two cars that meet at a corner both see each other. The one listed first goes.
-      if (gap < Infinity && !(o.loop && i > this.cars.indexOf(c) && this.gap(o, c.pose) < Infinity)) want = Math.min(want, follow(gap))
+      if (gap < Infinity && !(i > this.cars.indexOf(c) && this.gap(o, c.pose.x, c.pose.z) < Infinity)) want = Math.min(want, follow(gap))
     })
     c.stunned = Math.max(0, c.stunned - dt)
-    if (c.stunned) want = 0
-    c.v += Math.max(-9 * dt, Math.min(3 * dt, want - c.v))
-    c.s = (c.s + Math.max(0, c.v) * dt) % n
-    const [x, z] = at(c.s), [bx, bz] = at(c.s + 1.4 + n - 2.8), [ex, ez] = at(c.s + 1.4)
-    c.pose = { x, z, yaw: Math.atan2(-(ex - bx), -(ez - bz)) }
+    if (c.stunned || c.hold) want = 0
+    const dv = Math.max(-9 * dt, Math.min(3 * dt, want - c.v))
+    c.v = Math.max(0, c.v + dv)
+    c.brake += ((dv < -1.2 * dt || c.v < 0.2 ? 1 : 0) - c.brake) * Math.min(1, dt * 12)
+    c.roll = (c.roll - (c.v * dt) / 0.34) % (Math.PI * 2)
+    c.s = closed ? (c.s + c.v * dt) % n : c.s + c.v * dt
+    const [x, z] = at(c.s), [bx, bz] = at(c.s - 1.4), [ex, ez] = at(c.s + 1.4), l = Math.hypot(ex - bx, ez - bz) || 1, dx = (ex - bx) / l, dz = (ez - bz) / l
+    const lean = Math.max(-0.12, Math.min(0.12, (c.shiftTo - c.shift) * 0.08))
+    c.pose = { x: x + dz * c.shift, z: z - dx * c.shift, yaw: Math.atan2(-dx, -dz) + lean }
   }
 }
+
+/** The cars around the practice space. */
+export const NEIGHBOURS: Pose[] = [{ x: 8.42, z: PARK_Z - 7.3, yaw: 0.02 }, { x: 8.38, z: PARK_Z + 7, yaw: -0.015 }]

@@ -1,19 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import type { PlaceId, Ui } from '../engine/engine'
+import type { Ui } from '../engine/engine'
 import type { EngineSound } from '../engine/sound'
 import type { Scene } from '../hooks/useEngine'
 import { MiniMap } from './MiniMap'
 
-const DAY = ['Sunset', 'Dusk', 'Night', 'Morning']
-const NEXT: Record<PlaceId, string> = {
-  school: 'Follow the green line to the driving school',
-  customs: 'Next up: LA Customs, to make the car yours',
-  parking: 'Next up: parallel parking, on the right curb',
-  exam: 'Ready? Take the driving test',
-}
+const LOOK = ['Golden hour', 'Afternoon', 'Sunset', 'Night', 'Rain', 'Morning']
 
 /** Speed is written straight to the DOM: it changes every frame and React has better things to do. */
-export function Hud({ scene, ui, say }: { scene: Scene; ui: Ui; say: string | null }) {
+export function Hud({ scene, ui, say, map, onMap }: { scene: Scene; ui: Ui; say: string | null; map: boolean; onMap: () => void }) {
   const speed = useRef<HTMLSpanElement>(null)
   const root = useRef<HTMLDivElement>(null)
   const sound = useRef<EngineSound | null>(null)
@@ -30,7 +24,7 @@ export function Hud({ scene, ui, say }: { scene: Scene; ui: Ui; say: string | nu
     })
   }, [onTelemetry])
   useEffect(() => () => { sound.current?.stop(); window.speechSynthesis?.cancel() }, [])
-  // With sound on, the examiner talks.
+  // With sound on, the examiner and the instructor talk.
   useEffect(() => {
     if (!audible || !say || !window.speechSynthesis) return
     window.speechSynthesis.cancel()
@@ -51,22 +45,28 @@ export function Hud({ scene, ui, say }: { scene: Scene; ui: Ui; say: string | nu
     setAudible(true)
   }
 
-  const driving = ui.mode === 'drive'
+  const driving = ui.mode === 'drive', lesson = ui.exam.active || !!ui.drill.id
+  const arrow = (side: number, name: string, d: string) => (
+    <button type="button" className="blinker" aria-pressed={ui.blink === side} aria-label={`Signal ${name}`} onClick={() => run((g) => g.signal(side))}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg></button>
+  )
   return (
     <div className="hud" ref={root} data-mode={ui.mode}>
+      {map && <MiniMap scene={scene} waypoint={ui.waypoint} onOpen={onMap} />}
       <div className="dash">
-        {driving && <><div className="limit" aria-hidden="true"><span>Speed limit</span><b>35</b></div>
-          <p className="speed" aria-hidden="true"><span ref={speed}>0</span> mph</p></>}
+        {driving && (
+          <div className="gauges">
+            <div className="limit" aria-hidden="true"><span>Speed limit</span><b>35</b></div>
+            {arrow(1, 'left', 'M11 3 2 12l9 9v-5.500h11v-7H11z')}
+            <p className="speed" aria-hidden="true"><span ref={speed}>0</span> mph</p>
+            {arrow(-1, 'right', 'm13 3 9 9-9 9v-5.500H2v-7h11z')}
+          </div>
+        )}
         <div className="tools">
           <button type="button" className="tool" aria-pressed={audible} onClick={toggleSound}>Sound {audible ? 'on' : 'off'}</button>
-          <button type="button" className="tool" onClick={() => run((g) => g.nextDay())} aria-label={`Time of day: ${DAY[ui.day]}. Change it.`}>{DAY[ui.day]}</button>
+          {!lesson && <button type="button" className="tool" onClick={() => run((g) => g.nextLook())} aria-label={`Light: ${LOOK[ui.look]}. Change it.`}>{LOOK[ui.look]}</button>}
           {driving && <button type="button" className="tool" onClick={() => run((g) => g.cycleView())}>Camera<kbd>C</kbd></button>}
-          {driving && <button type="button" className="tool" onClick={() => run((g) => g.recover())}>Reset<kbd>R</kbd></button>}
+          {driving && <button type="button" className="tool" onClick={() => run((g) => g.recover())}>{ui.drill.id ? 'Start over' : 'Reset'}<kbd>R</kbd></button>}
         </div>
-      </div>
-      <div className="guide">
-        {driving && ui.goal && !ui.exam.active && <p>{NEXT[ui.goal]}</p>}
-        <MiniMap scene={scene} goal={ui.goal} />
       </div>
     </div>
   )

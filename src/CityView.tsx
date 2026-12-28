@@ -1,40 +1,43 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
 import { Customs } from './components/Customs'
+import { FullMap } from './components/FullMap'
 import { Hud } from './components/Hud'
+import { DrillList, DrillPanel, Errors, ExamReport, Voice } from './components/Lesson'
 import { Pads } from './components/Pads'
 import { Panel } from './components/Panel'
+import type { DrillId } from './engine/drills'
 import type { PlaceId } from './engine/engine'
 import type { SpotId } from './engine/places'
 import { useEngine } from './hooks/useEngine'
+import { addDrill, type Results } from './results'
 import { Booking, type BookingProps } from './sections/Booking'
 import { Credits } from './sections/Ending'
 import { Lessons } from './sections/Lessons'
 import { Prices } from './sections/Prices'
 import { Questions } from './sections/Questions'
-import type { Results } from './results'
 import type { PlanId } from './content'
 
-type Sheet = SpotId | 'places' | 'credits'
-interface Stop { name: string; note: string; place: PlaceId; spot?: SpotId }
+type Sheet = SpotId | 'places' | 'credits' | 'drills' | 'map'
+interface Stop { name: string; note: string; place?: PlaceId; spot?: SpotId; sheet?: Sheet }
 const STOPS: Stop[] = [
+  { name: 'Driving exam', note: 'A new route every time', place: 'exam' },
+  { name: 'Maneuvers', note: 'Seven to master, with an instructor', sheet: 'drills' },
+  { name: 'LA Customs', note: 'Paint, wheels, neon and more', place: 'customs' },
   { name: 'Prices', note: 'Walk into the school', place: 'school', spot: 'prices' },
   { name: 'Lessons', note: 'How it works, on the school wall', place: 'school', spot: 'lessons' },
   { name: 'Questions', note: 'Answers before you book', place: 'school', spot: 'questions' },
-  { name: 'LA Customs', note: 'Paint, wheels, neon and more', place: 'customs' },
-  { name: 'Parking', note: 'One space, two parked cars', place: 'parking' },
-  { name: 'Driving test', note: 'A full route with an examiner', place: 'exam' },
 ]
-const LABELS: Record<Sheet, string> = { prices: 'Prices', book: 'Book a lesson', questions: 'Questions', lessons: 'Lessons', places: 'Places', credits: '3D model credits' }
-const bumpText = (n: number) => (n === 0 ? 'no bumps' : n === 1 ? '1 bump' : `${n} bumps`)
+const LABELS: Record<Sheet, string> = { prices: 'Prices', book: 'Book a lesson', questions: 'Questions', lessons: 'Lessons', places: 'Places', credits: '3D model credits', drills: 'Maneuvers', map: 'Map' }
 
 export function CityView({ booking, onResults, onPage, onFail }: { booking: BookingProps; onResults: (change: (r: Results) => Results) => void; onPage: () => void; onFail: () => void }) {
   const [sheet, setSheet] = useState<Sheet | null>(null)
-  const { canvas, ...scene } = useEngine(setSheet as (s: SpotId) => void, onFail)
-  const { ui, status, run, onTelemetry } = scene
+  const { canvas, ...scene } = useEngine(setSheet, onFail)
+  const { ui, status, progress, run, onTelemetry } = scene
   const last = useRef<[number, number] | null>(null)
   const [moved, setMoved] = useState(false)
-  const mode = ui?.mode ?? 'intro'
-  const parking = ui?.parking, exam = ui?.exam
+  const mode = ui?.mode ?? 'drive', intro = ui?.intro ?? true
+  const exam = ui?.exam, drill = ui?.drill, report = exam?.report ?? null
+  const examining = !!exam?.active && !report
 
   const close = useCallback(() => setSheet(null), [])
   useEffect(() => run((g) => g.pause(sheet !== null)), [sheet, run])
@@ -47,14 +50,31 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
     return onTelemetry((t) => { metres += t.mph * 0.0075; if (metres > 55) setMoved(true) })
   }, [moved, onTelemetry])
 
+  const done = drill?.done ? drill : null
   useEffect(() => {
-    if (parking?.done) onResults((r) => ({ ...r, parking: { time: parking.time, bumps: parking.bumps } }))
-  }, [parking?.done, parking?.time, parking?.bumps, onResults])
+    if (done?.id && done.medal) { const { id, time, hits, medal } = done; onResults((r) => addDrill(r, id, { time, hits, medal })) }
+  }, [done, onResults])
   useEffect(() => {
-    if (exam?.result) onResults((r) => ({ ...r, test: r.test === 'pass' ? 'pass' : exam.result }))
-  }, [exam?.result, onResults])
+    if (report) onResults((r) => ({ ...r, test: r.test === 'pass' ? 'pass' : report.result }))
+  }, [report, onResults])
 
-  const go = (s: Stop) => { setSheet(null); run((g) => { g.pause(false); g.visit(s.place, s.spot) }) }
+  // M opens and closes the map
+  const canMap = !intro && !examining && !drill?.id && (mode === 'drive' || mode === 'walk') && !report
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.code !== 'KeyM' || e.repeat || e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest?.('input')) return
+      setSheet((s) => (s === 'map' ? null : s === null && canMap ? 'map' : s))
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [canMap])
+
+  const go = (s: Stop) => {
+    if (s.sheet) return setSheet(s.sheet)
+    setSheet(null)
+    run((g) => { g.pause(false); g.visit(s.place!, s.spot) })
+  }
+  const train = (id: DrillId) => { setSheet(null); run((g) => { g.pause(false); g.startDrill(id) }) }
   const book = (plan?: PlanId) => { if (plan) booking.onPlan(plan); setSheet('book') }
 
   const down = (e: PointerEvent<HTMLDivElement>) => {
@@ -70,11 +90,11 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
   }
   const up = () => { last.current = null; run((g) => g.release()) }
 
-  const serious = exam?.faults.filter((f) => f.serious).length ?? 0
-  const outside = mode === 'drive' || mode === 'walk'
+  const outside = !intro && (mode === 'drive' || mode === 'walk')
+  const say = examining ? exam!.say : drill?.id && !drill.done ? drill.say : null
 
   return (
-    <div className="city" data-scene={status} data-mode={mode} data-playing={parking?.playing || undefined}>
+    <div className="city" data-scene={status} data-mode={intro ? 'intro' : mode} data-lesson={(!intro && (examining || !!drill?.id)) || undefined}>
       <div className="backdrop"><canvas ref={canvas} aria-hidden="true" /></div>
       <div className="stage" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
       <div className="veil" data-on={ui?.veil || undefined} />
@@ -91,89 +111,63 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
       </header>
 
       <main>
-        {mode === 'intro' && (
+        {intro && (
           <section className="intro">
             <h1>Learn to drive in Los&nbsp;Angeles</h1>
-            <p>From your first turn of the wheel to passing your test, with an instructor beside you the whole way.</p>
+            <p>You’re behind the wheel and your examiner is already in the car. Drive the exam, pass, and pick up your keys at LA Customs.</p>
             <div className="actions">
-              <button type="button" className="button button-signal" disabled={status !== 'ready'} onClick={() => run((g) => g.begin())}>{status === 'ready' ? 'Take the wheel' : 'Bringing the car round'}</button>
+              <button type="button" className="button button-signal" disabled={status !== 'ready'} onClick={() => run((g) => g.begin())}>{status === 'ready' ? 'Start the exam' : `Building the city, ${progress}%`}</button>
               <button type="button" className="button button-ghost" onClick={onPage}>Read it as a page</button>
             </div>
-            <p className="intro-hint keys-only">Or just press <kbd>W</kbd> and drive</p>
+            <p className="intro-hint"><span className="keys-only">Or just press <kbd>W</kbd> and drive. </span>{status === 'ready' && <button type="button" className="text-button" onClick={() => run((g) => { g.stopExam(); g.begin() })}>Skip the exam and explore</button>}</p>
           </section>
         )}
 
-        {ui && outside && !parking?.playing && <Hud scene={scene} ui={ui} say={exam?.active && !exam.result ? exam.say : null} />}
+        {ui && outside && !report && <Hud scene={scene} ui={ui} say={say} map={canMap && mode === 'drive'} onMap={() => setSheet('map')} />}
 
-        {mode === 'drive' && !moved && !exam?.active && !parking?.playing && (
+        {outside && examining && (
+          <div className="exam-top">
+            <Voice who="examiner" text={exam!.say} />
+            <Errors count={exam!.errors} allowed={exam!.allowed} />
+            <button type="button" className="text-button exam-end" onClick={() => run((g) => g.stopExam())}>End the exam</button>
+          </div>
+        )}
+        {ui?.drill.id && outside && <DrillPanel scene={scene} ui={ui} onList={() => setSheet('drills')} />}
+
+        {outside && mode === 'drive' && !moved && !drill?.id && !report && (
           <ul className="keys keys-only">
             <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive</li>
+            <li><kbd>Q</kbd><kbd>E</kbd> Turn signals</li>
             <li><kbd>Space</kbd> Handbrake</li>
-            <li><kbd>E</kbd> Get out when stopped</li>
             <li>Drag to look around</li>
           </ul>
         )}
         {mode === 'walk' && !ui?.prompt && !sheet && <ul className="keys keys-only"><li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</li><li><kbd>Shift</kbd> Run</li><li>Mouse to look, <kbd>Esc</kbd> to free it</li></ul>}
 
-        {ui?.prompt && !sheet && !ui.veil && (
-          <button type="button" className="prompt" onClick={() => run((g) => g.act())}><kbd className="keys-only">E</kbd>{ui.prompt.text}</button>
+        {ui?.prompt && outside && !sheet && !ui.veil && !report && (
+          <button type="button" className="prompt" onClick={() => run((g) => g.act())}><kbd className="keys-only">F</kbd>{ui.prompt.text}</button>
         )}
 
-        {ui && mode === 'customs' && <Customs scene={scene} ui={ui} />}
-        {ui && outside && !sheet && !parking?.done && !exam?.result && <Pads scene={scene} walking={mode === 'walk'} />}
+        {ui && mode === 'customs' && !report && <Customs scene={scene} ui={ui} />}
+        {ui && outside && !sheet && !drill?.done && !report && <Pads scene={scene} walking={mode === 'walk'} blink={ui.blink} />}
 
-        {parking?.playing && (
-          <div className="lesson">
-            <div className="lesson-top">
-              <p className="lesson-clock"><b>{parking.time.toFixed(1)}</b> s</p>
-              <p className="lesson-bumps" data-hit={parking.bumps > 0 || undefined}>{bumpText(parking.bumps)}</p>
-              <button type="button" className="button button-ghost button-small" onClick={() => run((g) => g.stopParking())}>Leave the lesson</button>
-            </div>
-            {!parking.started && <p className="lesson-tip">Reverse along the green line into the lit space.<span className="keys-only"> Hold S, and steer with A and D.</span></p>}
-            {parking.done && (
-              <div className="result" role="status">
-                <h2>Parked</h2>
-                <p>{parking.time.toFixed(1)} seconds, {bumpText(parking.bumps)}. It’s on your learner card.</p>
-                <div className="actions">
-                  <button type="button" className="button button-signal" onClick={() => run((g) => g.stopParking())}>Keep driving</button>
-                  <button type="button" className="button button-ghost" onClick={() => run((g) => g.startParking())}>Park again</button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {exam?.active && !exam.result && (
-          <div className="examiner sign">
-            <p role="status">{exam.say}</p>
-            <div className="exam-line" aria-hidden="true"><span style={{ transform: `scaleX(${exam.progress})` }} /></div>
-            <p className="exam-marks">{exam.faults.length ? `Last mistake: ${exam.faults.at(-1)!.text}` : 'No mistakes so far'}</p>
-            <button type="button" className="text-button" onClick={() => run((g) => g.stopExam())}>End the test</button>
-          </div>
-        )}
-        {exam?.active && exam.result && (
-          <div className="result exam-result" role="status">
-            <h2>{exam.result === 'pass' ? 'You passed' : 'Not this time'}</h2>
-            <p>{exam.result === 'pass'
-              ? exam.faults.length ? `A pass with ${exam.faults.length} small mistake${exam.faults.length > 1 ? 's' : ''}. It’s on your learner card.` : 'A clean sheet. It’s on your learner card.'
-              : serious ? 'A serious mistake ends the real test as well. That’s what lessons are for.' : 'More than three small mistakes. That’s what lessons are for.'}</p>
-            {exam.faults.length > 0 && <ul>{exam.faults.map((f, i) => <li key={i} data-serious={f.serious || undefined}>{f.text}</li>)}</ul>}
-            <div className="actions">
-              <button type="button" className="button button-signal" onClick={() => { run((g) => g.stopExam()); book() }}>Book a lesson</button>
-              <button type="button" className="button button-ghost" onClick={() => run((g) => g.startExam())}>Take it again</button>
-              <button type="button" className="text-button" onClick={() => run((g) => g.stopExam())}>Keep driving</button>
-            </div>
-          </div>
+        {report && !sheet && (
+          <ExamReport
+            report={report} allowed={exam!.allowed} done={mode === 'customs' ? 'Customize the car' : 'Drive on'}
+            onDone={() => run((g) => g.stopExam())} onAgain={() => run((g) => g.startExam())} onBook={() => book()}
+          />
         )}
       </main>
 
       {sheet && (
-        <Panel key={sheet} label={LABELS[sheet]} wide={sheet === 'prices' || sheet === 'book'} onClose={close}>
+        <Panel key={sheet} label={LABELS[sheet]} wide={sheet === 'prices' || sheet === 'book' || sheet === 'map'} onClose={close}>
           {sheet === 'prices' && <Prices onPick={book} />}
           {sheet === 'book' && <Booking {...booking} />}
           {sheet === 'questions' && <Questions />}
           {sheet === 'lessons' && <Lessons />}
           {sheet === 'credits' && <Credits />}
+          {sheet === 'drills' && <DrillList results={booking.results} onPick={train} />}
+          {sheet === 'map' && <FullMap scene={scene} waypoint={ui?.waypoint ?? null} onClose={close} />}
           {sheet === 'places' && (
             <div className="places">
               <h2>Where to?</h2>

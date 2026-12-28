@@ -32,20 +32,23 @@ export const CUSTOMS = {
   spot: { x: 42.5, z: -295 },
 }
 export const PARK_Z = -500
-export const EXAM_START = { x: 5.35, z: -152, yaw: 0 }
 export const START = { x: 1.85, z: -14, yaw: 0 }
+/** The practice yard, across the avenue from the school. */
+export const YARD = { lot: rect(-74, -15.5, -146, -62), gate: rect(-16, -9, -112, -98) }
 
-/** Where the reviews stand: x, z, and which way the board is turned. */
+/** Where the reviews stand, on the low roofs along the main avenue: x, z, and which way the board is turned. */
 export const BOARDS: { x: number; z: number; yaw: number }[] = [
-  { x: 11.6, z: -176, yaw: -0.42 }, { x: -11.2, z: -262, yaw: 0.42 }, { x: 11.6, z: -346, yaw: -0.42 }, { x: -11.2, z: -556, yaw: 0.42 },
+  { x: 19, z: -172, yaw: -0.5 }, { x: -19, z: -270, yaw: 0.5 }, { x: 19, z: -346, yaw: -0.5 }, { x: -19, z: -556, yaw: 0.5 },
 ]
 
-/** Stretches of roadside with no palms, lamps or shops. */
+/** Stretches of roadside with no trees, lamps or shops. */
 export const CLEAR: { r: Rect; tall: boolean }[] = [
   { r: rect(8, 72, -142, -78), tall: true },
-  { r: rect(8, 20, -78, -12), tall: false },
-  { r: rect(8, 60, -312, -278), tall: true },
-  ...BOARDS.map((b) => ({ r: rect(b.x - 7, b.x + 7, b.z - 5, b.z + 25), tall: false })),
+  { r: rect(8, 12.6, -78, -12), tall: false },
+  { r: rect(-76, -8, -148, -60), tall: true },
+  { r: rect(8, 60, -308, -282), tall: true },
+  { r: rect(8, 14, -340, -262), tall: false },
+  ...BOARDS.map((b) => ({ r: rect(b.x - 8, b.x + 8, b.z - 2, b.z + 24), tall: false })),
 ]
 export const isClear = (x: number, z: number, tall = false) => !CLEAR.some((c) => (c.tall || !tall) && inside(c.r, x, z))
 
@@ -53,31 +56,49 @@ const ROADS: Rect[] = [
   ...COLS.map((c) => rect(c * BLOCK_X - REACH, c * BLOCK_X + REACH, NORTH - REACH, REACH)),
   ...ROWS.map((r) => rect(-BLOCK_X - REACH, BLOCK_X + REACH, r * BLOCK_Z - REACH, r * BLOCK_Z + REACH)),
 ]
-export const DRIVABLE: Rect[] = [...ROADS, SCHOOL.lot, CUSTOMS.apron]
+/** Level places next to the street where a car may go as well. */
+export const LOTS: Rect[] = [SCHOOL.lot, CUSTOMS.apron, YARD.lot, YARD.gate]
+export const DRIVABLE: Rect[] = [...ROADS, ...LOTS]
 export const BAY_FLOOR = rect(26, 47, -298.6, -291.4)
 
 export const onRoad = (x: number, z: number, m = 0) => {
   const [dx, dz] = offset(x, z)
   return (Math.abs(dx) < STREET + m && z < STREET + m && z > NORTH - STREET - m) || (Math.abs(dz) < STREET + m && Math.abs(x) < BLOCK_X + STREET + m)
 }
-const clampRound = (v: number, a: number, b: number) => Math.min(b, Math.max(a, Math.round(v)))
+export const clampRound = (v: number, a: number, b: number) => Math.min(b, Math.max(a, Math.round(v)))
 /** Distance to the nearest avenue and the nearest street. */
 export const offset = (x: number, z: number): P2 => [x - clampRound(x / BLOCK_X, -1, 1) * BLOCK_X, z - clampRound(z / BLOCK_Z, -3, 0) * BLOCK_Z]
 
+/** Crossings for people halfway along every stretch of street, away from the corners. */
+export const MID_AVENUE = [-60, -260, -460], MID_STREET = [-80, 80]
+export interface Zebra { x: number; z: number; ns: boolean }
+export const ZEBRAS: Zebra[] = [
+  ...COLS.flatMap((c) => MID_AVENUE.map((z) => ({ x: c * BLOCK_X, z, ns: true }))),
+  ...ROWS.flatMap((r) => MID_STREET.map((x) => ({ x, z: r * BLOCK_Z, ns: false }))),
+]
 /* ----------------------------------------------------------------- signals */
 
 export type Lamp = 'go' | 'slow' | 'stop'
-const CYCLE = 26
+const CYCLE = 30
+/** A crossing whose lights have failed blinks red on all sides, and works like a stop sign. */
+export const broken = { row: 9 }
 /** Lights stand along the main avenue. Every other crossing has stop signs. */
 export function signal(row: number, northSouth: boolean, time: number): Lamp {
-  const t = (((time + row * 7 + (northSouth ? 0 : 13)) % CYCLE) + CYCLE) % CYCLE
-  return t < 9.5 ? 'go' : t < 12 ? 'slow' : 'stop'
+  const t = (((time + row * 7 + (northSouth ? 0 : 15)) % CYCLE) + CYCLE) % CYCLE
+  return t < 11.5 ? 'go' : t < 14 ? 'slow' : 'stop'
 }
+/** People may set off across an avenue just after the lights along the street turn green, and the other way round. */
+export const walkSign = (row: number, acrossAvenue: boolean, time: number) => {
+  const t = (((time + row * 7 + (acrossAvenue ? 15 : 0)) % CYCLE) + CYCLE) % CYCLE
+  return t < 2.5
+}
+/** How high the ground is for someone on foot. */
+export const floorAt = (x: number, z: number) => (onRoad(x, z) || LOTS.some((r) => inside(r, x, z)) || inside(SCHOOL.hall, x, z, 0.4) || inside(CUSTOMS.hall, x, z, 0.4) || inside({ ...SCHOOL.hall, x0: 9 }, x, z) ? 0 : 0.14)
 
 /* ------------------------------------------------------------------ routes */
 
 export type Node = [col: number, row: number]
-const at = ([c, r]: Node): P2 => [c * BLOCK_X, r * BLOCK_Z]
+export const at = ([c, r]: Node): P2 => [c * BLOCK_X, r * BLOCK_Z]
 export interface Leg { from: P2; to: P2; lane?: number; laneEnd?: number }
 
 /** Joins straight legs in their lanes with rounded corners, sampled about every metre. */
@@ -115,46 +136,65 @@ export function layRoute(points: P2[], lanes: [number, number][]): P2[] {
   return out
 }
 
-const INNER = 1.85, OUTER = 5.35
+const INNER = 1.85
+export const OUTER = 5.35
+
+/** The spot on the street nearest to a point, in the lane that passes it. */
+export function curbside(x: number, z: number): { x: number; z: number; ns: boolean; dir: number } {
+  const [dx, dz] = offset(x, z), ns = Math.abs(dx) < Math.abs(dz) ? z < 16 && z > NORTH - 16 : !(Math.abs(x) < BLOCK_X + 16)
+  const away = (v: number, size: number, lo: number, hi: number) => {
+    const w = Math.min(hi - 20, Math.max(lo + 20, v)), o = w - Math.round(w / size) * size
+    return Math.abs(o) < 20 ? w - o + (Math.sign(o) || 1) * 20 : w
+  }
+  if (ns) { const s = Math.sign(dx) || 1; return { x: x - dx + s * OUTER, z: away(z, BLOCK_Z, NORTH, 0), ns, dir: -s } }
+  const s = Math.sign(dz) || 1
+  return { x: away(x, BLOCK_X, -BLOCK_X, BLOCK_X), z: z - dz + s * OUTER, ns, dir: s }
+}
 
 /** The way along the streets from a car to a point beside a street, keeping right. */
-export function findRoute(x: number, z: number, yaw: number, goal: { x: number; z: number }): P2[] {
-  const [dx, dz] = offset(x, z)
-  const alongNS = Math.abs(dx) < Math.abs(dz)
-  const fx = -Math.sin(yaw), fz = -Math.cos(yaw)
+export function findRoute(x: number, z: number, yaw: number, to: { x: number; z: number }): P2[] {
+  const goal = curbside(to.x, to.z), [gx, gz] = offset(goal.x, goal.z)
+  const [dx, dz] = offset(x, z), alongNS = Math.abs(dx) < Math.abs(dz), fx = -Math.sin(yaw), fz = -Math.cos(yaw)
   const col = clampRound(x / BLOCK_X, -1, 1), row = clampRound(z / BLOCK_Z, -3, 0)
-  // All goals stand on the main avenue.
-  const goalCentre: P2 = [0, goal.z]
-  if (alongNS && col === 0 && (goal.z - z) * fz > 0 && Math.abs(fz) > 0.3) return layRoute([[0, z], goalCentre], [[clampLane(dx * -Math.sign(fz)), goal.x]])
-  const ahead: Node = alongNS
-    ? [col, Math.min(0, Math.max(-3, fz < 0 ? Math.floor(z / BLOCK_Z) : Math.ceil(z / BLOCK_Z)))]
-    : [Math.min(1, Math.max(-1, fx < 0 ? Math.floor(x / BLOCK_X) : Math.ceil(x / BLOCK_X))), row]
-  const start: P2 = alongNS ? [col * BLOCK_X, z] : [x, row * BLOCK_Z]
-  // The goal is on the northbound side, so arrive from the crossing south of it.
-  const last: Node = [0, Math.min(0, Math.ceil(goal.z / BLOCK_Z))]
+  const goalCentre: P2 = goal.ns ? [goal.x - gx, goal.z] : [goal.x, goal.z - gz], way: P2 = goal.ns ? [0, goal.dir] : [goal.dir, 0]
   const heading: P2 = alongNS ? [0, Math.sign(fz) || -1] : [Math.sign(fx) || 1, 0]
+  const start: P2 = alongNS ? [col * BLOCK_X, z] : [x, row * BLOCK_Z]
+  const lane = clampLane(alongNS ? dx * -heading[1] : dz * heading[0])
+  // Already on the right street, and it lies ahead
+  const before = goal.ns ? alongNS && start[0] === goalCentre[0] && (goal.z - z) * goal.dir : !alongNS && start[1] === goalCentre[1] && (goal.x - x) * goal.dir
+  if (typeof before === 'number' && before > 0 && heading[0] === way[0] && heading[1] === way[1]) {
+    const step = goal.ns ? BLOCK_Z : BLOCK_X, a = goal.ns ? z : x, b = goal.ns ? goal.z : goal.x
+    if (Math.floor(a / step) === Math.floor(b / step)) return layRoute([start, goalCentre], [[lane, OUTER]])
+  }
+  const next = (v: number, d: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, d < 0 ? Math.floor(v) : Math.ceil(v)))
+  const ahead: Node = alongNS ? [col, next(z / BLOCK_Z, heading[1], -3, 0)] : [next(x / BLOCK_X, heading[0], -1, 1), row]
+  // The last crossing is the one just before the goal, seen in the direction of travel
+  const last: Node = goal.ns
+    ? [Math.round(goalCentre[0] / BLOCK_X), next(goal.z / BLOCK_Z, -goal.dir, -3, 0)]
+    : [next(goal.x / BLOCK_X, -goal.dir, -1, 1), Math.round(goalCentre[1] / BLOCK_Z)]
 
-  // Breadth first over (crossing, heading). U-turns are not allowed.
-  type State = { n: Node; h: P2; path: Node[] }
-  const queue: State[] = [{ n: ahead, h: heading, path: [ahead] }], seen = new Set<string>()
+  // Shortest first over (crossing, heading). U-turns are not allowed.
+  type State = { n: Node; h: P2; path: Node[]; d: number }
+  const queue: State[] = [{ n: ahead, h: heading, path: [ahead], d: 0 }], seen = new Set<string>()
   let found: Node[] = [ahead]
   while (queue.length) {
-    const s = queue.shift()!
-    if (s.n[0] === last[0] && s.n[1] === last[1] && s.h[1] <= 0) { found = s.path; break }
+    queue.sort((a, b) => a.d - b.d)
+    const s = queue.shift()!, key = `${s.n}|${s.h}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    if (s.n[0] === last[0] && s.n[1] === last[1] && s.h[0] * way[0] + s.h[1] * way[1] >= 0) { found = s.path; break }
     for (const h of [s.h, [-s.h[1], s.h[0]], [s.h[1], -s.h[0]]] as P2[]) {
-      const n: Node = [s.n[0] + h[0], s.n[1] + h[1]], key = `${n}|${h}`
-      if (Math.abs(n[0]) > 1 || n[1] > 0 || n[1] < -3 || seen.has(key)) continue
-      seen.add(key)
-      queue.push({ n, h, path: [...s.path, n] })
+      const n: Node = [s.n[0] + h[0], s.n[1] + h[1]]
+      if (Math.abs(n[0]) > 1 || n[1] > 0 || n[1] < -3) continue
+      queue.push({ n, h, path: [...s.path, n], d: s.d + (h[0] ? BLOCK_X : BLOCK_Z) })
     }
   }
-  const points: P2[] = [start, ...found.map(at), goalCentre]
-  return layLanes(points, goal.x)
+  return layLanes([start, ...found.map(at), goalCentre], OUTER, lane)
 }
 const clampLane = (v: number) => Math.min(5.6, Math.max(1.6, v))
 
 /** Picks lanes: inner before a left turn, outer otherwise. Drops crossings that are passed straight. */
-export function layLanes(points: P2[], endLane: number): P2[] {
+export function layLanes(points: P2[], endLane: number, startLane?: number): P2[] {
   const bends = points.filter((p, i) => {
     if (!i || i === points.length - 1) return true
     const a = points[i - 1], b = points[i + 1]
@@ -166,12 +206,10 @@ export function layLanes(points: P2[], endLane: number): P2[] {
   }
   const lanes = bends.slice(1).map((_, i): [number, number] => {
     const before = i ? turnAfter(i - 1) : 0, after = turnAfter(i)
-    return [before < 0 ? INNER : OUTER, i === bends.length - 2 ? endLane : after < 0 ? INNER : OUTER]
+    return [i === 0 && startLane !== undefined ? startLane : before < 0 ? INNER : OUTER, i === bends.length - 2 ? endLane : after < 0 ? INNER : OUTER]
   })
   return layRoute(bends, lanes)
 }
-
-export const EXAM_ROUTE = () => layLanes([[0, EXAM_START.z], at([0, -1]), at([1, -1]), at([1, -2]), at([0, -2]), [0, PARK_Z - 8]], 5.35)
 
 /** Index of the nearest point, searching forward from `from`. */
 export function nearest(path: P2[], x: number, z: number, from = 0, span = path.length): [index: number, distance: number] {

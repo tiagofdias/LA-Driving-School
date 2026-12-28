@@ -1,7 +1,9 @@
 import { BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial } from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { seeded } from './build'
-import { FLOOR, T, tile, Walls, type Facades, facadeMaterial } from './buildings'
-import { skyline } from './landmarks'
+import { T, Walls, type Facades, facadeMaterial } from './buildings'
+import { dress, roofOf, type Tower } from './downtown'
+import { crown, skyline } from './landmarks'
 import { buildSign } from './letters'
 import { world } from './materials'
 
@@ -47,35 +49,26 @@ function hills() {
   }))
 }
 
-/** Where the famous towers stand: no plain one may hide them. */
-const LANDMARKS = [[-470, -1010, 60], [-590, -1040, 65], [-330, -900, 90], [-415, -880, 75]]
-
-function towers(facades: Facades) {
-  const rand = seeded(77), walls = new Walls(), layers = [T.glass, T.ribbon, T.office, T.glass, T.fins, T.slab]
-  const top: number[] = [], topIndex: number[] = []
-  for (let i = 0; i < 64; i++) {
-    const u = (rand() + rand() + rand()) / 3 - 0.5, v = rand() - 0.5, core = Math.exp(-u * u * 30)
-    const w = 9 + Math.floor(rand() * 5), d = 8 + Math.floor(rand() * 4), x = -560 + u * 980 + v * 160, z = -1130 + v * 340
-    if (LANDMARKS.some(([a, b, r]) => Math.hypot(x - a, z - b) < r)) continue
-    const floors = Math.floor(14 + core * (16 + rand() * 46))
-    let y0 = -4, W = w, D = d
-    const layer = layers[i % layers.length], tone = 0.95 + rand() * 0.9, tint = [tone, tone * (0.94 + rand() * 0.06), tone * (0.86 + rand() * 0.16)]
-    // Taller ones step back once or twice
-    for (let part = 0; part < (floors > 40 ? 3 : 1); part++) {
-      const n = floors > 40 ? Math.floor(floors * [0.62, 0.26, 0.12][part]) : floors, hx = W * 2, hz = D * 2, y1 = y0 + n * FLOOR
-      const c = [[x - hx, z + hz], [x + hx, z + hz], [x + hx, z - hz], [x - hx, z - hz]]
-      for (let s = 0; s < 4; s++) { const a = c[s], b = c[(s + 1) % 4]; walls.quad(a[0], a[1], b[0], b[1], y0, y1, ((s % 2 ? D : W) * 4) / tile(layer)[0], n / tile(layer)[1], layer, tint, i) }
-      const t = top.length / 3
-      for (const [cx, cz] of c) top.push(cx, y1, cz)
-      topIndex.push(t, t + 1, t + 2, t, t + 2, t + 3)
-      y0 = y1; W = Math.max(3, W - 3); D = Math.max(3, D - 2)
+/** The real downtown of Los Angeles. Where the ground rises, the towers stand on it. */
+function towers(facades: Facades, list: Tower[]) {
+  const rand = seeded(77), walls = new Walls(), layers = [T.glass, T.ribbon, T.office, T.glass, T.fins, T.slab], roofs: BufferGeometry[] = [], extra: Mesh[] = []
+  list.forEach((tower, i) => {
+    const x = tower.walls[0] * 0.05, z = tower.walls[1] * 0.05, sink = 4 - Math.max(0, hill(x, z)) * 0.8
+    // The tallest is white granite, the others are glass, bronze and concrete
+    const best = tower.height > 300, tone = 1.2 + rand() * 1.7
+    dress(tower, walls, 0, 0, best ? T.slab : layers[i % layers.length], best ? [2.5, 2.4, 2.2] : [tone, tone * (0.94 + rand() * 0.06), tone * (0.86 + rand() * 0.16)], i, sink)
+    if (best) {
+      // The middle of its highest walls
+      const w = tower.walls, top: number[][] = []
+      for (let k = 0; k < w.length; k += 6) if (w[k + 5] * 0.05 > tower.height - 1) top.push([w[k], w[k + 1]], [w[k + 2], w[k + 3]])
+      const middle = (axis: number) => (Math.min(...top.map((p) => p[axis])) + Math.max(...top.map((p) => p[axis]))) * 0.025
+      extra.push(crown(middle(0), tower.height - sink, middle(1), 15))
     }
-  }
-  const roof = new BufferGeometry()
-  roof.setAttribute('position', new BufferAttribute(new Float32Array(top), 3))
-  roof.setIndex(topIndex)
+    if (tower.roof.length) roofs.push(roofOf(tower, 0, 0, sink))
+  })
+  const roof = mergeGeometries(roofs)
   roof.computeVertexNormals()
-  return [walls.mesh(facadeMaterial(facades, 0.42)), new Mesh(roof, world(new MeshStandardMaterial({ color: '#6a6762', roughness: 1 }), 'tower-roof', { air: 0.42, dry: true }))]
+  return [...extra, walls.mesh(facadeMaterial(facades, 0.42)), new Mesh(roof, world(new MeshStandardMaterial({ color: '#6a6762', roughness: 1 }), 'tower-roof', { air: 0.42, dry: true }))]
 }
 
 const NAMES = ['LOS ANGELES', 'HOLLYWOOD']
@@ -86,11 +79,11 @@ export class Backdrop {
   readonly group = new Group()
   private readonly sign: Mesh
   private name = 0
-  constructor(facades: Facades) {
+  constructor(facades: Facades, downtown: Tower[]) {
     const sign = this.sign = new Mesh(letters(NAMES[0]),
       world(new MeshStandardMaterial({ color: '#f4f2ea', roughness: 0.8 }), 'letters', { air: 0.24, dry: true, light: 'totalEmissiveRadiance += vec3(1.0, 0.95, 0.86) * max(N.z, 0.0) * uNight * 0.75;' }),
     )
-    this.group.add(hills(), sign, skyline(facades, hill), ...towers(facades))
+    this.group.add(hills(), sign, skyline(facades, hill), ...towers(facades, downtown))
     this.group.traverse((m) => { m.frustumCulled = false; m.castShadow = m.receiveShadow = false })
   }
   rename() {

@@ -2,6 +2,7 @@ import {
   BufferAttribute, BufferGeometry, DataArrayTexture, Group, InstancedBufferAttribute, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshStandardMaterial, RepeatWrapping, SRGBColorSpace, Vector2, Vector3, type WebGLRenderer,
 } from 'three'
 import { Builder, canvas, fitText, pick, place, printed, seeded } from './build'
+import { dress, roofOf, type Tower } from './downtown'
 import { BLOCK_X, BLOCK_Z, BOARDS, CLEAR, NORTH, type Rect } from './map'
 import { world } from './materials'
 
@@ -148,7 +149,7 @@ export function facadeMaterial([color, shape]: Facades, air = 1, deep = false) {
       // Streets leave their mark low on the walls and under the roof
       float grime = texture2D(tNoise, vec2(vF.x * 0.6 + vF.w * 0.37, vW.y * 0.07)).r;
       wall *= 0.8 + 0.34 * grime * smoothstep(-0.4, 1.4, vW.y);
-      diffuseColor.rgb = mix(wall, mix(vec3(0.32, 0.37, 0.4), facade.rgb * 2.2, photo), pane);
+      diffuseColor.rgb = mix(wall, mix(vec3(0.32, 0.37, 0.4), facade.rgb * 1.6 * (0.6 + 0.5 * vT) + vec3(0.05, 0.065, 0.08), photo), pane);
       diffuseColor.rgb = mix(diffuseColor.rgb, facade.rgb, room * (1.0 - pane) * (1.0 - photo));`,
     surface: 'roughnessFactor = mix(relief.b, 0.045, pane); metalnessFactor = pane * 0.42 + (relief.b > 0.4 && relief.b < 0.5 ? 0.5 : 0.0);',
     normal: /* glsl */ `
@@ -180,10 +181,10 @@ export class Walls {
   private readonly index: number[] = []
 
   /** An upright rectangle from a to b, seen with a on the left. Counts tiles from the left and from the bottom. */
-  quad(ax: number, az: number, bx: number, bz: number, y0: number, y1: number, across: number, up: number, layer: number, tint: number[], id: number, from = 0) {
+  quad(ax: number, az: number, bx: number, bz: number, y0: number, y1: number, across: number, up: number, layer: number, tint: number[], id: number, from = 0, low = 0) {
     const l = Math.hypot(bx - ax, bz - az), nx = -(bz - az) / l, nz = (bx - ax) / l, v = this.p.length / 3
     this.p.push(ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y1, az)
-    for (const [u, w] of [[from, 0], [from + across, 0], [from + across, up], [from, up]]) { this.n.push(nx, 0, nz); this.tint.push(...tint); this.face.push(u, w, layer, id) }
+    for (const [u, w] of [[from, low], [from + across, low], [from + across, low + up], [from, low + up]]) { this.n.push(nx, 0, nz); this.tint.push(...tint); this.face.push(u, w, layer, id) }
     this.index.push(v, v + 1, v + 2, v, v + 2, v + 3)
   }
   mesh(material: MeshStandardMaterial) {
@@ -339,7 +340,7 @@ const AWNING = ['#8a2620', '#1f4a3f', '#27406b', '#b5762a', '#2a2a2e', '#7a3f5c'
 
 interface Side { north: boolean; south: boolean; east: boolean; west: boolean }
 
-export function createBuildings(facades: Facades, solids: Rect[]) {
+export function createBuildings(facades: Facades, solids: Rect[], towers: Tower[]) {
   const rand = seeded(20413), group = new Group(), relief = new Relief(), material = facadeMaterial(facades), names = printed(nameSheet(), 0.9)
   const cells = new Map<string, { walls: Walls; trim: Builder; names: Names; named: boolean }>()
   const cell = (x: number, z: number) => {
@@ -439,6 +440,29 @@ export function createBuildings(facades: Facades, solids: Rect[]) {
     if (rand() < 0.4) b.rod(inner(r.x0, r.x1), top, inner(r.z0, r.z1), 0.03, 3 + rand() * 3, '#8c9094')
   }
 
+  /** A real tower, with our windows on its walls. */
+  const real = (tower: Tower, x: number, z: number) => {
+    const [w, d] = tower.half, r = { x0: x - w, x1: x + w, z0: z - d, z1: z + d }, top = tower.height
+    if (CLEAR.some(({ r: c, tall }) => tall && r.x1 > c.x0 && r.x0 < c.x1 && r.z1 > c.z0 && r.z0 < c.z1)) return
+    const { walls, trim: b } = cell(x, z)
+    id++
+    solids.push(r)
+    const layer = pick(TALL, rand), light = layer === T.glass ? 1.2 : 1.5 + rand() * 0.9
+    dress(tower, walls, x, z, layer, pick(STONE, rand).map((v) => v * light), id)
+    b.home()
+    const g = roofOf(tower, x, z)
+    g.computeVertexNormals()
+    b.add(g, '#8d8a85')
+    // Machines on the highest roof
+    const p = g.getAttribute('position')
+    for (let i = 0, left = 3; i < p.count && left; i += 3) {
+      if (p.getY(i) < top - 0.5) continue
+      const mx = (p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3, mz = (p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3, h = 1.2 + rand() * 2
+      b.box(mx - 1.6, mx + 1.6, top, top + h, mz - 1.2, mz + 1.2, '#a9adb0', { rough: 0.5, metal: 0.4 })
+      left--
+    }
+  }
+
   const LOW = [T.wide, T.pair, T.long, T.spanish, T.deco, T.arch, T.loft, T.slim, T.wide, T.spanish], TALL = [T.grid, T.glass, T.ribbon, T.fins, T.office, T.slab]
   /** Buildings shoulder to shoulder along a street. `north` lines run in z, the others in x. */
   const line = (north: boolean, face: number, out: number, from: number, to: number, depth: number, storeys: () => number) => {
@@ -462,6 +486,8 @@ export function createBuildings(facades: Facades, solids: Rect[]) {
       s += w
     }
   }
+  /** Which towers stand along the outer avenues, per block from south to north. */
+  const OUTER = [[[3, 6, 9], [17, 19, 18], [1, 0, 2]], [[12, 20, 16], [4, 10, 5], [14, 7, 8]]]
   const low = () => Math.floor(rand() * 3.4), mid = () => 1 + Math.floor(rand() * 4), high = () => 3 + Math.floor(rand() * rand() * 12)
   const S = 15.2
   for (const c of [0, 1]) for (const k of [0, 1, 2]) {
@@ -471,10 +497,11 @@ export function createBuildings(facades: Facades, solids: Rect[]) {
     line(true, x1 - S, -1, z0 + S, z1 - S, 14, c === 1 ? mid : low)
     line(false, z1 - S, -1, x0 + S + 16, x1 - S - 16, 13, mid)
     line(false, z0 + S, 1, x0 + S + 16, x1 - S - 16, 13, mid)
+    // Behind the shops stand real towers from downtown. Next to the main avenue they are low, so the skyline shows above them
     for (let i = 0; i < 6; i++) {
-      const w = 16 + rand() * 9, x = x0 + 56 + (i % 2) * 30 + rand() * 6, z = z1 - 48 - Math.floor(i / 2) * 38 - rand() * 8
-      const f = c === 0 ? 5 + Math.floor(rand() * rand() * 16) : 2 + Math.floor(rand() * 5)
-      building({ x0: x - w / 2, x1: x + w / 2, z0: z - w / 2, z1: z + w / 2 }, f, f > 5 ? pick(TALL, rand) : pick(LOW, rand), { north: true, south: true, east: true, west: true }, false)
+      const row = Math.floor(i / 2), outer = i % 2 === c
+      const at = outer ? OUTER[c][k][row] : 21 + ((row * 5 + k * 11 + c * 4) % (towers.length - 21))
+      real(towers[at], x0 + BLOCK_X / 2 + (i % 2 ? 25 : -25), z1 - 53 - row * 47)
     }
   }
   // Across the outer streets the city goes on

@@ -5,6 +5,7 @@ const CreditList = () => (
   <>
     <ul>{FLEET.map((v) => <li key={v.id}><a href={v.credit.url}>{v.name}</a> by {v.credit.author}, {v.credit.licence}{v.paintable && ', customized'}</li>)}</ul>
     <ul>
+      <li><a href="https://sketchfab.com/3d-models/downtown-los-angeles-4b1be5196c0d44e39cf86aebcaf099d8">Downtown Los Angeles</a> by <a href="https://sketchfab.com/ztrztr3">ztrztr</a>, the towers and the skyline, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, cut out, moved and given new walls</li>
       <li><a href="https://github.com/microsoft/Microsoft-Rocketbox">Microsoft Rocketbox</a>, the people and how they move, MIT license</li>
       <li><a href="https://github.com/dgreenheck/ez-tree">EZ-Tree</a> by Daniel Greenheck, the street trees, MIT license</li>
       <li><a href="https://polyhaven.com/models">Poly Haven</a>, the furniture, tools and street furniture, CC0</li>

@@ -7,7 +7,7 @@ import { world } from './materials'
 import type { Obstacle } from './traffic'
 
 const turnTo = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a))
-const FEMALE = /^(w\d|instructor|desk)$/
+const FEMALE = /^(w\d+|medic|instructor|desk)$/
 
 /** Someone in the city: a body, its clothes and what it is doing. Yaw 0 looks north, like the cars. */
 export class Person {
@@ -138,7 +138,7 @@ export class People {
     for (const p of [this.examiner, this.instructor, this.driver]) p.object.visible = false
 
     this.active = walkers
-    const roles: Role[] = ['w1', 'm1', 'w2', 'm2', 'm3', 'w4', 'm4', 'w3', 'm5', 'm6', 'm7', 'w2', 'm1', 'w4']
+    const roles: Role[] = ['w1', 'm1', 'w2', 'm2', 'm3', 'w4', 'm4', 'w3', 'm5', 'm6', 'm7', 'w5', 'm8', 'w6', 'm9', 'w7', 'm10', 'w8', 'm11', 'w9', 'm12', 'w10', 'm13', 'medic', 'guard']
     for (let i = 0; i < walkers; i++) {
       const role = roles[i % roles.length]
       this.walkers.push({ role, who: this.hire(role), from: 0, to: 0, kind: 'pavement', row: 0, col: 0, side: 0, pace: 1.3, waiting: false, rest: 0 })
@@ -176,7 +176,9 @@ export class People {
     post('instructor', 53.6, -97.6, Math.PI * 0.8, 'talk')
     post('w3', 54.9, -99.4, -Math.PI * 0.25, 'idle')
     post('m6', 52.6, -100.2, Math.PI * 0.02, 'look')
-    for (const [role, x] of [['w1', 54.3], ['m5', 55.2]] as const) { const p = post(role, x, -116.2, Math.PI, 'sit'); p.y = 0.02; p.place(x, -116.1, Math.PI) }
+    for (const [role, x] of [['w6', 53.3], ['m9', 55.3]] as const) { const p = post(role, x, -103.7, 0, 'sit'); p.y = 0.02; p.place(x, -103.7, 0) }
+    // Theory class
+    for (const [role, z] of [['m10', -122.3], ['w8', -119.3]] as const) { const p = post(role, 61.78, z, -Math.PI / 2, 'sit'); p.y = 0.02; p.place(61.78, z, -Math.PI / 2) }
     post('mechanic', 39.6, -287.4, Math.PI * 0.85, 'look')
     post('m4', 50.6, -300.6, -Math.PI * 0.3, 'phone')
   }

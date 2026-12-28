@@ -52,6 +52,23 @@ const MODELS = [
     wheel: (_, mat) => /^(tire|rimbolts|rimcrcle|rimlogo|rimstar)$/.test(mat),
     ratio: 1, error: 0, texture: 1024,
   },
+  {
+    in: 'porsche.glb', out: 'porsche.glb', yaw: 2, length: 4.5,
+    wheel: (node, mat) => /Cylinder\.00[01]_/.test(node) && mat !== 'Material.001', paint: (mat) => mat === 'paint', rims: /^silver$/,
+    // It comes with its own number plate, right where ours goes
+    drop: /^(license|logo)$/, ratio: 0.42, error: 0.0015, texture: 512, tune: (mat) => (mat === 'paint' ? [0.8, 0.0004] : null),
+  },
+  {
+    in: 'ghost.glb', out: 'ghost.glb', yaw: 2, length: 5.4, level: true,
+    wheel: (_, mat) => /^(wheel_rubber|rim)_shad$/.test(mat), paint: (mat) => mat === 'primary_paint_shad', rims: /^rim_shad$/, colors: { ext_chrome_shad: [0.72, 0.73, 0.75] },
+    ratio: 0.45, error: 0.0015, texture: 512, tune: (mat) => (/^int_/.test(mat) ? [0.2, 0.005] : mat === 'paint' ? [0.9, 0.0003] : null),
+  },
+  {
+    in: 'CarConcept.glb', out: 'concept.glb', yaw: 2, length: 4.6,
+    wheel: (node) => /Wheel/.test(node) && !/Brake|Interior/.test(node), paint: (mat) => /^Paint 1/.test(mat), rims: /^Rim1$/,
+    // The logos of its makers are not part of the licence
+    drop: /^License$/, colors: { Tireside: [0.012, 0.012, 0.013] }, smooth: /^(Tireside|paint)$/, ratio: 0.3, error: 0.002, texture: 512, tune: (mat) => (/^(Hardware|Mechanical|Brake)/.test(mat) ? [0.08, 0.006] : null),
+  },
   { in: 'honda_cb500x.glb', out: 'cb500x.glb', yaw: 1, length: 2.17, ratio: 0.12, error: 0.004, texture: 512 },
   { in: 'bajaj_avenger_cruise_200.glb', out: 'avenger.glb', yaw: 2, length: 2.22, ratio: 0.2, error: 0.012, texture: 512 },
 ]
@@ -104,6 +121,7 @@ for (const spec of MODELS) {
       for (const prim of mesh.listPrimitives()) {
         const mat = prim.getMaterial()
         const matName = mat?.getName() ?? ''
+        if (spec.drop?.test(matName)) continue
         const pos = prim.getAttribute('POSITION'), nor = prim.getAttribute('NORMAL'), uv = prim.getAttribute('TEXCOORD_0')
         const idx = prim.getIndices()
         const count = idx ? idx.getCount() : pos.getCount()
@@ -140,6 +158,13 @@ for (const spec of MODELS) {
     for (const c of node.listChildren()) visit(c, names)
   }
   for (const c of src.getRoot().listScenes()[0].listChildren()) visit(c, [])
+
+  // One model has a wheel that hangs lower than the others.
+  if (spec.level) {
+    const floor = (part) => { let y = 1e9; for (const b of buckets.values()) if (b.part === part) for (let i = 1; i < b.p.length; i += 3) y = Math.min(y, b.p[i]); return y }
+    const all = ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr'], top = Math.max(...all.map(floor))
+    for (const part of all) { const up = top - floor(part); for (const b of buckets.values()) if (b.part === part) for (let i = 1; i < b.p.length; i += 3) b.p[i] += up }
+  }
 
   // 2. Normalise: real length in metres, on the ground, centred.
   const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]
@@ -213,6 +238,13 @@ for (const spec of MODELS) {
       if (!paints.has(material)) paints.set(material, material.clone().setName('paint'))
       material = paints.get(material)
     }
+    if (spec.rims?.test(material?.getName() ?? '') && b.part.startsWith('wheel')) {
+      if (!paints.has(material)) paints.set(material, material.clone().setName('rims'))
+      material = paints.get(material)
+    }
+    const color = spec.colors?.[material?.getName()]
+    if (color) material.setBaseColorTexture(null).setBaseColorFactor([...color, 1])
+    if (spec.smooth?.test(material?.getName())) material.setNormalTexture(null)
     // A transmission material makes three.js render the whole scene twice. Plain alpha looks the same here.
     const tr = material?.getExtension('KHR_materials_transmission')
     if (tr) {

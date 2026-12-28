@@ -8,6 +8,7 @@ import { Builder, canvas, fitText, FONT, instanced, pick, place, printed, seeded
 import { KERB } from './ground'
 import { BLOCK_X, BLOCK_Z, BOARDS, broken, COLS, HYDRANTS, isClear, LAMP_GAP, MID_AVENUE, MID_STREET, NORTH, PARK_Z, ROWS, signal, YARD, type Lamp, type Rect } from './map'
 import { built, world } from './materials'
+import type { Props } from './props'
 import { COMMON, END, shared } from './shared'
 
 export interface TreeModel { bark: BufferGeometry; leaf: BufferGeometry; barkMap: Texture | null; leafMap: Texture | null }
@@ -50,7 +51,7 @@ function scattered(list: Matrix4[], make: (cell: Matrix4[]) => (Mesh | Instanced
 
 const POLE = '#3b4046', DARK: [string, object] = ['#24272b', { rough: 0.5, metal: 0.5 }]
 
-function furniture(rand: Rand, solids: Rect[]) {
+function furniture(rand: Rand, solids: Rect[], props: Props) {
   const all = new Chunks()
   const post = (x: number, z: number, r = 0.15) => solids.push({ x0: x - r, x1: x + r, z0: z - r, z1: z + r })
 
@@ -116,7 +117,10 @@ function furniture(rand: Rand, solids: Rect[]) {
       b.box(-1.7, 1.7, 0.3, 0.34, 0.74, 0.78, ...DARK); b.box(-1.7, 1.7, 2.1, 2.14, 0.74, 0.78, ...DARK)
       b.box(1.62, 1.7, 0.5, 2.2, -0.3, 0.65, '#d35a3a', 0.35)
       solids.push({ x0: x - 1, x1: x + 1, z0: z - 1.9, z1: z + 1.9 })
-    } else if (kind < 0.93) b.box(-0.45, 0.45, 0, 1.25, -0.25, 0.25, '#5f6f62', { rough: 0.6, metal: 0.3 })
+    } else if (kind < 0.97) {
+      const what = kind < 0.88 ? 'cabinet' : kind < 0.93 ? 'utility' : 'trash'
+      props.want(what, x, KERB, z, yaw, 0, [0.5, 0.5])
+    }
   })
 
   // Wooden poles and their wires, over the outer avenues
@@ -506,8 +510,8 @@ export class Street {
   private readonly rain = rain()
   readonly greenery: Group[] = []
 
-  constructor(reviews: Review[], assets: StreetAssets, solids: Rect[]) {
-    const rand = seeded(7331), { group, lamps } = furniture(rand, solids)
+  constructor(reviews: Review[], assets: StreetAssets, solids: Rect[], props: Props) {
+    const rand = seeded(7331), { group, lamps } = furniture(rand, solids, props)
     this.signals = new Signals(solids)
     this.greenery = [trees(rand, assets.trees, solids)]
     this.group.add(group, lampGlow(lamps), palms(rand, assets.frond, solids), ...this.greenery, this.signals.group, roadsideSigns(), this.rain)

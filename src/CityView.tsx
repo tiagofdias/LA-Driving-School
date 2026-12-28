@@ -149,6 +149,8 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
           <button type="button" className="prompt" onClick={() => run((g) => g.act())}><kbd className="keys-only">F</kbd>{ui.prompt.text}</button>
         )}
 
+        <div className="egg-slot" role="status">{ui?.egg && outside && !sheet && <p key={ui.egg.title} className="egg"><b>{ui.egg.title}</b>{ui.egg.text}</p>}</div>
+
         {ui && mode === 'customs' && !report && !ui.film && <Customs scene={scene} ui={ui} />}
         {ui && outside && !sheet && !drill?.done && !report && !ui.film && <Pads scene={scene} walking={mode === 'walk'} blink={ui.blink} />}
 

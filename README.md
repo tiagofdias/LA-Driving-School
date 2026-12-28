@@ -19,6 +19,7 @@ A driving school's website as a small city you drive through. You start behind t
 | The driving exam | A new route every time, always to LA Customs. People step onto the crosswalk, cars pull out or brake, someone runs after a ball, roadworks close a lane, a police car wants past, the traffic lights fail. The examiner asks for one maneuver. You only see how many errors you made. What they were comes at the end. |
 | Thirteen maneuvers | Five ways to park, four ways to turn the car around, slaloms forwards and backwards, figure eight and emergency stop, with an instructor, cones, parked cars and medals. |
 | The streets | Three avenues and four cross streets with traffic, people, signals and stop signs. Click the map to mark a spot and a green line shows the way. |
+| Los Angeles | Downtown towers, City Hall, the observatory, a record tower, a giant donut and a walk of fame. Seven golden cones and a few other surprises are hidden in the city (`eggs.ts` knows where). |
 | The driving school | Park, get out and walk in. Prices, lessons and common questions hang on the walls, and the desk takes bookings. |
 | LA Customs | Change the car, paint, finish, rims, ride height, neon, wing and plate. |
 
@@ -56,7 +57,7 @@ React renders the interface. Everything 3D is plain three.js in `src/engine`, lo
 - `physics.ts` is the car (a bicycle model with tyres that can slide) and the collision checks, with no rendering in it.
 - `traffic.ts` and `people.ts` are everyone else on the road and on the pavement.
 - `exam.ts` marks the exam, `route.ts` draws its way and `events.ts` holds what can happen on it. `drills.ts` has the maneuvers.
-- `stage.ts` puts the scene together from `ground.ts`, `buildings.ts`, `street.ts`, `backdrop.ts`, `places.ts` and `sky.ts`. Buildings, trees, lamps, cars and cones are instanced.
+- `stage.ts` puts the scene together from `ground.ts`, `buildings.ts`, `street.ts`, `backdrop.ts`, `landmarks.ts`, `places.ts`, `props.ts` and `sky.ts`. Buildings, trees, lamps, furniture, cars and cones are instanced.
 - `materials.ts` gives every material the same air and street light. `palette.ts` holds the times of day.
 - `engine.ts` ties it together. It loads and compiles everything before the first frame, so nothing has to be prepared while driving, and lowers the resolution if frames take too long.
 
@@ -72,11 +73,13 @@ The scripts that made the files are in `scripts`, and each one explains how to r
 | Traffic | `build-traffic.mjs` | Simplified from the garage |
 | People | `build-people.mjs` | [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), MIT |
 | Trees | `build-trees.mjs` | [EZ-Tree](https://github.com/dgreenheck/ez-tree), MIT |
-| Facades | `build-facades.py` | Modelled and baked in Blender by the script |
+| Facades | `build-facades.py` | Modelled and baked in Blender by the script, with rooms, shop windows and wall materials from [ambientCG](https://ambientcg.com), CC0 |
+| Cornices and other relief | `build-relief.mjs` | Cut from the same facades |
+| Furniture, tools, street furniture | `build-props.mjs` | [Poly Haven](https://polyhaven.com/models), CC0 |
 | Asphalt, concrete, palm leaves | `build-ground.py` | Painted by the script |
 
 ## Vehicles
 
-`scripts/build-models.mjs` turns the original Sketchfab downloads (106 MB) into the files in `public/models` (8.5 MB). It straightens and separates the wheels and doors, merges parts by material, simplifies the heavy meshes, and compresses geometry and textures. The originals are in git history; the script's header explains how to get them back.
+`scripts/build-models.mjs` turns the original Sketchfab downloads into the files in `public/models` (11 MB). It straightens and separates the wheels and doors, merges parts by material, simplifies the heavy meshes, and compresses geometry and textures. The originals are in git history; the script's header explains how to get them back.
 
-Model authors and licences are listed in `src/fleet.ts` and in the page footer. Two need care before any commercial use: the Dodge Charger Daytona is CC BY-NC-ND (non-commercial, no edits), and the Bajaj Avenger uses the Sketchfab Standard licence.
+Model authors and licences are listed in `src/fleet.ts` and in the page footer. The Porsche 911 is CC BY-SA, so `public/models/porsche.glb` stays under that licence too. Two need care before any commercial use: the Dodge Charger Daytona is CC BY-NC-ND (non-commercial, no edits), and the Bajaj Avenger uses the Sketchfab Standard licence.

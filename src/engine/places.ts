@@ -2,11 +2,11 @@ import {
   BoxGeometry, ConeGeometry, CylinderGeometry, DoubleSide, Group, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, ShaderMaterial, TorusGeometry,
   type CanvasTexture,
 } from 'three'
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { FAQ, INCLUDED, PLANS, SCHOOL as INFO, STEPS } from '../content'
-import { Builder, canvas, fitText, FONT, wrapText } from './build'
+import { Builder, canvas, fitText, FONT, place, seeded, wrapText } from './build'
 import { CUSTOMS, SCHOOL, type Rect } from './map'
 import { world } from './materials'
+import type { Props } from './props'
 import { COMMON, END, shared } from './shared'
 
 export type SpotId = 'prices' | 'book' | 'questions' | 'lessons'
@@ -21,7 +21,6 @@ export const BIKES = [{ id: 'cb500x' as const, x: 49.2, z: -116.6, yaw: 0.7 }, {
 
 /* ---------------------------------------------------------------- materials */
 
-const LEATHER = '#8a5a2c'
 const glass = world(new MeshStandardMaterial({ color: '#0b1210', roughness: 0.04, metalness: 0, transparent: true, opacity: 0.12, depthWrite: false, side: DoubleSide }), 'shop-glass', {
   light: 'diffuseColor.a = 0.08 + 0.75 * pow(1.0 - abs(dot(N, normalize(cameraPosition - vW))), 4.0);',
 })
@@ -100,6 +99,49 @@ const deskWall = () => canvas(4096, 552, (c) => {
   fitText(c, `${INFO.phone}. We pick you up at your front door.`, 2048, 246, 1000, 48, 600)
 })
 
+/** Spanners by size, hammers and screwdrivers on a pegboard. */
+const toolBoard = (n: number) => canvas(n * 280, 304, (c) => {
+  const W = n * 280, steel = '#c9ced3'
+  c.fillStyle = '#23282e'; c.fillRect(0, 0, W, 304)
+  c.fillStyle = '#14171b'; for (let x = 12; x < W; x += 24) for (let y = 12; y < 304; y += 24) c.fillRect(x, y, 4, 4)
+  c.lineCap = 'round'
+  let x = 50
+  for (let i = 0; x < W * 0.46; i++) {
+    const l = 226 - i * 13, r = 19 - i * 0.7
+    c.strokeStyle = c.fillStyle = steel; c.lineWidth = 13 - i * 0.4
+    c.beginPath(); c.moveTo(x, 34); c.lineTo(x, 34 + l); c.stroke()
+    c.beginPath(); c.arc(x, 34, r, 0, 7); c.arc(x, 34 + l, r, 0, 7); c.fill()
+    c.fillStyle = '#23282e'; c.beginPath(); c.arc(x, 34 + l, r * 0.5, 0, 7); c.fill(); c.fillRect(x - r * 0.42, 12, r * 0.84, 24)
+    x += 50 - i
+  }
+  for (const color of ['#7a4a26', '#b3261e']) { c.fillStyle = color; c.fillRect(x + 22, 78, 15, 190); c.fillStyle = steel; c.beginPath(); c.roundRect(x - 8, 34, 76, 46, 8); c.fill(); x += 104 }
+  for (let i = 0; x < W - 40; i++) { c.fillStyle = steel; c.fillRect(x - 4, 120, 8, 150 - (i % 3) * 28); c.fillStyle = ['#ffc72c', '#b3261e', '#2f6fb0'][i % 3]; c.beginPath(); c.roundRect(x - 13, 36, 26, 92, 9); c.fill(); x += 46 }
+})
+
+/** The long walls of the workshop: an evening in LA, painted straight on the blocks. */
+const mural = (flip: boolean) => canvas(4096, 512, (c) => {
+  if (flip) { c.translate(4096, 0); c.scale(-1, 1) }
+  const g = c.createLinearGradient(0, 0, 0, 512)
+  for (const [k, v] of [[0, '#2a2f6e'], [0.4, '#a2407c'], [0.72, '#f2683f'], [1, '#ffb347']] as const) g.addColorStop(k, v)
+  c.fillStyle = g
+  c.fillRect(0, 0, 4096, 512)
+  // A striped sun
+  c.fillStyle = '#ffe08a'
+  for (let i = 0; i < 9; i++) { c.save(); c.beginPath(); c.rect(0, 90 + i * 44, 4096, 44 - i * 4); c.clip(); c.beginPath(); c.arc(2950, 290, 200, 0, 7); c.fill(); c.restore() }
+  const rand = seeded(12)
+  for (const [color, low, high, from] of [['#6d2f70', 60, 190, 3], ['#3b1c50', 30, 110, 9]] as const) {
+    c.fillStyle = color
+    for (let x = -20, i = from; x < 4096; i++) { const w = 40 + rand() * 70, far = Math.exp(-(((x - 1250) / 520) ** 2)), h = low + rand() * high * 0.6 + far * high * 1.1; c.fillRect(x, 512 - h, w, h); if (rand() < 0.2) c.fillRect(x + w / 2 - 2, 470 - h, 4, 50); x += w + (rand() < 0.3 ? 12 : 0) }
+  }
+  c.strokeStyle = c.fillStyle = '#170b26'
+  c.lineCap = 'round'
+  for (const [x, h, lean] of [[210, 400, 26], [330, 320, -18], [2130, 420, 30], [2250, 340, -20], [2350, 250, 14], [3640, 410, -28], [3780, 330, 18]] as const) {
+    c.lineWidth = 13
+    c.beginPath(); c.moveTo(x, 512); c.quadraticCurveTo(x + lean, 512 - h / 2, x + lean, 512 - h); c.stroke()
+    for (let k = 0; k < 11; k++) { const a = -Math.PI * 1.12 + (k / 10) * Math.PI * 1.24, r = 74 + (k % 3) * 12; c.lineWidth = 9; c.beginPath(); c.moveTo(x + lean, 512 - h); c.quadraticCurveTo(x + lean + Math.cos(a) * r * 0.7, 512 - h + Math.sin(a) * r * 0.7 - 16, x + lean + Math.cos(a) * r, 512 - h + Math.sin(a) * r * 0.6 + 34); c.stroke() }
+  }
+})
+
 /* ------------------------------------------------------------------- places */
 
 export class Places {
@@ -109,7 +151,7 @@ export class Places {
   private readonly roller: Mesh
   open = { customs: 0, school: 0 }
 
-  constructor() {
+  constructor(private readonly props: Props) {
     this.school()
     this.roller = this.customs()
   }
@@ -148,26 +190,32 @@ export class Places {
     b.box(60.6, 61.6, 0, 1.02, dz - 2.9, dz + 2.9, GREEN)
     b.box(60.45, 61.8, 1.02, 1.08, dz - 3.05, dz + 3.05, WHITE)
     b.box(60.58, 60.6, 0.14, 0.2, dz - 2.9, dz + 2.9, '#ffc72c', 1.5)
-    b.box(61, 61.06, 1.2, 1.62, dz + 0.9, dz + 1.6, DARK)
-    b.box(61.02, 61.05, 1.08, 1.2, dz + 1.2, dz + 1.3, DARK)
-    b.add(new CylinderGeometry(0.05, 0.07, 0.12, 12).translate(60.9, 1.14, dz - 1.6), '#ffc72c')
-    // Seats by the window
-    for (const [x, z] of [[53.4, -103.6], [54.3, -103.6], [55.2, -103.6], [53.4, -116.4], [54.3, -116.4], [55.2, -116.4]]) {
-      const back = z > dz ? 0.3 : -0.3
-      b.add(new RoundedBoxGeometry(0.76, 0.17, 0.7, 3, 0.06).translate(x, 0.4, z), LEATHER)
-      b.add(new RoundedBoxGeometry(0.76, 0.56, 0.15, 3, 0.06).rotateX(Math.sign(back) * 0.16).translate(x, 0.76, z + back), LEATHER)
-      for (const s of [-0.3, 0.3]) b.rod(x + s, 0, z - 0.24, 0.018, 0.34, '#b9bdc2')
-      for (const s of [-0.3, 0.3]) b.rod(x + s, 0, z + 0.24, 0.018, 0.34, '#b9bdc2')
+    // Two corners to sit down in
+    const P = this.props
+    for (const s of [-1, 1]) {
+      const z = dz + s * 6.4, yaw = s > 0 ? Math.PI : 0
+      for (const x of [53.3, 55.3]) P.want('armchair', x, 0, z, yaw, 1, [0.4, 0.42])
+      P.want('table', 54.3, 0, z - s * 1.35, Math.PI / 2, 1, [0.65, 0.32])
+      P.want('succulent', 54.05, 0.4, z - s * 1.35, 1, 1)
     }
     // Oak slats along the front of the desk
     for (let z = dz - 2.84; z < dz + 2.9; z += 0.12) b.box(60.55, 60.6, 0.24, 0.98, z, z + 0.07, '#a9794a')
-    this.solids.push({ x0: 53, x1: 55.6, z0: -104, z1: -103.2 }, { x0: 53, x1: 55.6, z0: -116.8, z1: -116 })
     // Plants in the corners, cones by the door
-    for (const [x, z] of [[64.8, z0 + 1.2], [64.8, z1 - 1.2], [47.2, z0 + 1.1], [47.2, z1 - 1.1]]) {
-      b.add(new CylinderGeometry(0.34, 0.26, 0.6, 16).translate(x, 0.3, z), '#c8714e')
-      for (let i = 0; i < 13; i++) b.add(new ConeGeometry(0.07, 1 + (i % 4) * 0.22, 4).translate(0, 0.6, 0).rotateX(0.1 + (i % 3) * 0.17).rotateY(i * 2.4).translate(x, 0.55, z), i % 2 ? '#2f6b45' : '#4a8a55')
-      this.solids.push({ x0: x - 0.3, x1: x + 0.3, z0: z - 0.3, z1: z + 0.3 })
-    }
+    P.want('plant', 64.9, 0, z1 - 1, 0.4, 1, [0.35, 0.35], 1.25)
+    P.want('monstera', 47.3, 0, z0 + 1.1, 1, 1, [0.4, 0.4], 1.3)
+    P.want('plant', 47.2, 0, z1 - 1.1, 2, 1, [0.35, 0.35], 1.25)
+    P.want('monstera', 56.6, 0, dz - 6.4, 3, 1, [0.4, 0.4], 1.1)
+    // On the desk
+    P.want('laptop', 61.05, 1.08, dz + 1.25, Math.PI / 2, 1)
+    P.want('lamp', 61.15, 1.08, dz - 1.5, Math.PI * 0.6, 1)
+    P.want('succulent', 60.85, 1.08, dz - 2.4, 2, 1, undefined, 1.2)
+    // The coffee cart, and a shelf with handbooks
+    P.want('coffee', 65.2, 0, -100.8, -Math.PI / 2, 1, [0.55, 1.05])
+    P.want('display', 65.4, 0, -104.2, Math.PI, 1, [0.3, 0.6])
+    // A small classroom beside the prices, for the theory part
+    P.want('screen', 65.1, 0, -120.8, -Math.PI / 2, 1, [0.5, 0.6])
+    for (const x of [60.4, 62.4]) for (const z of [-122.3, -120.8, -119.3]) { P.want('desk', x, 0, z, Math.PI / 2, 1, [0.3, 0.35]); P.want('chair', x - 0.62, 0, z, Math.PI / 2, 1, [0.25, 0.25]) }
+    P.want('camera', x0 + 0.3, 3.5, z0 + 0.5, Math.PI * 0.75, 1)
     for (const [x, z] of [[46.9, dz - 2.6], [46.9, dz + 2.6]]) {
       b.add(new ConeGeometry(0.17, 0.62, 16).translate(x, 0.33, z), '#ff5a1f')
       b.add(new CylinderGeometry(0.085, 0.115, 0.13, 16).translate(x, 0.4, z), '#f6f6f2')
@@ -248,14 +296,16 @@ export class Places {
     b.box(x0 - 0.6, x0 - 0.42, D, D + 0.14, dz - W, dz + W, '#ff3b6b', 2.2)
 
     b.indoors = 1
-    const wall = '#4b525c'
+    const wall = '#8d9298'
     b.box(x0, x1, 0, H, z0, z0 + 0.05, wall)
     b.box(x0, x1, 0, H, z1 - 0.05, z1, wall)
-    b.box(x1 - 0.05, x1, 0, H, z0, z1, '#3b424b')
+    b.box(x1 - 0.05, x1, 0, H, z0, z1, '#6b7177')
     b.box(x0, x0 + 0.05, 0, H, z0, dz - W, wall)
     b.box(x0, x0 + 0.05, 0, H, dz + W, z1, wall)
     b.box(x0, x0 + 0.05, D, H, dz - W, dz + W, wall)
     for (const z of [z0 + 0.06, z1 - 0.08]) { b.box(x0, x1, 1.2, 1.26, z, z + 0.02, '#ffc72c', 1.1); b.box(x0, x1, 0, 0.3, z, z + 0.02, '#15171a') }
+    this.put(panel(mural(false), 23.8, 2.95, 0.8), 42, 4.45, z0 + 0.07)
+    this.put(panel(mural(true), 23.8, 2.95, 0.8), 42, 4.45, z1 - 0.07, Math.PI)
     // Tool chests and a bench
     const chest = (x: number, z: number, s: number, n: number) => {
       b.box(x, x + n * 1.1, 0.1, 1.05, z, z + 0.7, '#b3261e')
@@ -265,24 +315,47 @@ export class Places {
         b.box(x + i * 1.1 + 0.05, x + i * 1.1 + 1.05, 0.16 + k * 0.22, 0.35 + k * 0.22, f, f + 0.02, '#d2352b')
         b.box(x + i * 1.1 + 0.2, x + i * 1.1 + 0.9, 0.3 + k * 0.22, 0.32 + k * 0.22, f - (s > 0 ? 0 : 0.03), f + (s > 0 ? 0.05 : 0.02), '#d9dde0')
       }
-      b.box(x, x + n * 1.1, 1.5, 2.7, s > 0 ? z - 0.02 : z + 0.7, s > 0 ? z + 0.02 : z + 0.74, '#2a2f36')
-      for (let i = 0; i < n * 4; i++) b.box(x + 0.14 + i * 0.27, x + 0.2 + i * 0.27, 1.7 + (i % 3) * 0.1, 2.3 + (i % 2) * 0.16, s > 0 ? z + 0.02 : z + 0.66, s > 0 ? z + 0.05 : z + 0.69, i % 3 ? '#c9ced3' : '#ffc72c')
+      this.put(panel(toolBoard(n), n * 1.1, 1.2, 0.9), x + n * 0.55, 2.1, s > 0 ? z - 0.08 : z + 0.78, s > 0 ? 0 : Math.PI)
     }
     chest(36, z0 + 0.15, 1, 5)
     chest(45, z1 - 0.85, -1, 4)
     // Tyres on racks, and stacked in a corner
-    const tyre = (x: number, y: number, z: number, flat: boolean) => {
-      const g = new TorusGeometry(0.27, 0.105, 10, 22)
-      b.add((flat ? g.rotateX(Math.PI / 2) : g).translate(x, y, z), '#1c1d20')
-      const h = new CylinderGeometry(0.19, 0.19, 0.13, 10)
-      b.add((flat ? h : h.rotateX(Math.PI / 2)).translate(x, y, z), '#9aa1a8')
-    }
+    const P = this.props, spin = new Matrix4(), flat = new Matrix4().makeRotationX(Math.PI / 2).setPosition(0, 0.09, 0)
     for (const y of [0.55, 1.45, 2.35]) {
       b.box(37, 43.4, y - 0.43, y - 0.38, z1 - 0.75, z1 - 0.1, '#ffc72c')
-      for (let i = 0; i < 8; i++) tyre(37.5 + i * 0.77, y, z1 - 0.42, false)
+      for (let i = 0; i < 8; i++) P.set('tyre', place(37.5 + i * 0.77, y - 0.38, z1 - 0.42).multiply(spin.makeRotationY(i % 2 * Math.PI)), 1)
     }
     for (const x of [37, 43.4]) b.box(x - 0.04, x + 0.04, 0, 2.8, z1 - 0.75, z1 - 0.1, '#ffc72c')
-    for (let i = 0; i < 5; i++) { tyre(52.8, 0.12 + i * 0.22, z0 + 1, true); tyre(52, 0.12 + (i % 3) * 0.22, z0 + 1.1, true) }
+    for (let i = 0; i < 5; i++) for (const [x, z, n] of [[53, z0 + 1, 5], [52.2, z0 + 1.15, 3]]) if (i < n) P.set('tyre', place(x + Math.sin(i * 7) * 0.03, i * 0.18, z, i).multiply(flat), 1)
+    P.set('rim', place(51.6, 0, z0 + 1.2, 1).multiply(flat), 1)
+    // Workbenches
+    P.want('vice', 36.5, 1.1, z0 + 0.5, 0, 1)
+    P.want('toolbox', 38.1, 1.1, z0 + 0.45, 0.2, 1)
+    P.want('boombox', 39.4, 1.1, z0 + 0.42, -0.15, 1)
+    P.want('lamp', 40.9, 1.1, z0 + 0.4, 0, 1)
+    P.want('press', 48.7, 1.1, z1 - 0.5, Math.PI, 1)
+    P.want('toolbox', 47.3, 1.1, z1 - 0.48, Math.PI, 1)
+    for (const [x, z] of [[37.2, z0 + 0.4], [37.35, z0 + 0.55], [40.2, z0 + 0.6]]) P.want('can', x, 1.1, z, x, 1)
+    for (const x of [45.5, 45.65, 46.3]) P.want('can', x, 1.1, z1 - 0.5, x, 1)
+    // Machines and stores along the walls
+    P.want('chest', 34.6, 0, z0 + 0.5, 0, 1)
+    P.want('cart', 33, 0, z0 + 0.7, 0.1, 1)
+    P.want('welder', 43.2, 0, z0 + 0.6, 0, 1)
+    P.want('compressor', 45, 0, z0 + 0.75, Math.PI / 2, 1)
+    P.want('ladder', 46.6, 0, z0 + 0.3, 0, 1)
+    P.want('shelves', 48, 0, z0 + 0.42, 0, 1); P.want('shelves', 49.15, 0, z0 + 0.42, 0, 1)
+    for (const [x, y, n] of [[47.8, 0.1, 'crate'], [48.25, 0.1, 'box'], [49, 0.1, 'jerrycan'], [49.35, 0.1, 'jerrycan'], [47.85, 0.78, 'box'], [48.95, 0.78, 'crate'], [49.35, 0.78, 'crate'], [48.1, 1.42, 'crate'], [49.1, 1.42, 'box']] as const) P.want(n, x, y, z0 + 0.42, 0, 1)
+    P.want('barrel', 50.6, 0, z1 - 0.6, 0, 1); P.want('barrel', 51.35, 0, z1 - 0.7, 2, 1); P.want('barrel', 51, 0.93, z1 - 0.62, 4, 1)
+    P.want('jerrycan', 50, 0, z1 - 0.6, 0.4, 1)
+    P.want('trash', 35.9, 0, z1 - 0.6, Math.PI, 1)
+    P.want('wetfloor', 33.2, 0, z1 - 1.6, 0.6, 1)
+    P.want('aircon', x0 - 0.75, 2.4, dz + W + 2.6, -Math.PI / 2)
+    P.want('camera', x0 - 0.75, 4.6, dz - W - 0.7, -Math.PI / 2)
+    // Someone lives behind the tyres
+    P.want('rat', 50.9, 0, z0 + 1.35, 2.2, 1)
+    // Whose car is that?
+    P.want('covered', 51.2, 0, dz - 4.8, 0.12, 1, [1.1, 2.3])
+    P.want('crane', 51.4, H - 2.3, dz + 1.5, Math.PI / 2, 1)
     // The ceiling: a honeycomb of light tubes, made to be seen in the bonnet
     b.box(x0, x1, H, H + 0.1, z0, z1, '#101317')
     const R = 1.42, seen = new Set<string>()

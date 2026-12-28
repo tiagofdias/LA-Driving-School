@@ -118,7 +118,8 @@ export class Car {
     scene.updateMatrixWorld(true)
     scene.traverse((o) => {
       const m = o as Mesh
-      if (/^(body|wheel_|door_)/.test(o.name) && !this.parts[o.name]) {
+      // A part with several materials arrives as a group, with children named after it. Only the group moves
+      if (/^(body|wheel_|door_)/.test(o.name) && !this.parts[o.parent?.name ?? ''] && !this.parts[o.name]) {
         this.parts[o.name] = o
         if (o.name.startsWith('wheel_')) this.wheels.push(o)
         o.rotation.order = 'YXZ'
@@ -197,7 +198,7 @@ export class Car {
       m = p
     } else {
       // One texture fetch less per car, and no per-material sheen passes in motion.
-      if (/LIGT_RED|brakelight|Lanterna|RedGlass|Stoplight|tailight_red|^brake_light/i.test(m.name)) { m.emissive = new Color('#ff1a10'); this.red.push(m) }
+      if (/LIGT_RED|brakelight|Lanterna|RedGlass|Red_glass|Fake_tails|tailights|lights_rear|EXT_Emissive_Light_Rear|Stoplight|tailight_red|^brake_light/i.test(m.name)) { m.emissive = new Color('#ff1a10'); this.red.push(m) }
       if (/^(rims|CRBN_JANTE)$/.test(m.name)) { this.rims.push(m); m.userData.map = m.map }
       // The Centenario wears its paint again on the splitter, the sills and a line around each tyre
       if (this.spec.id === 'centenario' && /^(Material|TIRE32)$/.test(m.name)) this.trim.push(m)
@@ -256,7 +257,7 @@ export class Car {
       r.roughness = 0.28
     }
     this.signOn = b.sign
-    this.wing.visible = b.wing && this.spec.paintable
+    this.wing.visible = b.wing && this.spec.paintable && !this.spec.winged
     const lift = this.spec.paintable ? { Low: -0.055, Stock: 0, High: 0.08 }[b.height] : 0
     for (const n in this.rest) this.parts[n].position.y = this.rest[n] + lift
     this.sign.sign.position.y = this.spec.roof - 0.03 + lift
@@ -291,6 +292,7 @@ export class Car {
 
   update(input: { travel: number; steer: number; lights: number; flare: number; brake: number; time: number; blink?: number }) {
     this.time.value = input.time
+    if (this.spec.float) this.model.position.y = this.spec.float + Math.sin(input.time * 2.1) * 0.02
     this.spin = (this.spin - input.travel / this.wheelRadius) % (Math.PI * 2)
     for (const w of this.wheels) {
       w.rotation.x = this.spin

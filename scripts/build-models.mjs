@@ -64,10 +64,53 @@ const MODELS = [
     ratio: 0.45, error: 0.0015, texture: 512, tune: (mat) => (/^int_/.test(mat) ? [0.2, 0.005] : mat === 'paint' ? [0.9, 0.0003] : null),
   },
   {
-    in: 'CarConcept.glb', out: 'concept.glb', yaw: 2, length: 4.6,
-    wheel: (node) => /Wheel/.test(node) && !/Brake|Interior/.test(node), paint: (mat) => /^Paint 1/.test(mat), rims: /^Rim1$/,
-    // The logos of its makers are not part of the licence
-    drop: /^License$/, colors: { Tireside: [0.012, 0.012, 0.013] }, smooth: /^(Tireside|paint)$/, ratio: 0.3, error: 0.002, texture: 512, tune: (mat) => (/^(Hardware|Mechanical|Brake)/.test(mat) ? [0.08, 0.006] : null),
+    in: 'california.glb', out: 'california.glb', yaw: 2, length: 4.56,
+    // Calipers and discs spin with the wheels, which nobody can see. What sits under the hood and the floor is hidden
+    wheel: (node) => /Ani_Wheel/.test(node), paint: (mat) => mat === 'CarPaint', rims: /^fdummy_material_0_012$/, drop: /^Engine1$/,
+    ratio: 0.3, error: 0.002, texture: 512, tune: (mat) => (mat === 'paint' ? [0.75, 0.0004] : /^Cabin/.test(mat) ? [0.14, 0.006] : mat === 'rims' ? [0.35, 0.002] : null),
+  },
+  {
+    in: 'gt3r.glb', out: 'gt3r.glb', yaw: 2, length: 4.62,
+    wheel: (node) => /GEO_(RIM|TIRE)_/.test(node), rims: /^EXT_RIM_[0246]$/,
+    paint: (mat) => mat === 'EXT_Carpaint_Inst', plain: true,
+    // The blurred wheels, the numbers on the dashboard, sponsor banners and the cables nobody sees
+    drop: /^(EXT_RIM_BLUR.*|EXT_RIM|EXT_RIM_[135]|PHISICS_DASH.*|.*BANNER|EXT_Banner|INT_(ELECTRONICS.*|CABLES|MANG.*|DECALS|WELDING|BORRACHAS|LED|SAS|Racelogic)|LED_RACELOGIC|WorldGridMaterial|DISPLAY.*)$/,
+    ratio: 0.2, error: 0.004, texture: 512, tune: (mat) => (mat === 'paint' ? [0.5, 0.0005] : /^(INT|SEAT|STEER|BELT)/.test(mat) ? [0.1, 0.01] : /^EXT_(Emissive|Glass)/.test(mat) ? [0.5, 0.001] : null),
+  },
+  {
+    in: 'sls.glb', out: 'sls.glb', yaw: 2, length: 4.64,
+    wheel: (node) => /RIM_[LR][FR]|g_(tyre|rim)_/.test(node), rims: /^material$/, paint: (mat) => mat === 'carpaint', plain: true,
+    drop: /^(rim_blurred.*|damage_glass|int_(cuciture|decals.*|griglia.*|pedali|cintura)|Material_2)$/, colors: { rims: [0.05, 0.05, 0.06] },
+    ratio: 0.5, error: 0.0015, texture: 512, tune: (mat) => (mat === 'paint' ? [0.9, 0.0003] : /^int_/.test(mat) ? [0.25, 0.006] : null),
+  },
+  // Two that float: no wheels to find
+  { in: 'hover.glb', out: 'hover.glb', yaw: 2, length: 4.64, drop: /^Plane_0$/, ratio: 0.9, error: 0.0005, texture: 1024 },
+  { in: 'packard.glb', out: 'packard.glb', yaw: 2, length: 4.1, solid: /^lambert2$/, ratio: 0.8, error: 0.001, texture: 1024 },
+  {
+    in: 'mustang.glb', out: 'mustang.glb', yaw: 2, length: 4.61, axles: { r: 0.31, front: -1.475, rear: 1.25, x: 0.5 },
+    ratio: 0.55, error: 0.001, texture: 1024,
+  },
+  {
+    in: 'soviet.glb', out: 'soviet.glb', yaw: 2, length: 3.4, solid: /^ZAZ965$/, axles: { r: 0.31, front: -1.17, rear: 0.88, x: 0.35 },
+    ratio: 0.7, error: 0.001, texture: 1024,
+  },
+  {
+    in: 'muscle.glb', out: 'muscle.glb', yaw: 1, length: 4.87, axles: { r: 0.35, front: -1.42, rear: 1.4, x: 0.45 },
+    drop: /^plate$/, ratio: 0.8, error: 0.001, texture: 1024,
+  },
+  {
+    in: 'c10.glb', out: 'c10.glb', yaw: 2, length: 4.75, axles: { r: 0.37, front: -1.58, rear: 1.21, x: 0.5 }, shift: -0.04,
+    ratio: 1, error: 0, texture: 1024,
+  },
+  {
+    in: 'vito.glb', out: 'vito.glb', yaw: 2, length: 5,
+    wheel: (node) => /^w[fr][lr]_\d/.test(node), paint: (mat) => mat === 'Body', rims: /^Chrome_Matte$/,
+    ratio: 0.12, error: 0.002, texture: 512, tune: (mat) => (mat === 'paint' ? [0.5, 0.0005] : /interior|Plastic/.test(mat) ? [0.08, 0.004] : null),
+  },
+  {
+    in: 's800.glb', out: 's800.glb', yaw: 2, length: 3.34, axles: { r: 0.33, front: -1.11, rear: 0.89, x: 0.4 },
+    paint: (mat) => mat === 'EXT_paint', drop: /^(rimsblur|kchain.*|INT_(decals|lights).*|hedlights_ON|EXT_badges_plate)$/,
+    ratio: 0.45, error: 0.0015, texture: 512, tune: (mat) => (mat === 'paint' ? [0.85, 0.0004] : /^INT/.test(mat) ? [0.2, 0.006] : null),
   },
   { in: 'honda_cb500x.glb', out: 'cb500x.glb', yaw: 1, length: 2.17, ratio: 0.12, error: 0.004, texture: 512 },
   { in: 'bajaj_avenger_cruise_200.glb', out: 'avenger.glb', yaw: 2, length: 2.22, ratio: 0.2, error: 0.012, texture: 512 },
@@ -172,8 +215,41 @@ for (const spec of MODELS) {
     lo[k] = Math.min(lo[k], b.p[i + k]); hi[k] = Math.max(hi[k], b.p[i + k])
   }
   const s = spec.length / (hi[2] - lo[2])
-  const off = [-(lo[0] + hi[0]) / 2, -lo[1], -(lo[2] + hi[2]) / 2]
+  // A single mirror moves the middle
+  const off = [-(lo[0] + hi[0]) / 2 + (spec.shift ?? 0) / s, -lo[1], -(lo[2] + hi[2]) / 2]
   const norm = (p) => p.map((x, k) => (x + off[k]) * s)
+
+  // Some models are one piece. Whatever fits into the box around a wheel, and touches nothing outside of it, is that wheel.
+  if (spec.axles) {
+    const { r, front, rear, x: inner } = spec.axles, whole = [...buckets.entries()]
+    for (const [key, b] of whole) {
+      const count = b.p.length / 9, parent = Int32Array.from({ length: count }, (_, i) => i), at = new Map()
+      const find = (i) => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i }
+      for (let t = 0; t < count; t++) for (let k = 0; k < 3; k++) {
+        const q = [0, 1, 2].map((d) => Math.round((b.p[t * 9 + k * 3 + d] + off[d]) * s * 5000)).join()
+        if (at.has(q)) parent[find(t)] = find(at.get(q)); else at.set(q, t)
+      }
+      const box = new Map()
+      for (let t = 0; t < count; t++) {
+        const g = find(t)
+        if (!box.has(g)) box.set(g, [1e9, 1e9, 1e9, -1e9, -1e9, -1e9])
+        const c = box.get(g)
+        for (let i = 0; i < 9; i++) { const v = (b.p[t * 9 + i] + off[i % 3]) * s; c[i % 3] = Math.min(c[i % 3], v); c[3 + (i % 3)] = Math.max(c[3 + (i % 3)], v) }
+      }
+      const wheelOf = (c) => {
+        const z = (c[2] + c[5]) / 2 < 0 ? front : rear, left = c[3] < 0
+        return c[4] < r * 2.12 && c[2] > z - r * 1.12 && c[5] < z + r * 1.12 && (left ? -c[3] : c[0]) > inner ? `wheel_${z === front ? 'f' : 'r'}${left ? 'l' : 'r'}` : 'body'
+      }
+      buckets.delete(key)
+      for (let t = 0; t < count; t++) {
+        const part = wheelOf(box.get(find(t))), k = `${part}|${key}`
+        if (!buckets.has(k)) buckets.set(k, { ...b, part, p: [], n: [], uv: [] })
+        const o = buckets.get(k)
+        for (let i = 0; i < 9; i++) { o.p.push(b.p[t * 9 + i]); o.n.push(b.n[t * 9 + i]) }
+        for (let i = 0; i < 6; i++) o.uv.push(b.uv[t * 6 + i])
+      }
+    }
+  }
   const origin = { body: [0, 0, 0] }
   for (const [k, p] of Object.entries(hinges)) origin[k] = norm(p)
   for (const part of ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr']) {
@@ -236,12 +312,16 @@ for (const spec of MODELS) {
     let material = b.mat ? map.get(b.mat) : null
     if (b.painted && material) {
       if (!paints.has(material)) paints.set(material, material.clone().setName('paint'))
+      // Without the colors and sponsors of a racing team, so it can wear any paint
+      if (spec.plain) paints.get(material).setBaseColorTexture(null)
       material = paints.get(material)
     }
     if (spec.rims?.test(material?.getName() ?? '') && b.part.startsWith('wheel')) {
       if (!paints.has(material)) paints.set(material, material.clone().setName('rims'))
       material = paints.get(material)
     }
+    // Saved as see-through, though only the windows are: cut those out and draw the rest once
+    if (spec.solid?.test(material?.getName())) material.setAlphaMode('MASK').setAlphaCutoff(0.5)
     const color = spec.colors?.[material?.getName()]
     if (color) material.setBaseColorTexture(null).setBaseColorFactor([...color, 1])
     if (spec.smooth?.test(material?.getName())) material.setNormalTexture(null)

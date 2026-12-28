@@ -996,13 +996,16 @@ export class Engine {
     this.hitNow = 0
   }
 
-  /** Who sits in the car. The other models have dark windows, so nobody is drawn there. */
+  /** Who sits in the car. Where the windows are too dark to look in, nobody is drawn. */
   private seats(pose: Pose, mode: Mode) {
-    const { examiner, instructor, driver } = this.people, open = !!this.car?.spec.seat && this.scan >= 1 && mode !== 'customs'
+    const { examiner, instructor, driver } = this.people, cabin = this.scan >= 1 && mode !== 'customs' ? this.car?.spec.cabin : undefined
     const beside = this.exam.state.active ? examiner : this.drill.state.id ? instructor : null
-    for (const p of [examiner, instructor]) { p.object.visible = false; if (open && p === beside) this.people.seat(p, pose, 0.39, 0.2, -0.39) }
+    const steer = this.drive.steer
+    // Now and then the one on the other seat looks over to the driver
+    const glance = Math.max(0, Math.sin(this.time * 0.7) - 0.75) * 3 * Math.sign(cabin?.x ?? 0)
+    for (const p of [examiner, instructor]) { p.object.visible = false; if (cabin && p === beside) this.people.seat(p, pose, cabin, false, 0, -glance) }
     driver.object.visible = false
-    if (open && mode === 'drive' && !(this.ui.view === 'inside' && this.blend === 1)) this.people.seat(driver, pose, -0.39, 0.2, -0.39)
+    if (cabin && mode === 'drive' && !(this.ui.view === 'inside' && this.blend === 1)) this.people.seat(driver, pose, cabin, true, clamp(steer * 1.4, -0.7, 0.7), steer * 0.7)
   }
 
   /** The green line: to the marked spot, or through a maneuver. The examiner gives no such help. */

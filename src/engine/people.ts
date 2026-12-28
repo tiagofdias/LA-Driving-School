@@ -1,13 +1,39 @@
-import { AnimationMixer, Group, LoopRepeat, MeshStandardMaterial, Object3D, SkinnedMesh, Sphere, Vector3, type AnimationAction } from 'three'
+import { AnimationMixer, Bone, Group, LoopRepeat, MeshStandardMaterial, Object3D, Quaternion, SkinnedMesh, Sphere, Vector3, type AnimationAction } from 'three'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import type { Assets, Role } from './assets'
+import type { Cabin } from '../fleet'
 import { pick, seeded } from './build'
 import { BLOCK_X, BLOCK_Z, broken, COLS, floorAt, MID_AVENUE, MID_STREET, onRoad, ROWS, SCHOOL, walkSign, type P2 } from './map'
 import { world } from './materials'
 import type { Obstacle } from './traffic'
 
 const turnTo = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a))
+/** How high the hips are in the clip of someone on a chair. */
+const HIP = 0.59
 const FEMALE = /^(w\d+|medic|instructor|desk)$/
+
+const A = new Vector3(), B = new Vector3(), C = new Vector3(), D = new Vector3(), Q = new Quaternion(), R = new Quaternion()
+/** Turns a bone in world space. */
+function turn(bone: Object3D, by: Quaternion) {
+  bone.quaternion.premultiply(bone.parent!.getWorldQuaternion(R).invert().multiply(by).multiply(bone.parent!.getWorldQuaternion(new Quaternion())))
+  bone.updateMatrixWorld(true)
+}
+/** Turns a bone until its child points at a spot. */
+function aim(bone: Object3D, child: Object3D, to: Vector3) {
+  bone.getWorldPosition(A)
+  turn(bone, Q.setFromUnitVectors(child.getWorldPosition(B).sub(A).normalize(), C.copy(to).sub(A).normalize()))
+}
+/** Bends an arm or a leg so that its end reaches `to`, with the elbow or knee towards `pole`. */
+function reach(upper: Object3D, lower: Object3D, end: Object3D, to: Vector3, pole: Vector3) {
+  const from = upper.getWorldPosition(new Vector3()), mid = lower.getWorldPosition(B), a = from.distanceTo(mid), b = mid.distanceTo(end.getWorldPosition(C))
+  const line = D.copy(to).sub(from), d = Math.min(line.length(), (a + b) * 0.995)
+  line.normalize()
+  const along = (a * a - b * b + d * d) / (2 * d), off = Math.sqrt(Math.max(0, a * a - along * along))
+  const side = pole.clone().addScaledVector(line, -pole.dot(line)).normalize()
+  const goal = from.clone().addScaledVector(line, d)
+  aim(upper, lower, from.addScaledVector(line, along).addScaledVector(side, off))
+  aim(lower, end, goal)
+}
 
 /** Someone in the city: a body, its clothes and what it is doing. Yaw 0 looks north, like the cars. */
 export class Person {
@@ -19,6 +45,10 @@ export class Person {
   /** Set for people who sit; everyone else stands on the ground. */
   y: number | null = null
   standIn = false
+  /** Set for people in a car. */
+  ride: { cabin: Cabin; driving: boolean; steer: number; look: number } | null = null
+  private readonly bones: Record<string, Bone> = {}
+  private readonly still: [Bone, Quaternion][] = []
   private readonly mixer: AnimationMixer
   private readonly actions = new Map<string, AnimationAction>()
   private now?: AnimationAction
@@ -29,6 +59,7 @@ export class Person {
     const body = clone(model)
     body.rotation.y = Math.PI
     body.traverse((o) => {
+      if ((o as Bone).isBone) this.bones[o.name.replace('Bip01_', '')] = o as Bone
       if (!(o as SkinnedMesh).isSkinnedMesh) return
       const m = o as SkinnedMesh
       m.castShadow = m.receiveShadow = true
@@ -70,7 +101,35 @@ export class Person {
   }
   face(dt: number, yaw: number) { this.yaw += turnTo(this.yaw, yaw) * Math.min(1, dt * 5) }
 
-  update(dt: number) { this.mixer.update(dt); this.sync(Math.min(1, dt * 12)) }
+  update(dt: number) {
+    // The mixer leaves bones alone that did not move, so what was bent for the car goes back first
+    for (const [b, q] of this.still) b.quaternion.copy(q)
+    this.still.length = 0
+    this.mixer.update(dt)
+    this.sync(this.ride ? 1 : Math.min(1, dt * 12))
+    if (this.ride) this.sitIn(this.ride)
+  }
+
+  /** Fits the pose of a chair to a car: leaning back, legs in the footwell, hands on the wheel. */
+  private sitIn({ cabin, driving, steer, look }: NonNullable<Person['ride']>) {
+    const b = this.bones, { object } = this, ankle = cabin.floor + 0.1 - cabin.hip[0] + HIP
+    for (const n of ['Spine', 'Neck', 'Head', 'L_UpperArm', 'L_Forearm', 'L_Hand', 'R_UpperArm', 'R_Forearm', 'R_Hand', 'L_Thigh', 'L_Calf', 'R_Thigh', 'R_Calf']) if (b[n]) this.still.push([b[n], b[n].quaternion.clone()])
+    object.updateMatrixWorld(true)
+    const right = new Vector3(1, 0, 0).applyQuaternion(object.quaternion), up = new Vector3(0, 1, 0), at = (x: number, y: number, z: number) => object.localToWorld(new Vector3(x, y, z)), dir = (x: number, y: number, z: number) => new Vector3(x, y, z).applyQuaternion(object.quaternion)
+    turn(b.Spine, new Quaternion().setFromAxisAngle(right, cabin.lean - 0.12))
+    turn(b.Neck, new Quaternion().setFromAxisAngle(right, -(cabin.lean - 0.12) * 0.8))
+    turn(b.Head, new Quaternion().setFromAxisAngle(up, look))
+    // Knees slightly bent, however high the seat is
+    const drop = HIP - ankle, ahead = Math.sqrt(Math.max(0.1, 0.73 ** 2 - drop * drop))
+    for (const [n, s] of [['L', -1], ['R', 1]] as const) {
+      reach(b[`${n}_Thigh`], b[`${n}_Calf`], b[`${n}_Foot`], at(s * 0.11, ankle, -ahead - (driving && s > 0 ? 0.03 : 0)), dir(s * 0.15, 1, -0.2))
+      if (!driving) continue
+      const a = steer, x = s * 0.165, y = 0.05
+      reach(b[`${n}_UpperArm`], b[`${n}_Forearm`], b[`${n}_Hand`], at(x * Math.cos(a) - y * Math.sin(a), cabin.wheel[0] - cabin.hip[0] + HIP + x * Math.sin(a) + y * Math.cos(a), cabin.wheel[1] - cabin.hip[1] + 0.08), dir(s * 0.5, -1, 0.1))
+      // Fingers over the rim
+      turn(b[`${n}_Hand`], new Quaternion().setFromAxisAngle(right, -0.8))
+    }
+  }
   private sync(k: number) {
     const o = this.object, floor = this.y ?? floorAt(this.x, this.z)
     o.position.set(this.x, o.position.y + (floor - o.position.y) * k, this.z)
@@ -280,10 +339,11 @@ export class People {
     return out
   }
 
-  /** Puts someone in a seat of the visitor's car. */
-  seat(p: Person, car: { x: number; z: number; yaw: number }, right: number, back: number, height: number) {
-    const c = Math.cos(car.yaw), s = Math.sin(car.yaw)
-    p.y = height
+  /** Puts someone in a seat of the visitor's car: behind the wheel, or on the other side. */
+  seat(p: Person, car: { x: number; z: number; yaw: number }, cabin: Cabin, driving: boolean, steer: number, look: number) {
+    const c = Math.cos(car.yaw), s = Math.sin(car.yaw), right = driving ? cabin.x : -cabin.x, back = cabin.hip[1]
+    p.y = cabin.hip[0] - HIP
+    p.ride = { cabin, driving, steer, look }
     p.object.visible = true
     p.play('sit')
     p.place(car.x + right * c + back * s, car.z - right * s + back * c, car.yaw)

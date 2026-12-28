@@ -59,7 +59,7 @@ React renders the interface. Everything 3D is plain three.js in `src/engine`, lo
 - `exam.ts` marks the exam, `route.ts` draws its way and `events.ts` holds what can happen on it. `drills.ts` has the maneuvers.
 - `stage.ts` puts the scene together from `ground.ts`, `buildings.ts`, `street.ts`, `backdrop.ts`, `landmarks.ts`, `places.ts`, `props.ts` and `sky.ts`. Buildings, trees, lamps, furniture, cars and cones are instanced.
 - `materials.ts` gives every material the same air and street light. `palette.ts` holds the times of day.
-- `engine.ts` ties it together. It loads and compiles everything before the first frame, so nothing has to be prepared while driving, and lowers the resolution if frames take too long.
+- `engine.ts` ties it together. It loads and compiles everything before the first frame, so nothing has to be prepared while driving. The buildings start with small pictures (`facade-*-small.webp`) and get the sharp ones a moment later. It also lowers the resolution if frames take too long.
 
 Useful while developing: `?quality=0` (full detail) to `?quality=4` (lowest) fixes the detail level, `?view=page` opens the plain page, and `?debug` puts the engine on `window.engine`.
 
@@ -80,6 +80,6 @@ The scripts that made the files are in `scripts`, and each one explains how to r
 
 ## Vehicles
 
-`scripts/build-models.mjs` turns the original Sketchfab downloads into the files in `public/models` (11 MB). It straightens and separates the wheels and doors, merges parts by material, simplifies the heavy meshes, and compresses geometry and textures. The originals are in git history; the script's header explains how to get them back.
+`scripts/build-models.mjs` turns the original Sketchfab downloads into the files in `public/models` (10 MB). It straightens and separates the wheels and doors, merges parts by material, simplifies the heavy meshes, and compresses geometry and textures. The originals are in git history; the script's header explains how to get them back.
 
 Model authors and licences are listed in `src/fleet.ts` and in the page footer. The Porsche 911 is CC BY-SA, so `public/models/porsche.glb` stays under that licence too. Two need care before any commercial use: the Dodge Charger Daytona is CC BY-NC-ND (non-commercial, no edits), and the Bajaj Avenger uses the Sketchfab Standard licence.

@@ -1,5 +1,5 @@
 import {
-  BufferAttribute, BufferGeometry, DataArrayTexture, Group, InstancedBufferAttribute, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshStandardMaterial, RepeatWrapping, SRGBColorSpace, Vector3,
+  BufferAttribute, BufferGeometry, DataArrayTexture, Group, InstancedBufferAttribute, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshStandardMaterial, RepeatWrapping, SRGBColorSpace, Vector3, type WebGLRenderer,
 } from 'three'
 import { Builder, canvas, fitText, pick, place, printed, seeded } from './build'
 import { BLOCK_X, BLOCK_Z, BOARDS, CLEAR, NORTH, type Rect } from './map'
@@ -23,26 +23,14 @@ const TILE: Record<number, [number, number, number, number]> = {
 export const tile = (layer: number) => TILE[layer] ?? [3, 1, 1, 1]
 const CELLS = Array.from({ length: 24 }, (_, i) => { const t = tile(i); return `vec2(${t[2]}.0, ${t[3]}.0)` }).join(', ')
 
-/** Cuts a sheet of 6 x 4 tiles into the layers of an array texture, so every tile can repeat on its own. */
-async function sheet(url: string, color: boolean) {
+const RAW = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' } as const
+/** Opens a sheet of 6 x 4 tiles. Each one becomes a layer of an array texture, so it can repeat on its own. */
+async function sheet(url: string) {
   // Not .blob(): Chrome fails on that when the preload of a big file is still on its way
   const file = new Blob([await (await fetch(url)).arrayBuffer()], { type: 'image/webp' })
-  const image = await createImageBitmap(file, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
-  const n = image.width / 6, data = new Uint8Array(n * n * 4 * 24)
-  // Reading pixels back through WebGL keeps the hidden color under transparent ones, which a 2D canvas would lose
-  const gl = document.createElement('canvas').getContext('webgl2')!, tex = gl.createTexture(), fbo = gl.createFramebuffer()
-  gl.bindTexture(gl.TEXTURE_2D, tex)
-  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image)
-  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
-  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0)
-  const part = new Uint8Array(n * n * 4)
-  for (let i = 0; i < 24; i++) {
-    gl.readPixels((i % 6) * n, Math.floor(i / 6) * n, n, n, gl.RGBA, gl.UNSIGNED_BYTE, part)
-    data.set(part, i * n * n * 4)
-  }
-  gl.getExtension('WEBGL_lose_context')?.loseContext()
-  image.close()
+  return createImageBitmap(file, RAW)
+}
+function layers(data: Uint8Array | null, n: number, color: boolean) {
   const t = new DataArrayTexture(data, n, n, 24)
   t.wrapS = t.wrapT = RepeatWrapping
   t.minFilter = LinearMipmapLinearFilter
@@ -52,6 +40,53 @@ async function sheet(url: string, color: boolean) {
   if (color) t.colorSpace = SRGBColorSpace
   t.needsUpdate = true
   return t
+}
+/** A quarter of the full picture, enough for the first look down the street. */
+async function draft(url: string, color: boolean) {
+  const image = await sheet(url), n = image.width / 6, size = n * n * 4, data = new Uint8Array(size * 24)
+  // Reading pixels back through WebGL keeps the hidden color under transparent ones, which a 2D canvas would lose
+  const gl = document.createElement('canvas').getContext('webgl2')!, tex = gl.createTexture(), fbo = gl.createFramebuffer()
+  gl.bindTexture(gl.TEXTURE_2D, tex)
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image)
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0)
+  for (let i = 0; i < 24; i++) gl.readPixels((i % 6) * n, Math.floor(i / 6) * n, n, n, gl.RGBA, gl.UNSIGNED_BYTE, data.subarray(i * size, (i + 1) * size))
+  gl.getExtension('WEBGL_lose_context')?.loseContext()
+  image.close()
+  return { value: layers(data, n, color) }
+}
+/** Swaps the drafts for the full pictures while the visitor is already driving. One tile per frame goes straight to the graphics card. */
+export async function sharpenFacades(base: string, [color, shape]: Facades, renderer: WebGLRenderer, pause: () => Promise<boolean>) {
+  const gl = renderer.getContext() as WebGL2RenderingContext, { state, properties } = renderer, full: DataArrayTexture[] = []
+  const sheets = ['color', 'shape'].map((name) => sheet(`${base}textures/facade-${name}.webp`))
+  for (const [k, job] of sheets.entries()) {
+    const image = await job, n = image.width / 6, t = layers(null, n, k === 0)
+    if (!await pause()) return
+    // Only makes room. Three.js would send all layers at once.
+    t.source.dataReady = false
+    renderer.initTexture(t)
+    const { __webglTexture: tex } = properties.get(t) as { __webglTexture: WebGLTexture }
+    const bind = () => state.bindTexture(gl.TEXTURE_2D_ARRAY, tex)
+    for (let i = 0; i < 24; i++) {
+      const one = await createImageBitmap(image, (i % 6) * n, Math.floor(i / 6) * n, n, n, RAW)
+      if (!await pause()) return
+      bind()
+      state.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+      state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+      state.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE)
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, n, n, 1, gl.RGBA, gl.UNSIGNED_BYTE, one)
+      one.close()
+    }
+    if (!await pause()) return
+    bind()
+    gl.generateMipmap(gl.TEXTURE_2D_ARRAY)
+    state.unbindTexture()
+    image.close()
+    full.push(t)
+  }
+  if (!await pause()) return;
+  [color, shape].forEach((u, k) => { const old = u.value; u.value = full[k]; old.dispose() })
 }
 /** The real shape of the first eight tiles, one unit across and one up, for the walls near the car. */
 async function shapes(url: string) {
@@ -67,13 +102,13 @@ async function shapes(url: string) {
     return g
   })
 }
-export const loadFacades = async (base: string) => Promise.all([sheet(`${base}textures/facade-color.webp`, true), sheet(`${base}textures/facade-shape.webp`, false), shapes(`${base}models/relief.bin`)])
+export const loadFacades = async (base: string) => Promise.all([draft(`${base}textures/facade-color-small.webp`, true), draft(`${base}textures/facade-shape-small.webp`, false), shapes(`${base}models/relief.bin`)])
 export type Facades = Awaited<ReturnType<typeof loadFacades>>
 
 export function facadeMaterial([color, shape]: Facades, air = 1, deep = false) {
   return world(new MeshStandardMaterial(), `facade${air}${deep}`, {
     air,
-    uniforms: { tColor: { value: color }, tShape: { value: shape } },
+    uniforms: { tColor: color, tShape: shape },
     both: 'varying vec3 vT; varying vec4 vF; varying vec3 vNw; varying float vSide;',
     vertexHead: 'attribute vec3 aTint; attribute vec4 aFace;',
     vertex: deep

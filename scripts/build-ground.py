@@ -23,7 +23,7 @@ def soft(v, k):
     f = np.hypot(np.fft.fftfreq(len(v))[:, None], np.fft.fftfreq(len(v))[None])
     return np.fft.ifft2(np.fft.fft2(v) * np.exp(-(f * k) ** 2 * 20)).real
 step = lambda a, b, v: (lambda t: t * t * (3 - 2 * t))(np.clip((v - a) / (b - a), 0, 1))
-def save(name, rgb, q=84): Image.fromarray((np.clip(rgb, 0, 1) * 255 + .5).astype(np.uint8)).save(f'{out}/{name}.webp', quality=q, method=6); 
+def save(name, rgb, q=66): Image.fromarray((np.clip(rgb, 0, 1) * 255 + .5).astype(np.uint8)).save(f'{out}/{name}.webp', quality=q, method=6); 
 
 N = 1024
 stones = clouds(N, .15, 90, 300); fine = clouds(N, 0, 200); big = clouds(N, 1.6, 1, 40); patch = clouds(N, 1.2, 2, 20)
@@ -45,7 +45,7 @@ c += .05 * np.exp(-((edge - 14) / 5.) ** 2)
 save('concrete', np.stack([c * 1.02, c * .995, c * .95], -1))
 
 v = .5 + .17 * clouds(512, 1.5, 1, 90); w = .5 + .17 * clouds(512, 1, 6, 200); u = .5 + .17 * clouds(512, 2, 1, 12)
-save('noise', np.stack([v, w, u], -1), 88)
+save('noise', np.stack([v, w, u], -1), 78)
 
 # A fan palm leaf seen from above: stalk at the bottom, blades that split towards the tip
 W, H = 1024, 1024; img = Image.new('RGBA', (W, H), (58, 74, 34, 0)); d = ImageDraw.Draw(img)

@@ -63,7 +63,7 @@ export function Customs({ scene, ui }: { scene: Scene; ui: Ui }) {
             <h3>Neon under the car</h3>
             <Swatches label="Neon" options={GLOWS} value={build.glow} onPick={(glow) => set({ glow })} />
             <div className="switches">
-              <button type="button" className="chip" aria-pressed={build.wing} onClick={() => set({ wing: !build.wing })}>Rear wing</button>
+              {!car.winged && <button type="button" className="chip" aria-pressed={build.wing} onClick={() => set({ wing: !build.wing })}>Rear wing</button>}
               <button type="button" className="chip" aria-pressed={build.sign} onClick={() => set({ sign: !build.sign })}>Student sign</button>
             </div>
             <label className="plate-field">Plate<input value={build.plate} maxLength={8} autoComplete="off" spellCheck={false} onChange={(e) => set({ plate: e.target.value.toUpperCase().replace(/[^A-Z0-9 ]/g, '') })} /></label>

@@ -256,7 +256,23 @@ export class Engine {
       this.stage.scene.add(bike.group)
       this.bikes.push(bike.group)
     }
-    for (const v of FLEET) if (!v.bike && !this.disposed) await this.prepare(v.id)
+    this.stocked = true
+    for (const v of FLEET.slice(0, 5)) if (!this.disposed) await this.prepare(v.id)
+    void this.stock()
+  }
+  private stocked = false
+  /** The rest of the garage is only fetched for those who come to LA Customs, one car after the other. */
+  private async stock() {
+    if (!this.stocked) return
+    this.stocked = false
+    for (const v of FLEET) {
+      if (v.bike) continue
+      if (this.disposed || this.ui.mode !== 'customs') break
+      // Not during the film on the way in
+      while (this.ui.film && !this.disposed) await this.frameEnd()
+      await this.prepare(v.id)
+    }
+    this.stocked = true
   }
 
   /** Shows everything to the graphics card once, very small. */
@@ -608,6 +624,7 @@ export class Engine {
     this.roll(ENTER - 0.8)
     this.blend = 1
     this.emit({ mode: 'customs', prompt: null, view: 'chase', blink: 0, exam: this.exam.state, waypoint: null })
+    void this.stock()
   }
   leaveCustoms() {
     if (this.ui.mode !== 'customs' || this.ui.veil) return
@@ -1106,8 +1123,8 @@ export class Engine {
       this.look.set(pose.x + bx * 3.5, 1.15 - o.pitch * 1.5, pose.z + bz * 3.5)
       fov = (tall ? 62 : 50) + v * 17
     } else {
-      const seat = view === 'inside', a = pose.yaw + o.yaw, [lx, lz] = forward(a)
-      const [ex, ez] = placeFrom(pose, seat ? -0.4 : 0, seat ? -0.36 : 0.25), y = seat ? 0.97 : 1.3
+      const seat = view === 'inside', a = pose.yaw + o.yaw, [lx, lz] = forward(a), [up, ahead] = this.car?.spec.hood ?? [1.3, 0.25]
+      const [ex, ez] = placeFrom(pose, seat ? -0.4 : 0, seat ? -0.36 : ahead), y = seat ? 0.97 : up
       this.eye.set(ex, y, ez)
       this.look.set(ex + lx * 4, y - 0.18 - o.pitch * 3, ez + lz * 4)
       fov = tall ? 80 : 64 + Math.min(Math.abs(speed) / 38, 1) * 8

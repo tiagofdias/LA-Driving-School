@@ -82,8 +82,9 @@
 .swatches > .mix::before { background: conic-gradient(#ff4b4b, #ffd23f, #3df58a, #3fc8ff, #7a4bff, #ff4bb8, #ff4b4b); }
 .mix input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .mix:focus-within { outline: 3px solid var(--signal); border-radius: 0.5rem; }
-.fleet { display: grid; gap: 0.35rem; }
+.fleet { display: grid; grid-template-columns: 1fr 1fr; gap: 0.35rem; max-height: min(21rem, 42svh); margin-right: -0.7rem; padding-right: 0.7rem; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgb(244 247 242 / 0.4) transparent; }
 .fleet button, .chip { min-height: 2.75rem; padding: 0.2rem 1rem 0; border: 0; border-radius: 0.6rem; background: rgb(244 247 242 / 0.12); font-size: 1rem; font-weight: 600; text-align: left; }
+.fleet button { padding-inline: 0.75rem; font-size: 0.95rem; line-height: 1.2; }
 .fleet button:hover, .chip:hover { background: rgb(244 247 242 / 0.22); }
 :is(.fleet button, .chip)[aria-pressed='true'] { background: var(--white); color: var(--ink); }
 .fleet + .chip { margin-top: 0.7rem; }
@@ -211,7 +212,7 @@
   .customs-head h2 { font-size: 1.4rem; }
   .customs-head p { margin: 0; font-size: 0.95rem; }
   .customs-options { min-height: 10.6rem; }
-  .fleet { grid-template-columns: 1fr 1fr; }
+  .fleet { max-height: 10.6rem; }
   .fleet button { padding-inline: 0.7rem; font-size: 0.92rem; line-height: 1.15; }
   .exam-top { inset-inline: 0.7rem; gap: 0.5rem; }
   .voice { gap: 0.6rem; padding: 0.45rem 0.8rem 0.45rem 0.45rem; }

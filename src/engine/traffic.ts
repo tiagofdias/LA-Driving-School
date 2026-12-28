@@ -61,7 +61,7 @@ function lap(c0: number, c1: number, r0: number, r1: number): Loop {
 }
 
 const PAINTS = ['#c9ccd1', '#1b1d22', '#8b1f24', '#1f3f73', '#e9e6df', '#4b5058', '#0f4f41', '#b98a2e', '#6e7175', '#33373d', '#dadcd8', '#7b2f1c'].map((c) => new Color(c))
-const MOVING = 18, ROOM = 34, SEEN = 165
+const MOVING = 18, ROOM = 34, SEEN = 165, NEAR = 55
 /** The speed that keeps a safe distance to something `gap` metres ahead. */
 const follow = (gap: number) => Math.max(0, gap - 6.6) * 0.9
 
@@ -87,13 +87,17 @@ export class Traffic {
   private readonly m = new Matrix4()
 
   constructor(models: TrafficModel[]) {
-    this.bodies = models.map((t) => {
-      const mesh = new InstancedMesh(t.geometry, this.material(t), ROOM)
+    // First the cars close by, then the same ones for the distance
+    const materials = models.map((t) => this.material(t))
+    this.bodies = [...models, ...models].map((t, i) => {
+      const far = i >= models.length, geometry = far ? t.far : t.geometry
+      const mesh = new InstancedMesh(geometry, materials[i % models.length], ROOM)
       const paint = new InstancedBufferAttribute(new Float32Array(ROOM * 4), 4), state = new InstancedBufferAttribute(new Float32Array(ROOM * 4), 4)
       for (const a of [paint, state, mesh.instanceMatrix]) a.setUsage(DynamicDrawUsage)
-      t.geometry.setAttribute('aPaint', paint)
-      t.geometry.setAttribute('aState', state)
-      mesh.castShadow = mesh.receiveShadow = true
+      geometry.setAttribute('aPaint', paint)
+      geometry.setAttribute('aState', state)
+      mesh.castShadow = !far
+      mesh.receiveShadow = true
       mesh.frustumCulled = false
       this.group.add(mesh)
       return { mesh, paint, state, n: 0 }
@@ -313,12 +317,13 @@ export class Traffic {
     for (const list of [this.cars, this.parked]) for (const c of list) {
       const d = Math.hypot(c.pose.x - x, c.pose.z - z)
       // A car right behind the visitor's would fill the picture
-      if (d < SEEN && d > 3.4) seen.push({ c, d })
+      // Cars out of the picture only matter for the shadows they throw into it
+      if (d < SEEN && d > 3.4 && (d < 24 || this.seen(c.pose.x, c.pose.z))) seen.push({ c, d })
     }
     seen.sort((a, b) => a.d - b.d)
-    for (const { c } of seen) {
+    for (const { c, d } of seen) {
       const { pose } = c
-      const b = this.bodies[c.model], i = b.n
+      const b = this.bodies[c.model + (d > NEAR ? this.bodies.length / 2 : 0)], i = b.n
       if (i >= ROOM) continue
       b.n++
       this.m.makeRotationY(pose.yaw).setPosition(pose.x, 0, pose.z)

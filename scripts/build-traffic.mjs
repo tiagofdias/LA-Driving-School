@@ -27,6 +27,17 @@ const CARS = {
     skip: /pneu|Display|LOGO|CENTENARIO|Vents|Plastic_Dash|Seat_Belt|Steering_Wheel_Logo|material_19|Material\.01[34]|material_2[1457]|CUIR|PLAS$/,
   },
 }
+/** The same car for the distance: only the triangles that still matter there. */
+function far(car, triangles) {
+  const all = new Uint32Array(car.I), at = new Float32Array(car.P)
+  const [index] = MeshoptSimplifier.simplifySloppy(all, at, 3, null, triangles * 3, 1)
+  const map = new Map(), out = { P: [], N: [], U: [], C: [], F: [], A: [], I: [] }
+  for (const i of index) {
+    if (!map.has(i)) { map.set(i, map.size); for (const [k, n] of [['P', 3], ['N', 3], ['U', 2], ['C', 4], ['F', 4], ['A', 3]]) out[k].push(...car[k].slice(i * n, i * n + n)) }
+    out.I.push(map.get(i))
+  }
+  return out
+}
 const lin = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
 const doc = new Document(), buffer = doc.createBuffer(), scene = doc.createScene('traffic')
 doc.getRoot().getAsset().generator = 'la-driving-school/scripts/build-traffic.mjs'
@@ -111,13 +122,18 @@ for (const [name, spec] of Object.entries(CARS)) {
   const image = await sharp({ create: { width: SIZE, height: SIZE, channels: 4, background: '#fff' } }).composite(sheet).webp({ quality: 82 }).toBuffer()
   const acc = (type, a, norm = false) => doc.createAccessor().setType(type).setArray(a).setNormalized(norm).setBuffer(buffer)
   const u8 = (a) => Uint8Array.from(a, (x) => Math.round(Math.min(1, Math.max(0, x)) * 255))
+  const material = doc.createMaterial(name).setBaseColorTexture(doc.createTexture(name).setImage(new Uint8Array(image)).setMimeType('image/webp'))
+  const add = (name, out) => {
   const prim = doc.createPrimitive()
     .setAttribute('POSITION', acc('VEC3', new Float32Array(out.P))).setAttribute('NORMAL', acc('VEC3', new Float32Array(out.N))).setAttribute('TEXCOORD_0', acc('VEC2', new Float32Array(out.U)))
     .setAttribute('COLOR_0', acc('VEC4', Uint16Array.from(out.C, (x) => Math.round(Math.min(1, x) * 65535)), true)).setAttribute('_FX', acc('VEC4', u8(out.F), true)).setAttribute('_AXLE', acc('VEC3', new Float32Array(out.A)))
     .setIndices(acc('SCALAR', new Uint32Array(out.I)))
-    .setMaterial(doc.createMaterial(name).setBaseColorTexture(doc.createTexture(name).setImage(new Uint8Array(image)).setMimeType('image/webp')))
+    .setMaterial(material)
   scene.addChild(doc.createNode(name).setMesh(doc.createMesh(name).addPrimitive(prim)))
-  console.log(name.padEnd(11), out.I.length / 3, 'triangles,', cells.length, 'pictures:', cells.join(' '))
+  console.log(name.padEnd(15), out.I.length / 3, 'triangles')
+  }
+  add(name, out)
+  add(`${name}_far`, far(out, 1100))
 }
 doc.getRoot().getAsset().extras = { source: credits }
 await doc.transform(weld(), reorder({ encoder: MeshoptEncoder }), unpartition())

@@ -1,7 +1,7 @@
-import { ACESFilmicToneMapping, Color, Frustum, MathUtils, Matrix4, PCFShadowMap, PerspectiveCamera, Sphere, Vector3, WebGLRenderer, type Object3D } from 'three'
+import { ACESFilmicToneMapping, Color, Frustum, MathUtils, Matrix4, PCFShadowMap, PerspectiveCamera, Sphere, Vector3, WebGLRenderer, type Light, type Mesh, type Object3D, type Texture } from 'three'
 import type { Review } from '../content'
 import { FLEET, STOCK, type Build, type VehicleId } from '../fleet'
-import { loadAssets } from './assets'
+import { CAST, loadAssets, loadPerson } from './assets'
 import { Car } from './car'
 import { Cones } from './cones'
 import { DrillRun, fits, IDLE, type DrillId, type DrillState } from './drills'
@@ -166,10 +166,7 @@ export class Engine {
   /** Loads and prepares the whole city first. Nothing has to be fetched or compiled once the car moves. */
   async start() {
     const { base, reviews, events } = this.options, coarse = window.matchMedia('(pointer: coarse)').matches
-    const [assets, car, ...bikes] = await Promise.all([
-      loadAssets(base, (share) => events.progress(share * 0.8)), this.load('centenario'),
-      ...(coarse ? [] : BIKES.map((b) => this.load(b.id).catch(() => null))),
-    ])
+    const [assets, car] = await Promise.all([loadAssets(base, (share) => events.progress(share * 0.8)), this.load('centenario')])
     if (this.disposed) return
     this.stage = new Stage(this.renderer, assets, reviews)
     this.traffic = new Traffic(assets.traffic)
@@ -179,14 +176,6 @@ export class Engine {
     const { scene } = this.stage
     this.traffic.seen = (x, z) => { this.ball.center.set(x, 0.7, z); return this.frustum.intersectsSphere(this.ball) }
     scene.add(this.traffic.group, this.people.group, this.tyres.group, this.cones.mesh, this.line.mesh, this.exam.props)
-    bikes.forEach((bike, i) => {
-      if (!bike) return
-      const b = BIKES[i]
-      bike.group.position.set(b.x, 0.12, b.z)
-      bike.group.rotation.y = b.yaw
-      bike.update({ travel: 0, steer: 0.25, lights: 0, flare: 0, brake: 0, time: 0 })
-      scene.add(bike.group)
-    })
     car.setBuild(this.ui.build)
     scene.add(car.group)
     this.car = car
@@ -201,6 +190,30 @@ export class Engine {
     this.emit({ loading: false })
     this.frame = requestAnimationFrame(this.tick)
     events.ready()
+    void this.finish(coarse).catch((error) => console.warn('Part of the city is missing.', error))
+  }
+
+  /** The rest of the city, in small steps between frames: more people, the motorcycles, and the cars LA Customs can bring out. */
+  private async finish(coarse: boolean) {
+    const { base } = this.options, { people } = this
+    for (const role of CAST) {
+      if (people.has(role)) continue
+      const scene = await loadPerson(base, role)
+      await this.upload(scene)
+      if (this.disposed) return
+      people.arrive(role, scene)
+    }
+    people.open()
+    if (!coarse) for (const b of BIKES) {
+      const bike = await this.prepare(b.id)
+      if (this.disposed) return
+      if (!bike) continue
+      bike.group.position.set(b.x, 0.12, b.z)
+      bike.group.rotation.y = b.yaw
+      bike.update({ travel: 0, steer: 0.25, lights: 0, flare: 0, brake: 0, time: 0 })
+      this.stage.scene.add(bike.group)
+    }
+    for (const v of FLEET) if (!v.bike && !this.disposed) await this.prepare(v.id)
   }
 
   /** Shows everything to the graphics card once, very small. */
@@ -220,6 +233,57 @@ export class Engine {
     for (const o of hidden) o.visible = false
     for (const o of culled) o.frustumCulled = true
     scene.remove(props)
+  }
+
+  private readonly frameEnd = () => new Promise((done) => requestAnimationFrame(done))
+  /** Sends the pictures of a model to the graphics card, one per frame. */
+  private async upload(root: Object3D) {
+    const textures = new Set<Texture>()
+    root.traverse((o) => { const m = (o as Mesh).material; if (m) for (const one of [m].flat()) for (const v of Object.values(one)) if ((v as Texture | null)?.isTexture) textures.add(v as Texture) })
+    for (const t of textures) { if (this.disposed) return; await this.frameEnd(); this.renderer.initTexture(t) }
+  }
+  private readonly prepared = new Map<VehicleId, Promise<Car | null>>()
+  /** A vehicle that can be shown without a hitch: loaded, compiled, and drawn once in a corner of a few pixels. */
+  private prepare(id: VehicleId) {
+    let job = this.prepared.get(id)
+    if (!job) {
+      job = this.load(id).then(async (car) => {
+        if (car === this.car) return car
+        car.setBuild(this.ui.build)
+        await this.upload(car.group)
+        await this.renderer.compileAsync(car.group, this.camera, this.stage.scene)
+        // Painted rims use another shader than the ones it came with
+        for (const rims of ['#ffffff', STOCK.rims, this.ui.build.rims]) {
+          await this.frameEnd()
+          if (this.disposed) break
+          car.setBuild({ ...this.ui.build, rims })
+          this.sketch(car.group)
+        }
+        return car
+      }).catch(() => { this.prepared.delete(id); return null })
+      this.prepared.set(id, job)
+    }
+    return job
+  }
+  private sketch(group: Object3D) {
+    const { renderer } = this, { scene } = this.stage, others = scene.children.filter((o) => o.visible && !(o as Light).isLight), culled: Object3D[] = [], hidden: Object3D[] = []
+    for (const o of others) o.visible = false
+    // Parts that are off for now, such as a wing, are drawn too
+    group.traverse((o) => {
+      if (o.frustumCulled) { culled.push(o); o.frustumCulled = false }
+      if (!o.visible) { hidden.push(o); o.visible = true }
+    })
+    scene.add(group)
+    renderer.setScissorTest(true)
+    renderer.setScissor(0, 0, 4, 4)
+    renderer.setViewport(0, 0, 4, 4)
+    renderer.render(scene, this.camera)
+    renderer.setScissorTest(false)
+    renderer.setViewport(0, 0, this.width, this.height)
+    scene.remove(group)
+    for (const o of culled) o.frustumCulled = true
+    for (const o of hidden) o.visible = false
+    for (const o of others) o.visible = true
   }
 
   private load(id: VehicleId) {
@@ -447,11 +511,8 @@ export class Engine {
   async selectVehicle(id: VehicleId) {
     if (id === this.ui.vehicle && this.car?.spec.id === id) return
     this.emit({ vehicle: id, loading: true, doors: false })
-    let car: Car
-    try {
-      car = await this.load(id)
-      await this.renderer.compileAsync(car.group, this.camera, this.stage.scene)
-    } catch {
+    const car = await this.prepare(id)
+    if (!car) {
       if (this.ui.vehicle === id && this.car) this.emit({ vehicle: this.car.spec.id, loading: false })
       return
     }
@@ -592,7 +653,6 @@ export class Engine {
   private keepClear(dt: number) {
     const { pose, speed } = this.drive, { traffic } = this, drive = this.ui.mode === 'drive'
     this.forward = speed < -0.3 ? 0 : this.forward + dt
-    this.frustum.setFromProjectionMatrix(this.sight.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse))
     if (drive && (this.drill.state.id === 'parallel' || this.exam.maneuvering || this.forward < 4) && onRoad(pose.x, pose.z)) {
       traffic.makeRoom(pose, streetYaw(pose))
       if (this.exam.turning) traffic.makeRoom(pose, streetYaw(pose) + Math.PI, false, true)
@@ -728,6 +788,8 @@ export class Engine {
     this.guide(dt, mode)
 
     this.placeCamera(dt)
+    this.camera.updateMatrixWorld()
+    this.frustum.setFromProjectionMatrix(this.sight.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse))
     const cam = this.camera.position
     if (car) {
       car.group.updateMatrixWorld()

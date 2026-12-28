@@ -238,7 +238,8 @@ export class Car {
 
   /** Applies everything from the workshop. */
   setBuild(b: Build) {
-    const look = { Gloss: [0.32, 0.2, 1, 0.05], Satin: [0.42, 0.55, 0.35, 0.4], Matte: [0.72, 0.15, 0, 1], Chrome: [0.07, 1, 1, 0.02] }[b.finish]
+    const look = { Gloss: [0.32, 0.2, 1, 0.05], Satin: [0.42, 0.55, 0.35, 0.4], Matte: [0.72, 0.15, 0.001, 1], Chrome: [0.07, 1, 1, 0.02] }[b.finish]
+    // A clear coat of exactly nothing would need another shader
     for (const p of this.paint) {
       p.color.set(b.paint)
       const dark = p.color.r + p.color.g + p.color.b < 0.05

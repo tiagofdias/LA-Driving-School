@@ -2,12 +2,13 @@ import { BufferAttribute, Mesh, TextureLoader, type AnimationClip, type BufferGe
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { loadFacades, type Facades } from './buildings'
+import { FIRST_CAST } from './first'
 import { shared, tiled } from './shared'
 import type { TreeModel } from './street'
 
 export const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
 
-export interface TrafficModel { name: string; geometry: BufferGeometry; map: Texture | null }
+export interface TrafficModel { name: string; geometry: BufferGeometry; /** The same car with few triangles. */ far: BufferGeometry; map: Texture | null }
 export interface Assets {
   asphalt: Texture
   concrete: Texture
@@ -16,14 +17,16 @@ export interface Assets {
   trees: TreeModel[]
   traffic: TrafficModel[]
   clips: Map<string, { clip: AnimationClip; speed: number }>
-  people: Map<string, Group>
+  people: Map<Role, Group>
 }
 
 /** Everyone who can turn up in the city. */
 export const CAST = ['examiner', 'instructor', 'desk', 'mechanic', 'worker', 'w1', 'w2', 'w3', 'w4', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7'] as const
 export type Role = (typeof CAST)[number]
 
-/** Loads the whole city before the first drive, so nothing has to arrive while the car is moving. */
+export const loadPerson = async (base: string, role: Role) => (await gltf.loadAsync(`${base}models/people/${role}.glb`)).scene
+
+/** Loads the city before the first drive, so nothing big has to arrive while the car is moving. */
 export async function loadAssets(base: string, progress: (share: number) => void): Promise<Assets> {
   let done = 0
   const jobs: Promise<unknown>[] = []
@@ -47,7 +50,7 @@ export async function loadAssets(base: string, progress: (share: number) => void
   const [noise, asphalt, concrete, frond, facades, trees, traffic, clips, ...people] = await Promise.all([
     texture('noise', false), texture('asphalt', true), texture('concrete', true), texture('frond', true),
     track(loadFacades(base)), track(gltf.loadAsync(`${base}models/trees.glb`)), track(gltf.loadAsync(`${base}models/traffic.glb`)), track(gltf.loadAsync(`${base}models/people/clips.glb`)),
-    ...CAST.map((name) => track(gltf.loadAsync(`${base}models/people/${name}.glb`))),
+    ...FIRST_CAST.map((name) => track(loadPerson(base, name))),
   ])
   shared.tNoise.value = noise
   return {
@@ -56,8 +59,8 @@ export async function loadAssets(base: string, progress: (share: number) => void
       const parts = part(trees.scene, name), leaf = parts.find((m) => m.material.alphaTest > 0 || m.material.transparent || /leaf/i.test(m.material.name)) ?? parts[1], bark = parts.find((m) => m !== leaf)!
       return { bark: bark.geometry, leaf: leaf.geometry, barkMap: bark.material.map, leafMap: leaf.material.map }
     }),
-    traffic: ['mclaren', 'aventador', 'centenario'].map((name) => { const [m] = part(traffic.scene, name); return { name, geometry: m.geometry, map: m.material.map } }),
+    traffic: ['mclaren', 'aventador', 'centenario'].map((name) => { const [m] = part(traffic.scene, name); return { name, geometry: m.geometry, far: part(traffic.scene, `${name}_far`)[0].geometry, map: m.material.map } }),
     clips: new Map(clips.animations.map((clip) => [clip.name, { clip, speed: Number((clip.userData as { speed?: number }).speed ?? 0) }])),
-    people: new Map(people.map((g, i) => [CAST[i], g.scene])),
+    people: new Map<Role, Group>(people.map((g, i) => [FIRST_CAST[i], g])),
   }
 }

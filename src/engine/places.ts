@@ -148,12 +148,11 @@ export class Places {
   readonly group = new Group()
   readonly solids: Rect[] = []
   private readonly slides: Mesh[] = []
-  private readonly roller: Mesh
-  open = { customs: 0, school: 0 }
+  open = { school: 0 }
 
   constructor(private readonly props: Props) {
     this.school()
-    this.roller = this.customs()
+    this.customs()
   }
 
   private put(mesh: Mesh, x: number, y: number, z: number, yaw = 0) {
@@ -278,7 +277,7 @@ export class Places {
     )
   }
 
-  private customs(): Mesh {
+  private customs() {
     const b = new Builder(), { x0, x1, z0, z1 } = CUSTOMS.hall, dz = CUSTOMS.door.z, W = CUSTOMS.door.half, H = 6
     const steelBlue = '#2b3440', D = 4.4
     b.box(x0 - 0.4, x1 + 0.4, 0, 7.6, z0 - 0.4, z0, steelBlue)
@@ -393,18 +392,14 @@ export class Places {
     roller.position.y = D
     this.group.add(roller)
     this.solids.push(
-      { x0: x0 - 0.5, x1: x0 + 0.1, z0: z0 - 0.4, z1: dz - W }, { x0: x0 - 0.5, x1: x0 + 0.1, z0: dz + W, z1: z1 + 0.4 },
+      { x0: x0 - 0.5, x1: x0 + 0.1, z0: z0 - 0.4, z1: z1 + 0.4 },
       { x0: x0 - 0.4, x1: x1 + 0.4, z0: z0 - 0.4, z1: z0 + 0.9 }, { x0: x0 - 0.4, x1: x1 + 0.4, z0: z1 - 0.9, z1: z1 + 0.4 }, { x0: x1 - 0.1, x1: x1 + 0.4, z0, z1 },
     )
-    return roller
   }
 
-  update(dt: number, customs: boolean, school: boolean) {
+  update(dt: number, school: boolean) {
     const o = this.open
-    o.customs += Math.max(-dt / 1.3, Math.min(dt / 1.1, (customs ? 1 : 0) - o.customs))
     o.school += ((school ? 1 : 0) - o.school) * Math.min(1, dt * 5)
-    shared.uDoors.value.set(o.customs, o.school)
-    this.roller.scale.y = Math.max(0.03, 1 - o.customs)
     for (const d of this.slides) d.position.z = d.userData.shut + d.userData.side * o.school * 1.55
   }
 }

@@ -1,5 +1,5 @@
-import { MeshStandardMaterial, type IUniform, type Material, type WebGLProgramParametersWithUniforms } from 'three'
-import { COMMON, LAMPS, shared } from './shared'
+import { MeshStandardMaterial, ShaderChunk, type IUniform, type Material, type WebGLProgramParametersWithUniforms } from 'three'
+import { COMMON, FAR_SHADOW, LAMPS, shared } from './shared'
 
 export interface Patch {
   uniforms?: Record<string, IUniform>
@@ -25,6 +25,8 @@ export interface Patch {
   air?: number
 }
 
+const LIGHTS = ShaderChunk.lights_fragment_begin.replace(/getShadow\( directionalShadowMap\[ i \][^;]*?vDirectionalShadowCoord\[ i \] \)/, (near) => `cityShadow( ${near}, vDirectionalShadowCoord[ i ].xyz, inverseTransformDirection( geometryNormal, viewMatrix ) )`)
+
 /** Puts a three.js material into the city: same air, same street lamps, plus whatever the patch adds. */
 export function world<T extends Material>(material: T, key: string, patch: Patch = {}): T {
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
@@ -43,6 +45,8 @@ export function world<T extends Material>(material: T, key: string, patch: Patch
       .replace('#include <map_fragment>', `#include <map_fragment>\n${patch.albedo ?? ''}`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${patch.surface ?? ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\nvec3 N = inverseTransformDirection(normal, viewMatrix);\n${patch.normal ?? ''}`)
+      .replace('#include <lights_pars_begin>', `#include <lights_pars_begin>\n${FAR_SHADOW}`)
+      .replace('#include <lights_fragment_begin>', LIGHTS)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         ${patch.dry ? '' : 'reflectedLight.directDiffuse += diffuseColor.rgb * lampLight(vW, N);'}
         ${patch.light ?? ''}`)

@@ -1,5 +1,5 @@
 import { SCHOOL } from '../content'
-import { describeDrills, describeTest, type Results } from '../results'
+import { describeTest, type Results } from '../results'
 
 export interface CardDetails { name: string; plan: string; date: string; results: Results }
 
@@ -55,7 +55,7 @@ export async function downloadCard({ name, plan, date, results }: CardDetails) {
   let size = 150
   do { font(800, size); size -= 6 } while (c.measureText(name).width > W - 180)
   c.fillText(name, 90, 440)
-  const facts = [['Learning', plan], ['First meeting', formatDay(date)], ['Maneuvers', describeDrills(results)], ['Driving exam', describeTest(results.test)]]
+  const facts = [['Learning', plan], ['First meeting', formatDay(date)], ['Driving exam', describeTest(results.test)]]
   facts.forEach(([k, v], i) => {
     font(600, 34)
     c.fillText(k, 90 + i * 365, 850)

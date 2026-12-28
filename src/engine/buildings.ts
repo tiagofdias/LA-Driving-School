@@ -1,5 +1,5 @@
 import {
-  BufferAttribute, BufferGeometry, DataArrayTexture, Group, InstancedBufferAttribute, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshStandardMaterial, RepeatWrapping, SRGBColorSpace, Vector3, type WebGLRenderer,
+  BufferAttribute, BufferGeometry, DataArrayTexture, Group, InstancedBufferAttribute, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshStandardMaterial, RepeatWrapping, SRGBColorSpace, Vector2, Vector3, type WebGLRenderer,
 } from 'three'
 import { Builder, canvas, fitText, pick, place, printed, seeded } from './build'
 import { BLOCK_X, BLOCK_Z, BOARDS, CLEAR, NORTH, type Rect } from './map'
@@ -36,7 +36,7 @@ function layers(data: Uint8Array | null, n: number, color: boolean) {
   t.minFilter = LinearMipmapLinearFilter
   t.magFilter = LinearFilter
   t.generateMipmaps = true
-  t.anisotropy = 8
+  t.anisotropy = 16
   if (color) t.colorSpace = SRGBColorSpace
   t.needsUpdate = true
   return t
@@ -105,6 +105,11 @@ async function shapes(url: string) {
 export const loadFacades = async (base: string) => Promise.all([draft(`${base}textures/facade-color-small.webp`, true), draft(`${base}textures/facade-shape-small.webp`, false), shapes(`${base}models/relief.bin`)])
 export type Facades = Awaited<ReturnType<typeof loadFacades>>
 
+/** How far windows have depth, and how deep. */
+const FAR = 100, DEEP = 0.25, STEP = 10
+/** Cosines: how far the camera turns before the windows are picked again, and how far to the side they are picked. */
+const TURN = 0.97, WIDE = 0.31
+
 export function facadeMaterial([color, shape]: Facades, air = 1, deep = false) {
   return world(new MeshStandardMaterial(), `facade${air}${deep}`, {
     air,
@@ -112,7 +117,9 @@ export function facadeMaterial([color, shape]: Facades, air = 1, deep = false) {
     both: 'varying vec3 vT; varying vec4 vF; varying vec3 vNw; varying float vSide;',
     vertexHead: 'attribute vec3 aTint; attribute vec4 aFace;',
     vertex: deep
-      ? 'vT = aTint; vF = vec4(aFace.xy + position.xy, aFace.zw); vNw = normalize(mat3(instanceMatrix) * vec3(0.0, 0.0, 1.0)); vSide = normal.z;'
+      ? 'vT = aTint; vF = vec4(aFace.xy + position.xy, aFace.zw); vNw = normalize(mat3(instanceMatrix) * vec3(0.0, 0.0, 1.0)); vSide = normal.z;' +
+        // With distance a window sinks into the flat wall behind it, so nobody sees one replace the other
+        `float flatter = smoothstep(${(FAR * 0.4).toFixed(1)}, ${FAR.toFixed(1)}, distance(cameraPosition, instanceMatrix[3].xyz)); transformed.z = mix(position.z, ${(0.02 - DEEP).toFixed(2)} + (position.z + ${DEEP + 0.1}) * 0.04, flatter);`
       : 'vT = aTint; vF = aFace; vNw = normal; vSide = 1.0;',
     head: /* glsl */ `
       uniform highp sampler2DArray tColor, tShape;
@@ -192,14 +199,14 @@ export class Walls {
 }
 
 interface Bay { at: Matrix4; x: number; y: number; z: number; nx: number; nz: number; tint: number[]; face: number[] }
-const FAR = 50, DEEP = 0.25
 
-/** Walls near the car get real windows, frames and sills. Everything farther away is flat, with the same picture on it. */
+/** Walls near the car get real windows, frames and sills. Far away they are flat, with the same picture on it. */
 export class Relief {
   readonly group = new Group()
   private readonly bays: Bay[][] = Array.from({ length: 8 }, () => [])
   private readonly meshes: InstancedMesh[] = []
   private readonly last = new Vector3(1e6, 0, 0)
+  private readonly ahead = new Vector2()
 
   add(ax: number, az: number, bx: number, bz: number, y: number, h: number, layer: number, tint: number[], face: number[]) {
     const l = Math.hypot(bx - ax, bz - az), nx = -(bz - az) / l, nz = (bx - ax) / l
@@ -210,7 +217,7 @@ export class Relief {
   build([color, shape, shapes]: Facades) {
     const material = facadeMaterial([color, shape, shapes], 1, true)
     this.bays.forEach((list, i) => {
-      const room = Math.min(list.length, 420), g = shapes[i].clone()
+      const room = Math.min(list.length, 900), g = shapes[i].clone()
       g.setAttribute('aTint', new InstancedBufferAttribute(new Float32Array(room * 3), 3))
       g.setAttribute('aFace', new InstancedBufferAttribute(new Float32Array(room * 4), 4))
       const m = new InstancedMesh(g, material, room)
@@ -223,16 +230,19 @@ export class Relief {
     })
     return this
   }
-  update(eye: Vector3, force = false) {
-    if (!force && this.last.distanceToSquared(eye) < 100) return
+  /** `view` is where the camera looks. What lies well outside the picture is left out until the camera turns. */
+  update(eye: Vector3, view: Vector3) {
+    const l = Math.hypot(view.x, view.z) || 1, vx = view.x / l, vz = view.z / l
+    if (this.last.distanceToSquared(eye) < STEP * STEP && this.ahead.x * vx + this.ahead.y * vz > TURN) return
     this.last.copy(eye)
+    this.ahead.set(vx, vz)
     this.bays.forEach((list, i) => {
       const m = this.meshes[i], room = m.instanceMatrix.count, tint = m.geometry.getAttribute('aTint') as InstancedBufferAttribute, face = m.geometry.getAttribute('aFace') as InstancedBufferAttribute
       const near: [number, Bay][] = []
       for (const b of list) {
         const dx = eye.x - b.x, dz = eye.z - b.z, d = dx * dx + dz * dz
         // Walls that look away from here stay flat
-        if (d < FAR * FAR && dx * b.nx + dz * b.nz > -14) near.push([d, b])
+        if (d < (FAR + STEP) ** 2 && dx * b.nx + dz * b.nz > -14 && (d < 900 || -(dx * vx + dz * vz) > WIDE * Math.sqrt(d))) near.push([d, b])
       }
       if (near.length > room) near.sort((a, b) => a[0] - b[0])
       m.count = Math.min(room, near.length)

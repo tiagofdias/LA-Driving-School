@@ -10,7 +10,8 @@ export type PropName =
 
 interface Spot { at: Matrix4; x: number; z: number; room: number }
 interface Kind { meshes: InstancedMesh[]; own: Matrix4[]; spots: Spot[] }
-const FAR = 75, m = new Matrix4()
+/** Things in rooms can only be seen through a door or a window. */
+const OUTSIDE = 200, INSIDE = 80, m = new Matrix4()
 
 /**
  * Real furniture, tools and street boxes. Rooms and streets say what they want while they are built.
@@ -69,7 +70,7 @@ export class Props {
     this.lastX = eye.x
     this.lastZ = eye.z
     for (const { meshes, own, spots } of this.kinds) {
-      const near = spots.filter((s) => (s.x - eye.x) ** 2 + (s.z - eye.z) ** 2 < FAR * FAR)
+      const near = spots.filter((s) => (s.x - eye.x) ** 2 + (s.z - eye.z) ** 2 < (s.room ? INSIDE : OUTSIDE) ** 2)
       meshes.forEach((mesh, i) => {
         const room = mesh.geometry.getAttribute('aRoom') as InstancedBufferAttribute
         near.forEach((s, k) => { mesh.setMatrixAt(k, m.multiplyMatrices(s.at, own[i])); room.setX(k, s.room) })

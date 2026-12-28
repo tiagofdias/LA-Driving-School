@@ -5,7 +5,7 @@ import { CAST, loadAssets, loadPerson, loadProps } from './assets'
 import { Car } from './car'
 import { Cones } from './cones'
 import { Eggs, type Found, type Trick } from './eggs'
-import { DrillRun, fits, IDLE, type DrillId, type DrillState } from './drills'
+import { DrillRun, DRILLS, fits, IDLE, type DrillId, type DrillState } from './drills'
 import { Tyres } from './effects'
 import { allProps } from './events'
 import { Exam, QUIET, type ExamState } from './exam'
@@ -25,12 +25,13 @@ import { Traffic } from './traffic'
 const streetYaw = (p: Pose) => { const [dx, dz] = offset(p.x, p.z), base = Math.abs(dx) < Math.abs(dz) ? 0 : Math.PI / 2; return Math.cos(p.yaw - base) < 0 ? base + Math.PI : base }
 
 /** Seconds of the camera's way into the workshop and out of it. */
-const ENTER = 4.6, LEAVE = 3.4
+/** Seconds: the car rolling up to the workshop, the camera going round it inside, and the car rolling out again. */
+const ARRIVE = 1.9, ENTER = 4.6, LEAVE = 2.4
 
 export type Mode = 'drive' | 'walk' | 'customs'
 export type View = 'chase' | 'hood' | 'inside'
 export type PlaceId = 'school' | 'customs' | 'yard' | 'exam'
-export type Action = 'out' | 'in' | 'drills' | 'parallel' | SpotId
+export type Action = 'out' | 'in' | 'yard' | 'parallel' | SpotId
 export type Key = 'gas' | 'brake' | 'left' | 'right' | 'hand' | 'run'
 
 export interface Telemetry {
@@ -66,7 +67,7 @@ export interface EngineOptions {
   canvas: HTMLCanvasElement
   base: string
   reviews: Review[]
-  events: { progress(share: number): void; ready(): void; telemetry(t: Telemetry): void; ui(state: Ui): void; open(spot: SpotId | 'drills'): void }
+  events: { progress(share: number): void; ready(): void; telemetry(t: Telemetry): void; ui(state: Ui): void; open(spot: SpotId): void }
 }
 
 const GUIDE = { go: new Color('#3df5b0'), slow: new Color('#ffc72c'), stop: new Color('#ff3b30') }
@@ -95,6 +96,7 @@ export class Engine {
   private mark!: SpaceMark
   /** The motorcycles in the school. Heavy models, so only there when someone could see them. */
   private readonly bikes: Group[] = []
+  private readonly view = new Vector3()
   private readonly tyres = new Tyres()
   private readonly cones = new Cones()
   private readonly eggs = new Eggs((found, trick) => this.reveal(found, trick))
@@ -130,10 +132,10 @@ export class Engine {
   /* On foot */
   private readonly foot = { x: 0, z: 0, yaw: 0, pitch: 0, step: 0 }
 
-  /* Workshop: slides the car onto its mark, and turns it round on the way out */
-  private berth: { from: Pose; to: Pose; t: number; leave: boolean; /** Speed on arrival, in m/s. */ v: number } | null = null
-  /** How the camera swings from behind the car to its place in the workshop. */
-  private swing = { t: 1, angle: 0, reach: 0, up: 0, fov: 50, out: false }
+  /** The short film in front of the workshop, on the way in or out. The change of place itself is hidden behind a fade. */
+  private clip: { from: Pose; t: number; out: boolean; /** Speed at the start, in m/s. */ v: number } | null = null
+  /** How far the camera has come on its way round the car in the workshop. */
+  private swing = 1
   /** Seconds the camera takes for its current move. */
   private span = 1
   /** Seconds of film left. Any key or click hurries it along. */
@@ -141,8 +143,6 @@ export class Engine {
   private hurry = 1
   /** Share of its full distance that the camera behind the car has room for. */
   private boom = 1
-  /** Where the car stood in the last picture. */
-  private shown: Pose = { x: 0, z: 0, yaw: 0 }
 
   private readonly drill = new DrillRun()
   private coneHits = 0
@@ -155,7 +155,6 @@ export class Engine {
   private readonly orbit = { yaw: 0, pitch: 0, held: false, rest: 0 }
   private readonly eye = new Vector3()
   private readonly look = new Vector3()
-  private readonly ahead = new Vector3()
   private readonly fromEye = new Vector3()
   private readonly fromLook = new Vector3()
   private readonly focus = new Vector3()
@@ -445,11 +444,12 @@ export class Engine {
   /** Whatever the prompt says. */
   act() {
     const { mode, prompt } = this.ui
-    if (this.ui.veil) return
+    if (this.ui.veil || this.clip) return
     if (prompt) {
       if (prompt.id === 'out') return this.getOut()
       if (prompt.id === 'in') return this.getIn()
       if (prompt.id === 'parallel') return this.startDrill('parallel')
+      if (prompt.id === 'yard') return this.anyDrill()
       return this.options.events.open(prompt.id)
     }
     if (mode === 'drive' && Math.abs(this.drive.speed) < 0.8 && !this.drill.state.id && !this.exam.state.active) this.getOut()
@@ -489,10 +489,11 @@ export class Engine {
 
   /** Back onto the nearest street, facing along it. In a lesson, back to its start. */
   recover() {
-    if (this.ui.mode !== 'drive' || this.ui.intro || this.exam.state.report) return
+    if (this.ui.mode !== 'drive' || this.ui.intro || this.exam.state.report || this.clip) return
     if (this.drill.state.id) return this.startDrill(this.drill.state.id)
     this.behind(() => {
-      if (this.exam.state.active) this.drive.place(along(this.exam.route.path, Math.max(1, this.exam.index - 2)))
+      if (this.exam.yard) this.drive.place(this.exam.yard.start)
+      else if (this.exam.state.active) this.drive.place(along(this.exam.route.path, Math.max(1, this.exam.index - 2)))
       else {
         const { x, z, yaw } = this.drive.pose, [dx, dz] = offset(x, z), [fx, fz] = forward(yaw)
         if (Math.abs(dx) < Math.abs(dz)) { const s = Math.sign(fz) || -1; this.drive.place({ x: x - dx - s * 5.35, z: clamp(z, -596, -4), yaw: s < 0 ? 0 : Math.PI }) }
@@ -509,8 +510,8 @@ export class Engine {
     this.emit({ film: true })
   }
 
-  /** Runs a jump cut behind a fade. With `arrive` the camera then comes down to the car in one long move. */
-  private behind(jump: () => void, arrive = true) {
+  /** Runs a jump cut behind a fade. With `arrive` the camera then comes down to the car in one long move, or makes the move it is given. */
+  private behind(jump: () => void, arrive: boolean | (() => void) = true) {
     if (this.ui.veil) return
     this.emit({ veil: true })
     setTimeout(() => {
@@ -523,10 +524,24 @@ export class Engine {
       this.routeAge = 9
       this.people.gather(this.drive.pose.x, this.drive.pose.z)
       this.boom = 1
-      if (arrive) this.arrive()
-      // One frame in the new place before it is shown
-      this.emit({ veil: false })
+      if (typeof arrive === 'function') arrive()
+      else if (arrive) this.arrive()
+      this.unveil()
     }, arrive ? 620 : 280)
+  }
+  /** Everything in the new place is drawn behind the fade, until the pictures come at an even pace. */
+  private unveil() {
+    const start = performance.now()
+    let last = start, calm = 0
+    const look = () => {
+      if (this.disposed) return
+      const now = performance.now()
+      calm = now - last < 34 ? calm + 1 : 0
+      last = now
+      if (calm > 3 || now - start > 1200) this.emit({ veil: false })
+      else requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
   }
   private arrive() {
     const { mode } = this.ui, { pose } = this.drive
@@ -549,7 +564,7 @@ export class Engine {
     if (place === 'exam') return this.startExam()
     this.behind(() => {
       this.leaveLessons()
-      this.berth = null
+      this.clip = null
       this.emit({ intro: false, prompt: null, view: 'chase', blink: 0 })
       if (place === 'school') {
         this.drive.place({ ...SCHOOL.stall, yaw: -Math.PI / 2 })
@@ -558,8 +573,7 @@ export class Engine {
         this.emit({ mode: 'walk' })
         if (spot) this.options.events.open(spot)
       } else if (place === 'customs') {
-        this.drive.place({ ...CUSTOMS.spot, yaw: -Math.PI / 2 })
-        this.enterCustoms(true)
+        this.enterCustoms()
       } else {
         this.drive.place({ x: YARD.gate.x0 - 8, z: (YARD.gate.z0 + YARD.gate.z1) / 2, yaw: Math.PI / 2 })
         this.camYaw = Math.PI / 2
@@ -577,27 +591,63 @@ export class Engine {
 
   /* ---------------------------------------------------------------- workshop */
 
-  private enterCustoms(now = false) {
-    this.berth = { from: { ...this.drive.pose }, to: { ...CUSTOMS.spot, yaw: -Math.PI / 2 }, t: now ? 1 : 0, leave: false, v: Math.max(0, this.drive.speed) }
+  /** The car reaches the workshop: from here to its place inside nobody has to steer. */
+  private rollIn() {
+    this.clip = { from: { ...this.drive.pose }, t: 0, out: false, v: this.drive.speed }
     this.held.clear()
-    const pose = this.shown, cam = this.camera.position
-    this.swing = now
-      ? { t: 0, angle: -2.4, reach: 8.5, up: 3.2, fov: 34, out: false }
-      : { t: 0, angle: Math.atan2(cam.x - pose.x, cam.z - pose.z), reach: Math.hypot(cam.x - pose.x, cam.z - pose.z), up: cam.y, fov: this.fov, out: false }
+    this.orbit.yaw = this.orbit.pitch = 0
+    this.blend = 1
+    this.roll(ARRIVE + 1)
+    if (this.exam.state.active) this.exam.finish()
+    this.emit({ prompt: null, view: 'chase', blink: 0, exam: this.exam.state, waypoint: null })
+  }
+  private enterCustoms() {
+    this.clip = null
+    this.drive.place({ ...CUSTOMS.spot, yaw: -Math.PI / 2 })
+    this.swing = 0
     this.roll(ENTER - 0.8)
     this.blend = 1
-    this.orbit.yaw = this.orbit.pitch = 0
-    if (this.exam.state.active) this.exam.finish()
     this.emit({ mode: 'customs', prompt: null, view: 'chase', blink: 0, exam: this.exam.state, waypoint: null })
   }
   leaveCustoms() {
-    if (this.ui.mode !== 'customs' || this.berth?.leave) return
-    const { pose } = this.drive, cam = this.camera.position
-    this.berth = { from: { ...pose }, to: { ...CUSTOMS.spot, yaw: pose.yaw + Math.PI }, t: 0, leave: true, v: 0 }
-    this.swing = { t: 0, angle: Math.atan2(cam.x - pose.x, cam.z - pose.z), reach: Math.hypot(cam.x - pose.x, cam.z - pose.z), up: cam.y, fov: this.fov, out: true }
-    this.orbit.yaw = this.orbit.pitch = 0
-    this.roll(LEAVE)
+    if (this.ui.mode !== 'customs' || this.ui.veil) return
     this.emit({ doors: false })
+    this.behind(() => {
+      const from = { x: 25, z: CUSTOMS.spot.z, yaw: Math.PI / 2 }
+      this.drive.place(from)
+      this.clip = { from, t: 0, out: true, v: 3.2 }
+      this.camYaw = from.yaw
+      this.traffic.clear(9, from.z, 6, 20)
+      this.emit({ mode: 'drive' })
+    }, () => {
+      this.cut(LEAVE + 0.8)
+      this.roll(LEAVE)
+      this.fromEye.set(14.5, 1.1, CUSTOMS.spot.z + 7.5)
+      this.fromLook.set(24, 0.9, CUSTOMS.spot.z)
+      this.fromFov = 40
+    })
+  }
+  /** Moves the car through the film. */
+  private playClip(c: NonNullable<Engine['clip']>, dt: number) {
+    const d = this.drive, { door } = CUSTOMS
+    c.t += (dt * this.hurry) / (c.out ? LEAVE : ARRIVE)
+    if (c.out) {
+      const k = Math.min(1, c.t)
+      d.place({ ...c.from, x: c.from.x - 8 * k * (0.35 + 0.65 * k) })
+      d.speed = c.v
+      if (c.t >= 1) { this.clip = null; d.speed = 1.5 }
+      return
+    }
+    // A smooth bend from wherever the car turned in to the middle of the door
+    const k = Math.min(1, c.t), back = c.v < 0 ? -1 : 1, [fx, fz] = forward(c.from.yaw), to = { x: 26.6, z: door.z }, l = Math.hypot(to.x - c.from.x, to.z - c.from.z)
+    const at = (t: number): P2 => {
+      const a = 2 * t ** 3 - 3 * t * t + 1, b = t ** 3 - 2 * t * t + t, e = 1 - a, g = t ** 3 - t * t
+      return [a * c.from.x + b * l * fx * back + e * to.x + g * l, a * c.from.z + b * l * fz * back + e * to.z]
+    }
+    const p = at(k), q = at(k + 0.01), n = k < 0.99 ? Math.atan2(-(q[0] - p[0]) * back, -(q[1] - p[1]) * back) : d.pose.yaw
+    d.place({ x: p[0], z: p[1], yaw: n })
+    d.speed = (back * l) / ARRIVE
+    if (c.t > 0.8 && !this.ui.veil) this.behind(() => this.enterCustoms(), false)
   }
   toggleDoors() { this.emit({ doors: !this.ui.doors }) }
   setBuild(change: Partial<Build>) {
@@ -633,10 +683,28 @@ export class Engine {
     this.emit({ drill: { ...this.drill.state }, exam: this.exam.state })
   }
 
+  /** A maneuver in the yard, never the same one twice in a row. */
+  anyDrill() {
+    const now = this.drill.state.id, list = DRILLS.filter((d) => d.id !== now && d.id !== 'parallel')
+    this.startDrill(list[Math.floor(Math.random() * list.length)].id)
+  }
+  /** Takes the exam to the practice yard, or back to the street. */
+  private moveExam(to: 'yard' | 'street') {
+    this.behind(() => {
+      if (!this.exam.state.active || this.exam.move !== to) return
+      const drill = to === 'yard' ? this.exam.enterYard() : null
+      this.cones.set(drill?.cones ?? [])
+      this.traffic.setGuests(drill?.cars ?? [])
+      this.drive.place(drill?.start ?? this.exam.leaveYard())
+      this.camYaw = this.drive.pose.yaw
+      this.routeAt = 0
+      this.emit({ blink: 0, exam: this.exam.state })
+    })
+  }
   startDrill(id: DrillId) {
     this.behind(() => {
       this.leaveLessons()
-      this.berth = null
+      this.clip = null
       this.drill.start(id)
       this.cones.set(this.drill.drill.cones)
       this.traffic.setGuests(this.drill.drill.cars ?? [])
@@ -660,7 +728,7 @@ export class Engine {
     // The first test shows the city at its best. After that it can be any hour, and it may rain.
     const looks = first ? [0, 0, 5, 1] : LOOKS.map((_, i) => i).filter((i) => i !== this.ui.look)
     this.setLook(looks[Math.floor(Math.random() * looks.length)], true)
-    this.berth = null
+    this.clip = null
     this.drive.place(this.exam.start(wish))
     this.camYaw = this.drive.pose.yaw
     this.people.gather(this.drive.pose.x, this.drive.pose.z)
@@ -674,6 +742,8 @@ export class Engine {
   }
 
   private get careful() { return (!!this.drill.state.id && this.drill.drill.careful) || (this.exam?.state.active && this.exam.careful) }
+  /** The maneuver with cones or cars that is going on, in a lesson or in the exam. */
+  private get maneuver() { return this.drill.state.id ? this.drill.drill : this.exam?.yard ?? null }
 
   /* ------------------------------------------------------------------ layout */
 
@@ -689,6 +759,9 @@ export class Engine {
     this.renderer.setSize(this.width, this.height, false)
     this.stage?.setShadows(this.level < 4, this.ready)
   }
+  /** The frame time that made the picture less sharp, until it is clear whether that helped. */
+  private slower = 0
+  private settled = false
   /** Watches real frame times and gives up sharpness, never smoothness. */
   private watch(ms: number) {
     // The workshop says nothing about how the street will run
@@ -698,7 +771,10 @@ export class Engine {
     if (this.samples.length < 40) return
     const median = this.samples.sort((a, b) => a - b)[20]
     this.samples = []
-    if (median > 19.5 && this.level < SHARP.length - 1) { this.level++; this.applyLevel() }
+    // A screen that shows 50 pictures a second, or a busy processor, gains nothing from a blurry city
+    if (this.slower && median > this.slower * 0.93) { this.level--; this.slower = 0; this.settled = true; this.applyLevel(); return }
+    this.slower = 0
+    if (!this.settled && median > 19.5 && this.level < SHARP.length - 1) { this.slower = median; this.level++; this.applyLevel() }
   }
   private readonly onVisibility = () => {
     cancelAnimationFrame(this.frame)
@@ -734,7 +810,7 @@ export class Engine {
     const { pose } = this.drive, at = this.ui.mode === 'walk' ? this.foot : pose, part = Math.min(dt, 0.1)
     const moving = this.traffic.cars.filter((c) => Math.abs(c.pose.x - at.x) < 110 && Math.abs(c.pose.z - at.z) < 110).map((c) => ({ x: c.pose.x, z: c.pose.z, v: c.v }))
     if (this.ui.mode === 'drive') moving.push({ x: pose.x, z: pose.z, v: Math.abs(this.drive.speed) })
-    this.people.update(part, this.time, at.x, at.z, moving, this.traffic.obstacles)
+    this.people.update(part, this.time, at.x, at.z, moving, this.traffic.obstacles, this.traffic.seen)
     this.keepClear(part)
     this.traffic.update(part, this.time, pose)
     this.traffic.obstacles.length = 0
@@ -758,7 +834,7 @@ export class Engine {
   }
 
   private simulate(dt: number) {
-    const { mode } = this.ui, d = this.drive, h = this.held, { berth } = this
+    const { mode } = this.ui, d = this.drive, h = this.held
     this.time += dt
     if (this.reel && !this.ui.veil) {
       this.reel = Math.max(0, this.reel - dt * this.hurry)
@@ -766,17 +842,15 @@ export class Engine {
     }
     const report = !!this.exam.state.report
 
-    if (mode === 'drive') {
+    if (this.clip) this.playClip(this.clip, dt)
+    else if (mode === 'drive') {
       const throttle = (h.has('gas') ? 1 : 0) - (h.has('brake') ? 1 : 0), steer = (h.has('left') ? 1 : 0) - (h.has('right') ? 1 : 0)
-      const boxed = inside(BAY_FLOOR, d.pose.x, d.pose.z, 2)
-      const floor: Rect[] = this.stage.places.open.customs > 0.85 || (d.pose.x > 30 && boxed) ? [BAY_FLOOR] : []
-      if (boxed && d.pose.x > 26 && Math.abs(d.speed) > 4.5) d.speed = damp(d.speed, 4.5 * Math.sign(d.speed), 6, dt)
       const halt = this.paused || this.ui.veil || this.ui.intro || this.drill.state.done || report
       // Someone who walks into a standing car does not push it away
       const folk = Math.abs(d.speed) < 0.2 ? [] : this.folk.filter((p) => Math.abs(p.x - d.pose.x) < 5 && Math.abs(p.z - d.pose.z) < 5).map((p): P2[] => [[p.x - 0.25, p.z - 0.25], [p.x + 0.25, p.z - 0.25], [p.x + 0.25, p.z + 0.25], [p.x - 0.25, p.z + 0.25]])
       const v = d.speed
       // A key is either up or down. During the exam it presses the pedal only halfway, or 35 would be gone in two seconds.
-      const hit: Impact | null = d.step(dt, halt ? { throttle: Math.abs(d.speed) > 0.6 ? -Math.sign(d.speed) : 0, steer: 0, hand: true } : { throttle: throttle > 0 && this.exam.state.active && !this.careful ? 0.6 : throttle, steer, hand: h.has('hand') }, floor, this.traffic.boxes, folk, this.careful && Math.abs(d.speed) < 3.2)
+      const hit: Impact | null = d.step(dt, halt ? { throttle: Math.abs(d.speed) > 0.6 ? -Math.sign(d.speed) : 0, steer: 0, hand: true } : { throttle: throttle > 0 && this.exam.state.active && !this.careful ? 0.6 : throttle, steer, hand: h.has('hand') }, [], this.traffic.boxes, folk, this.careful && Math.abs(d.speed) < 3.2)
       if (hit?.what === 'car') this.traffic.bump(d.pose)
       if (hit) { this.shake = Math.min(1, hit.speed / 6); this.hitNow = Math.max(this.hitNow, hit.speed) }
       this.coneHits = this.cones.update(dt, d.pose, v)
@@ -784,7 +858,8 @@ export class Engine {
       this.selfCancel()
       if (this.drill.step(dt, d.pose, Math.abs(d.speed) * MPH, throttle !== 0 || steer !== 0, this.coneHits + (hit ? 1 : 0))) this.emit({ drill: { ...this.drill.state } })
       if (!this.ui.intro && !this.ui.veil && !this.paused && this.exam.update(dt, this.time, d.pose, d.speed, { throttle, brake: h.has('brake'), blink: this.ui.blink }, d.onCurb, hit, this.coneHits)) this.emit({ exam: this.exam.state })
-      if (boxed && d.pose.x > 35 && Math.cos(d.pose.yaw + Math.PI / 2) > 0.3 && !this.ui.veil && !this.exam.state.report) this.enterCustoms()
+      if (this.exam.move && !this.ui.veil && !this.paused) this.moveExam(this.exam.move)
+      if (!halt && !this.exam.yard && inside(CUSTOMS.apron, d.pose.x, d.pose.z) && d.pose.x > 14 && -Math.sin(d.pose.yaw) * d.speed > 0.4) this.rollIn()
     }
     this.travel += d.speed * dt
     const hard = h.has('gas') && d.speed > 0 && d.speed < 5 && mode === 'drive' && !this.careful
@@ -792,24 +867,6 @@ export class Engine {
     this.tyres.update(dt, d.pose, this.slip)
     this.eggs.update(dt, this.time, d.pose, Math.abs(d.speed) * MPH, mode === 'drive' && h.has('left') !== h.has('right'), mode === 'walk' ? this.foot : null, this.free)
     if (this.eggLeft > 0 && (this.eggLeft -= dt) <= 0) this.emit({ egg: null })
-
-    if (berth && berth.t < 1) {
-      const b = berth
-      // Rolls on at the speed it came in with, and brakes to a stop on the spot
-      const way = Math.hypot(b.to.x - b.from.x, b.to.z - b.from.z), time = b.leave ? LEAVE / this.hurry : clamp((2 * way) / Math.max(b.v, 0.1), 0.8, 2.6)
-      b.t = Math.min(1, b.t + dt / time)
-      const { t } = b, k = t * t * (3 - 2 * t), m = way > 0.1 ? Math.min(3, (b.v * time) / way) * t * (1 - t) * (1 - t) + k : k, before = d.pose
-      const pose = { x: lerp(b.from.x, b.to.x, m), z: lerp(b.from.z, b.to.z, m), yaw: b.from.yaw + (b.leave ? Math.PI : turnTo(b.from.yaw, b.to.yaw)) * k }
-      if (!b.leave) this.travel += Math.hypot(pose.x - before.x, pose.z - before.z)
-      d.place(pose)
-      if (b.t === 1 && b.leave) {
-        this.berth = null
-        // The camera has come round behind the car by now
-        this.blend = this.boom = 1
-        this.camYaw = d.pose.yaw
-        this.emit({ mode: 'drive' })
-      }
-    }
 
     if (mode === 'walk' && !this.paused) this.walk(dt)
     this.shake = Math.max(0, this.shake - dt * 2.5)
@@ -852,7 +909,7 @@ export class Engine {
     }
     if (mode !== 'drive' || this.ui.intro || this.drill.state.id || this.exam.state.active || v > 3) return null
     if (inside(SCHOOL.lot, pose.x, pose.z) && pose.x > 13 && v < 1.2) return { id: 'out', text: 'Get out and walk in' }
-    if (inside(YARD.lot, pose.x, pose.z)) return { id: 'drills', text: 'Pick a maneuver' }
+    if (inside(YARD.lot, pose.x, pose.z)) return { id: 'yard', text: 'Practice a maneuver' }
     if (Math.cos(pose.yaw) > 0.7 && pose.x > 1 && pose.x < 9 && Math.abs(pose.z - PARK_Z) < 22) return { id: 'parallel', text: 'Practice parking here' }
     return null
   }
@@ -864,10 +921,9 @@ export class Engine {
 
     const indoors = inside(CUSTOMS.hall, pose.x, pose.z) && mode !== 'walk'
     this.studio = damp(this.studio, indoors ? 1 : 0, 5, dt)
-    const toCustoms = inside({ x0: 3, x1: 31, z0: -309, z1: -276 }, pose.x, pose.z)
-    stage.places.update(dt, (mode === 'drive' && (toCustoms || indoors)) || !!this.berth?.leave, mode === 'walk' && Math.abs(this.foot.x - SCHOOL.door.x) < 4 && Math.abs(this.foot.z - SCHOOL.door.z) < 3.4)
+    stage.places.update(dt, mode === 'walk' && Math.abs(this.foot.x - SCHOOL.door.x) < 4 && Math.abs(this.foot.z - SCHOOL.door.z) < 3.4)
 
-    const shut = mode === 'customs' && stage.places.open.customs === 0
+    const shut = mode === 'customs'
     stage.setCity(!shut)
     this.traffic.group.visible = !shut
 
@@ -897,7 +953,6 @@ export class Engine {
     this.guide(dt, mode)
 
     this.placeCamera(dt)
-    this.shown = { ...pose }
     this.camera.updateMatrixWorld()
     this.frustum.setFromProjectionMatrix(this.sight.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse))
     const cam = this.camera.position
@@ -910,8 +965,8 @@ export class Engine {
     // Shadows cover what lies in front of the camera
     this.focus.copy(this.look).sub(cam).setY(0)
     this.focus.setLength(mode === 'drive' && !this.careful ? 27 : 8).add(cam).setY(0)
-    stage.update(dt, this.time, cam, this.focus, this.studio)
-    for (const b of this.bikes) b.visible = b.position.distanceToSquared(cam) < 45 * 45
+    stage.update(dt, this.time, cam, this.camera.getWorldDirection(this.view), this.focus, this.studio)
+    for (const b of this.bikes) b.visible = b.position.distanceToSquared(cam) < 110 * 110
 
     const mph = Math.abs(d.speed) * MPH, walking = mode === 'walk'
     const police = this.traffic.cars.find((c) => c.siren)
@@ -935,17 +990,17 @@ export class Engine {
 
   /** The green line: to the marked spot, or through a maneuver. The examiner gives no such help. */
   private guide(dt: number, mode: Mode) {
-    const { pose, speed } = this.drive, { ground } = this.stage, mph = Math.abs(speed) * MPH, { drill } = this
-    ground.guide.value.lerp(mph > LIMIT + 12 && !drill.state.id ? GUIDE.stop : mph > LIMIT + 4 && !drill.state.id ? GUIDE.slow : GUIDE.go, 1 - Math.exp(-dt * 6))
-    const space = drill.state.id ? drill.drill.space : this.exam.state.active ? this.exam.target : null
+    const { pose, speed } = this.drive, { ground } = this.stage, mph = Math.abs(speed) * MPH, { drill, maneuver } = this
+    ground.guide.value.lerp(mph > LIMIT + 12 && !maneuver ? GUIDE.stop : mph > LIMIT + 4 && !maneuver ? GUIDE.slow : GUIDE.go, 1 - Math.exp(-dt * 6))
+    const space = maneuver ? maneuver.space : this.exam.state.active ? this.exam.target : null
     if (space) { ground.bay.set(space.x, space.z, space.yaw, 1); ground.bayShape.set(space.half, space.long, drill.state.done || fits(pose, space) ? 1 : 0, 0) }
     else ground.bay.w = damp(ground.bay.w, 0, 8, dt)
-    this.mark.update(!drill.state.id, this.camera.position, this.time)
+    this.mark.update(!maneuver, this.camera.position, this.time)
 
     let show = 0
-    if (drill.state.id) {
-      const { path } = drill.drill
-      if (drill.drill.careful) this.line.update(path, 0, path.length / GuideLine.POINTS, 0.3)
+    if (maneuver) {
+      const { path } = maneuver
+      if (maneuver.careful) this.line.update(path, 0, path.length / GuideLine.POINTS, 0.3)
       else {
         const [i, off] = nearest(path, pose.x, pose.z, this.routeAt, 25)
         if (off < 7) this.routeAt = i
@@ -967,7 +1022,7 @@ export class Engine {
       if (Math.hypot(end[0] - pose.x, end[1] - pose.z) < 9) this.setWaypoint(null)
       else { show = 1; this.line.update(this.route, this.routeAt + 3) }
     }
-    if (!drill.state.id && !this.ui.waypoint) this.routeAt = 0
+    if (!maneuver && !this.ui.waypoint) this.routeAt = 0
     this.line.strength.value = damp(this.line.strength.value, show * (0.6 + 0.4 * this.stage.light.night), 6, dt)
   }
 
@@ -996,7 +1051,7 @@ export class Engine {
       o.rest -= dt
       if (o.rest < 0) { o.yaw = damp(turnTo(0, o.yaw), 0, 3, dt); o.pitch = damp(o.pitch, 0, 3, dt) }
     }
-    if (mode === 'customs' && !o.held && !this.paused && !this.swing.out) o.yaw += dt * 0.09
+    if (mode === 'customs' && !o.held && !this.paused) o.yaw += dt * 0.09
 
     if (this.ui.intro) {
       const wide = aspect < 1.25 ? 1 + (1.25 - aspect) * 0.9 : 1, drift = Math.sin(this.time * 0.17) * 0.35
@@ -1011,21 +1066,23 @@ export class Engine {
       this.look.set(f.x + lx * c * 4, this.eye.y + Math.sin(f.pitch) * 4, f.z + lz * c * 4)
       fov = tall ? 74 : 62
     } else if (mode === 'customs') {
-      const s = this.swing
-      if (!this.ui.veil) s.t = Math.min(1, s.t + (dt * (s.t < 1 ? this.hurry : 1)) / (s.out ? LEAVE : ENTER))
-      // Around the car, never through it. On the way out it ends behind the car, where it stays for the drive.
-      const k = s.t * s.t * (3 - 2 * s.t), to = s.out ? Math.PI / 2 : o.yaw + 2.5, dip = Math.sin(Math.PI * k)
-      const a = to - turnTo(s.angle, to) * (1 - k), r = lerp(s.reach, tall ? 8 : s.out ? 6.1 : 6.4, k), up = Math.max(0.4, lerp(s.up, s.out ? 2.05 : clamp(1.35 + o.pitch * 4.2, 0.4, 4.6), k) - dip * 0.8)
+      if (!this.ui.veil) this.swing = Math.min(1, this.swing + (dt * (this.swing < 1 ? this.hurry : 1)) / ENTER)
+      // Once round the car, never through it
+      const k = this.swing * this.swing * (3 - 2 * this.swing), to = o.yaw + 2.5, dip = Math.sin(Math.PI * k)
+      const a = to - turnTo(-2.4, to) * (1 - k), r = lerp(8.5, tall ? 8 : 6.4, k), up = Math.max(0.4, lerp(3.2, clamp(1.35 + o.pitch * 4.2, 0.4, 4.6), k) - dip * 0.8)
       const x = pose.x + Math.sin(a) * r, z = pose.z + Math.cos(a) * r, { hall } = CUSTOMS
       this.look.set(pose.x, 0.62, pose.z)
-      if (s.out) this.look.lerp(this.ahead.set(pose.x - 3.5, 1.15, pose.z), k)
-      else if (k < 1) this.look.lerpVectors(this.ahead.set(pose.x + 3.5, 1.15, pose.z), this.look, k)
-      this.eye.set(lerp(x, clamp(x, hall.x0 + 0.9, hall.x1 - 0.9), k), up, lerp(z, clamp(z, hall.z0 + 1.5, hall.z1 - 1.5), k))
-      fov = lerp(s.fov, s.out ? (tall ? 62 : 50) : tall ? 58 : 46, k)
+      this.eye.set(clamp(x, hall.x0 + 0.9, hall.x1 - 0.9), up, clamp(z, hall.z0 + 1.5, hall.z1 - 1.5))
+      fov = lerp(34, tall ? 58 : 46, k)
       // The report stands on the left, the workshop panel on the right
-      if (!s.out && !this.ui.film) shift = tall ? [0, this.exam.state.report ? 0.2 : -0.16] : [this.exam.state.report ? 0.2 : -0.15, 0.02]
+      if (!this.ui.film) shift = tall ? [0, this.exam.state.report ? 0.2 : -0.16] : [this.exam.state.report ? 0.2 : -0.15, 0.02]
+    } else if (this.clip && !this.clip.out) {
+      // From beside the door, with the street behind the car
+      this.look.set(pose.x, 0.7, pose.z)
+      this.eye.set(27.6, 0.9 + this.clip.t * 0.25, CUSTOMS.door.z + 5.6)
+      fov = tall ? 62 : 44
     } else if (above) {
-      const s = this.drill.state.id ? this.drill.drill.space : this.exam.space ?? { ...pose }, yaw = this.drill.state.id ? this.drill.drill.start.yaw : s.yaw
+      const lesson = this.maneuver, s = lesson?.space ?? this.exam.space ?? { ...pose }, yaw = lesson?.start.yaw ?? s.yaw
       // Halfway to the space, but never so far that the car leaves the picture. Longer ways are seen from higher up.
       const d = Math.hypot(s.x - pose.x, s.z - pose.z), t = Math.min(0.5, (tall ? 3 : 7) / Math.max(d, 1)), up = clamp(d / 10, 1, 1.5)
       const [lx, lz] = placeFrom({ x: lerp(pose.x, s.x, t), z: lerp(pose.z, s.z, t), yaw }, -0.6, 0.6), [ex, ez] = placeFrom({ x: lx, z: lz, yaw }, (tall ? -2 : -3.4) * up, (tall ? -9.5 : -9) * up)

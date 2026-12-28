@@ -83,6 +83,8 @@ export class Person {
 /** Pavement corners at every crossing, joined by pavements and crosswalks. */
 interface Corner { x: number; z: number; ways: { to: number; kind: 'pavement' | 'avenue' | 'street' | 'open'; row: number; col: number }[] }
 const RING = 12.6
+/** Walkers farther away than this turn up again somewhere else, at most this far from the visitor. */
+const LEAVE = 145, ARRIVE = 135
 
 function footpaths() {
   const list: Corner[] = [], index = new Map<string, number>()
@@ -207,12 +209,12 @@ export class People {
   gather(x: number, z: number) { for (const w of this.walkers) this.settle(w, x, z, 12) }
 
   /** Puts a walker on a pavement near the visitor, but not in plain sight. */
-  private settle(w: Walker, x: number, z: number, nearest = 45) {
+  private settle(w: Walker, x: number, z: number, nearest = 45, seen?: (x: number, z: number) => boolean) {
     for (let k = 0; k < 60; k++) {
       const from = Math.floor(this.rand() * this.paths.length), a = this.paths[from], way = pick(a.ways.filter((v) => v.kind === 'pavement'), this.rand)
       if (!way) continue
       const b = this.paths[way.to], t = this.rand(), px = a.x + (b.x - a.x) * t, pz = a.z + (b.z - a.z) * t, d = Math.hypot(px - x, pz - z)
-      if (d < nearest || d > 88) continue
+      if (d < nearest || d > ARRIVE || (d < 105 && seen?.(px, pz))) continue
       Object.assign(w, { from, to: way.to, kind: 'pavement', side: this.rand() * 1.5, pace: 1.15 + this.rand() * 0.45, waiting: false, rest: this.rand() < 0.28 ? 12 + this.rand() * 40 : 0 })
       if (w.who.standIn && this.assets.people.has(w.role)) { this.group.remove(w.who.object); w.who = this.hire(w.role) }
       const [sx, sz] = this.aside(w)
@@ -229,11 +231,11 @@ export class People {
   }
 
   /** `cars` is where moving cars are, `obstacles` collects everyone who stands on a road. */
-  update(dt: number, time: number, x: number, z: number, cars: { x: number; z: number; v: number }[], obstacles: Obstacle[]) {
+  update(dt: number, time: number, x: number, z: number, cars: { x: number; z: number; v: number }[], obstacles: Obstacle[], seen: (x: number, z: number) => boolean) {
     for (let i = 0; i < this.walkers.length; i++) {
       const w = this.walkers[i]
       if (i >= this.active) { w.who.object.visible = false; continue }
-      if (Math.hypot(w.who.x - x, w.who.z - z) > 96 || w.from === w.to) this.settle(w, x, z)
+      if (Math.hypot(w.who.x - x, w.who.z - z) > LEAVE || w.from === w.to) this.settle(w, x, z, 45, seen)
       this.walk(w, dt, time, cars)
       w.who.object.visible = true
       w.who.update(dt)
@@ -241,7 +243,7 @@ export class People {
     }
     for (const p of this.actors) p.update(dt)
     for (const p of this.staff) {
-      const near = Math.hypot(p.x - x, p.z - z) < 70
+      const near = Math.hypot(p.x - x, p.z - z) < 110
       p.object.visible = near
       if (near) p.update(dt)
     }

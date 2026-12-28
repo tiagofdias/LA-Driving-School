@@ -1,4 +1,4 @@
-import { Color, RepeatWrapping, SRGBColorSpace, Texture, Vector2, Vector3, Vector4, type IUniform } from 'three'
+import { Color, Matrix4, RepeatWrapping, SRGBColorSpace, Texture, Vector2, Vector3, Vector4, type IUniform } from 'three'
 import { LAMP_GAP } from './map'
 
 const empty = new Texture()
@@ -24,14 +24,16 @@ export const shared = {
   uCar: { value: new Vector4() },
   /** Color and strength of the light under the car. */
   uGlow: { value: new Vector4() },
-  /** Workshop and school doors, 0 shut to 1 open. */
-  uDoors: { value: new Vector2() },
   tNoise: { value: empty },
+  /** The shadows of the whole city, drawn once for every position of the sun. */
+  tCity: { value: null as Texture | null },
+  uCity: { value: new Matrix4() },
+  /** How much the city's shadows count, and whether they also stand in for the detailed ones close by. */
+  uCityOn: { value: new Vector2() },
 } satisfies Record<string, IUniform>
 
 export const COMMON = /* glsl */ `
 uniform float uTime, uSunPower, uNight, uStudio, uHaze, uClouds, uWet;
-uniform vec2 uDoors;
 uniform vec3 uZenith, uMid, uHorizon, uSun, uFog, uGround, uSunDir;
 uniform vec4 uCar, uGlow;
 uniform sampler2D tNoise;
@@ -74,6 +76,24 @@ vec3 lampLight(vec3 p, vec3 n) {
   return light;
 }
 `
+/** Close to the car shadows are detailed. Toward the edge of that area the ones of the whole city take over. */
+export const FAR_SHADOW = /* glsl */ `
+#if NUM_DIR_LIGHT_SHADOWS > 0
+uniform highp sampler2DShadow tCity;
+uniform mat4 uCity;
+uniform vec2 uCityOn;
+float cityShadow(float close, vec3 at, vec3 n) {
+  vec2 e = abs(at.xy - 0.5) * 2.0;
+  float k = max(uCityOn.y, smoothstep(0.74, 0.96, max(e.x, e.y))) * uCityOn.x;
+  if (k <= 0.0) return close;
+  vec3 c = (uCity * vec4(vW + n * 0.3, 1.0)).xyz;
+  if (any(lessThan(c, vec3(0.0))) || any(greaterThan(c, vec3(1.0)))) return mix(close, 1.0, k);
+  vec2 t = 0.75 / vec2(textureSize(tCity, 0));
+  c.z -= 0.0004;
+  float far = texture(tCity, c + vec3(-t.x, -t.y, 0.0)) + texture(tCity, c + vec3(t.x, -t.y, 0.0)) + texture(tCity, c + vec3(-t.x, t.y, 0.0)) + texture(tCity, c + vec3(t.x, t.y, 0.0));
+  return mix(close, far * 0.25, k);
+}
+#endif`
 export const END = /* glsl */ `
   #include <tonemapping_fragment>
   #include <colorspace_fragment>`
@@ -81,7 +101,7 @@ export const END = /* glsl */ `
 /** Marks a picture as repeating, and as color when it is one. */
 export const tiled = (t: Texture, color: boolean) => {
   t.wrapS = t.wrapT = RepeatWrapping
-  t.anisotropy = 8
+  t.anisotropy = 16
   if (color) t.colorSpace = SRGBColorSpace
   return t
 }

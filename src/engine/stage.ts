@@ -43,8 +43,8 @@ export class Stage {
     this.backdrop = new Backdrop(assets.facades)
     this.solids.push(...this.places.solids)
     const buildings = createBuildings(assets.facades, this.solids)
-    this.city = [this.backdrop.group, buildings, this.street.group]
-    this.scene.add(createSky(), ...this.city, this.places.group, this.ground.group, this.sun, this.sun.target)
+    this.city = [createSky(), this.backdrop.group, buildings, this.street.group]
+    this.scene.add(...this.city, this.places.group, this.ground.group, this.sun, this.sun.target)
 
     const s = this.sun.shadow
     this.sun.castShadow = true

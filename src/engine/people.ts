@@ -18,6 +18,7 @@ export class Person {
   yaw = 0
   /** Set for people who sit; everyone else stands on the ground. */
   y: number | null = null
+  standIn = false
   private readonly mixer: AnimationMixer
   private readonly actions = new Map<string, AnimationAction>()
   private now?: AnimationAction
@@ -113,7 +114,7 @@ function footpaths() {
   return list
 }
 
-interface Walker { who: Person; from: number; to: number; kind: Corner['ways'][0]['kind']; row: number; col: number; side: number; pace: number; waiting: boolean; rest: number; mate?: Person }
+interface Walker { role: Role; who: Person; from: number; to: number; kind: Corner['ways'][0]['kind']; row: number; col: number; side: number; pace: number; waiting: boolean; rest: number; mate?: Person }
 
 export class People {
   readonly group = new Group()
@@ -124,13 +125,28 @@ export class People {
   private readonly actors: Person[] = []
   /** The two people who can sit next to the driver. */
   readonly examiner: Person
-  readonly instructor: Person
+  instructor: Person
   readonly driver: Person
   /** How busy the pavements are. */
   private active: number
 
   constructor(private readonly assets: Assets, walkers: number) {
-    for (const [role, scene] of assets.people) scene.traverse((o) => {
+    for (const [role, scene] of assets.people) this.dress(role, scene)
+    this.examiner = this.hire('examiner')
+    this.instructor = this.hire('instructor')
+    this.driver = this.hire('m2')
+    for (const p of [this.examiner, this.instructor, this.driver]) p.object.visible = false
+
+    this.active = walkers
+    const roles: Role[] = ['w1', 'm1', 'w2', 'm2', 'm3', 'w4', 'm4', 'w3', 'm5', 'm6', 'm7', 'w2', 'm1', 'w4']
+    for (let i = 0; i < walkers; i++) {
+      const role = roles[i % roles.length]
+      this.walkers.push({ role, who: this.hire(role), from: 0, to: 0, kind: 'pavement', row: 0, col: 0, side: 0, pace: 1.3, waiting: false, rest: 0 })
+    }
+  }
+
+  private dress(role: Role, scene: Object3D) {
+    scene.traverse((o) => {
       const m = o as SkinnedMesh
       if (!m.isMesh) return
       const source = m.material as MeshStandardMaterial
@@ -140,12 +156,21 @@ export class People {
       })
       m.name = role
     })
-    this.examiner = this.hire('examiner')
-    this.instructor = this.hire('instructor')
-    this.driver = this.hire('m2')
-    for (const p of [this.examiner, this.instructor, this.driver]) p.object.visible = false
+  }
 
-    // The people who work in the two buildings
+  has(role: Role) { return this.assets.people.has(role) }
+  /** Someone whose model took longer to load. Walkers change into them once they are out of sight. */
+  arrive(role: Role, scene: Group) {
+    this.dress(role, scene)
+    this.assets.people.set(role, scene)
+    if (role !== 'instructor') return
+    this.group.remove(this.instructor.object)
+    this.instructor = this.hire(role)
+    this.instructor.object.visible = false
+  }
+
+  /** The people who work in the two buildings. They start when everyone is there. */
+  open() {
     const post = (role: Role, x: number, z: number, yaw: number, doing: string) => { const p = this.hire(role); p.place(x, z, yaw); p.play(doing); this.staff.push(p); return p }
     post('desk', 62.5, SCHOOL.door.z + 0.2, Math.PI / 2, 'idle')
     post('instructor', 53.6, -97.6, Math.PI * 0.8, 'talk')
@@ -154,17 +179,12 @@ export class People {
     for (const [role, x] of [['w1', 54.3], ['m5', 55.2]] as const) { const p = post(role, x, -116.2, Math.PI, 'sit'); p.y = 0.02; p.place(x, -116.1, Math.PI) }
     post('mechanic', 39.6, -287.4, Math.PI * 0.85, 'look')
     post('m4', 50.6, -300.6, -Math.PI * 0.3, 'phone')
-
-    this.active = walkers
-    const roles: Role[] = ['w1', 'm1', 'w2', 'm2', 'm3', 'w4', 'm4', 'w3', 'm5', 'm6', 'm7', 'w2', 'm1', 'w4']
-    for (let i = 0; i < walkers; i++) {
-      const w: Walker = { who: this.hire(roles[i % roles.length]), from: 0, to: 0, kind: 'pavement', row: 0, col: 0, side: 0, pace: 1.3, waiting: false, rest: 0 }
-      this.walkers.push(w)
-    }
   }
 
   private hire(role: Role) {
-    const p = new Person(role, this.assets.people.get(role)!, this.assets.clips)
+    // Until their own model is there, others stand in
+    const { people } = this.assets, model = people.get(role), p = new Person(role, model ?? people.get(FEMALE.test(role) ? 'w1' : 'm1')!, this.assets.clips)
+    p.standIn = !model
     this.group.add(p.object)
     return p
   }
@@ -192,6 +212,7 @@ export class People {
       const b = this.paths[way.to], t = this.rand(), px = a.x + (b.x - a.x) * t, pz = a.z + (b.z - a.z) * t, d = Math.hypot(px - x, pz - z)
       if (d < nearest || d > 88) continue
       Object.assign(w, { from, to: way.to, kind: 'pavement', side: this.rand() * 1.5, pace: 1.15 + this.rand() * 0.45, waiting: false, rest: this.rand() < 0.28 ? 12 + this.rand() * 40 : 0 })
+      if (w.who.standIn && this.assets.people.has(w.role)) { this.group.remove(w.who.object); w.who = this.hire(w.role) }
       const [sx, sz] = this.aside(w)
       w.who.place(px + sx, pz + sz, Math.atan2(-(b.x - a.x), -(b.z - a.z)))
       if (w.rest) { w.who.yaw += Math.PI * 0.5; w.who.play(pick(['phone', 'idle', 'look'], this.rand)) }

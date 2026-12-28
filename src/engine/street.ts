@@ -1,6 +1,7 @@
 import {
   AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CircleGeometry, Color, CylinderGeometry, DoubleSide, Group, InstancedBufferAttribute, InstancedMesh,
   Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, ShaderMaterial, SphereGeometry, type Texture,
+  Vector3,
 } from 'three'
 import type { Review } from '../content'
 import { Builder, canvas, fitText, FONT, instanced, pick, place, printed, seeded, wrapText, type Rand } from './build'
@@ -254,6 +255,21 @@ function palms(rand: Rand, frond: Texture, solids: Rect[]) {
   return scattered(list, (cell) => [instanced(trunk, bark, cell), instanced(crown, leaves, cell)])
 }
 
+/** Puts the largest triangles first, then lets the shadow draw only that share of them. */
+function lightShadow(geometry: BufferGeometry, share: number, bySize: boolean) {
+  const index = geometry.index!.array, p = geometry.attributes.position, step = bySize ? 3 : 6, n = Math.floor(index.length / step)
+  const a = new Vector3(), b = new Vector3(), c = new Vector3(), v = (i: number, out: Vector3) => out.fromBufferAttribute(p, index[i])
+  const size = (k: number) => v(k * step, a).sub(v(k * step + 1, b)).cross(v(k * step + 2, c).sub(b)).lengthSq()
+  const order = Array.from({ length: n }, (_, k) => ({ k, rank: bySize ? -size(k) : (k * 0.618034) % 1 })).sort((x, y) => x.rank - y.rank)
+  geometry.setIndex(order.flatMap(({ k }) => Array.from(index.slice(k * step, k * step + step))))
+  const few = Math.round(n * share) * step
+  return (mesh: Mesh) => {
+    mesh.onBeforeShadow = () => geometry.setDrawRange(0, few)
+    mesh.onAfterShadow = () => geometry.setDrawRange(0, Infinity)
+    return mesh
+  }
+}
+
 function trees(rand: Rand, models: TreeModel[], solids: Rect[]) {
   const group = new Group(), lists: Matrix4[][] = models.map(() => [])
   alongStreets(16, 13, 11.6, (x, z, _, avenue, line) => {
@@ -272,7 +288,8 @@ function trees(rand: Rand, models: TreeModel[], solids: Rect[]) {
       normal: 'normal = normalize((viewMatrix * vec4(normalize(vec3(N.x, abs(N.y) + 0.5, N.z)), 0.0)).xyz); N = inverseTransformDirection(normal, viewMatrix);',
       light: THROUGH,
     })
-    group.add(scattered(lists[i], (cell) => [instanced(t.bark, bark, cell), instanced(t.leaf, leaf, cell)]))
+    const thin = lightShadow(t.bark, 0.25, true), sparse = lightShadow(t.leaf, 0.6, false)
+    group.add(scattered(lists[i], (cell) => [thin(instanced(t.bark, bark, cell)), sparse(instanced(t.leaf, leaf, cell))]))
   })
   return group
 }

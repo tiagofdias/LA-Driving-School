@@ -51,12 +51,12 @@ button { cursor: pointer; }
 .skip { position: fixed; z-index: 50; top: 0.75rem; left: 0.75rem; padding: 0.75rem 1rem; border-radius: 0.5rem; background: var(--signal); color: var(--ink); transform: translateY(-200%); }
 .skip:focus { transform: none; }
 
-/* The sky is painted in CSS first, in the same colours the 3D scene opens with. */
+/* A picture of the city stands in until the 3D scene is ready. */
 .backdrop {
   position: fixed;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(#22356f 0%, #7c4a78 26%, #d9617c 40%, #ffb35c 57%, #6b4358 57.5%, #1d1a2e 100%);
+  background: url('/city.webp') 62% 50% / cover, linear-gradient(#22356f 0%, #7c4a78 26%, #d9617c 40%, #ffb35c 57%, #6b4358 57.5%, #1d1a2e 100%);
 }
 .backdrop canvas { display: block; width: 100%; height: 100%; opacity: 0; transition: opacity 0.9s; }
 [data-scene='ready'] .backdrop canvas { opacity: 1; }

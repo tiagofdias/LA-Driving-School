@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { REVIEWS } from '../content'
 import type { Engine, Telemetry, Ui } from '../engine/engine'
+import { preload } from '../engine/first'
 import type { SpotId } from '../engine/places'
 
 export type SceneStatus = 'loading' | 'ready' | 'off'
@@ -26,6 +27,7 @@ export function useEngine(onOpen: (spot: SpotId | 'drills') => void, onFail: () 
     const start = async () => {
       if (!canvas.current) return
       try {
+        preload(import.meta.env.BASE_URL)
         const [{ Engine }] = await Promise.all([
           import('../engine/engine'),
           // The road signs and billboards are drawn with the page font.

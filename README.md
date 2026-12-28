@@ -57,7 +57,7 @@ React renders the interface. Everything 3D is plain three.js in `src/engine`, lo
 - `physics.ts` is the car (a bicycle model with tyres that can slide) and the collision checks, with no rendering in it.
 - `traffic.ts` and `people.ts` are everyone else on the road and on the pavement.
 - `exam.ts` marks the exam, `route.ts` draws its way and `events.ts` holds what can happen on it. `drills.ts` has the maneuvers.
-- `stage.ts` puts the scene together from `ground.ts`, `buildings.ts`, `street.ts`, `backdrop.ts`, `landmarks.ts`, `places.ts`, `props.ts` and `sky.ts`. Buildings, trees, lamps, furniture, cars and cones are instanced.
+- `stage.ts` puts the scene together from `ground.ts`, `buildings.ts`, `street.ts`, `backdrop.ts`, `landmarks.ts`, `downtown.ts`, `signs.ts`, `places.ts`, `props.ts` and `sky.ts`. Buildings, trees, lamps, furniture, cars and cones are instanced.
 - `materials.ts` gives every material the same air and street light. `palette.ts` holds the times of day.
 - Shadows close to the car are drawn all the time. Those of the rest of the city are drawn once for every position of the sun (`drawCity` in `stage.ts`). Windows sink into the flat wall with distance, so nothing pops in.
 - `engine.ts` ties it together. It loads and compiles everything before the first frame, so nothing has to be prepared while driving. The buildings start with small pictures (`facade-*-small.webp`) and get the sharp ones a moment later. It also lowers the resolution if frames take too long, and takes that back if it did not help.
@@ -76,6 +76,7 @@ The scripts that made the files are in `scripts`, and each one explains how to r
 | Trees | `build-trees.mjs` | [EZ-Tree](https://github.com/dgreenheck/ez-tree), MIT |
 | Facades | `build-facades.py` | Modelled and baked in Blender by the script, with rooms, shop windows and wall materials from [ambientCG](https://ambientcg.com), CC0 |
 | Cornices and other relief | `build-relief.mjs` | Cut from the same facades |
+| The skyline and the towers in town | `build-downtown.py` | [Downtown Los Angeles](https://sketchfab.com/3d-models/downtown-los-angeles-4b1be5196c0d44e39cf86aebcaf099d8) by ztrztr, CC BY 4.0. Windows and roofs are ours |
 | Furniture, tools, street furniture | `build-props.mjs` | [Poly Haven](https://polyhaven.com/models), CC0 |
 | Asphalt, concrete, palm leaves | `build-ground.py` | Painted by the script |
 

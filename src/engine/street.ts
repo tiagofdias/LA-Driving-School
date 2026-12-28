@@ -1,15 +1,16 @@
 import {
-  AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CircleGeometry, Color, CylinderGeometry, DoubleSide, Group, InstancedBufferAttribute, InstancedMesh,
+  AdditiveBlending, BufferAttribute, BufferGeometry, CircleGeometry, Color, CylinderGeometry, DoubleSide, Group, InstancedBufferAttribute, InstancedMesh,
   Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, ShaderMaterial, SphereGeometry, type Texture,
   Vector3,
 } from 'three'
 import type { Review } from '../content'
-import { Builder, canvas, fitText, FONT, instanced, pick, place, printed, seeded, wrapText, type Rand } from './build'
+import { Builder, canvas, Chunks, fitText, FONT, instanced, pick, place, printed, seeded, wrapText, type Rand } from './build'
 import { KERB } from './ground'
-import { BLOCK_X, BLOCK_Z, BOARDS, broken, COLS, HYDRANTS, isClear, LAMP_GAP, MID_AVENUE, MID_STREET, NORTH, PARK_Z, ROWS, signal, YARD, type Lamp, type Rect } from './map'
+import { BLOCK_X, BLOCK_Z, BOARDS, broken, COLS, CROSS_STREETS, HYDRANTS, isClear, LAMP_GAP, MID_AVENUE, MID_STREET, NORTH, PARK_Z, ROWS, signal, YARD, type Lamp, type Rect } from './map'
 import { built, world } from './materials'
 import type { Props } from './props'
 import { COMMON, END, shared } from './shared'
+import { arrives, fromCrossing, roadSigns } from './signs'
 
 export interface TreeModel { bark: BufferGeometry; leaf: BufferGeometry; barkMap: Texture | null; leafMap: Texture | null }
 export interface StreetAssets { frond: Texture; trees: TreeModel[] }
@@ -25,17 +26,6 @@ function alongStreets(gap: number, start: number, off: number, visit: (x: number
   }
 }
 
-/** Everything small is merged per stretch of street, so what lies behind the camera costs nothing. */
-class Chunks {
-  private readonly cells = new Map<string, Builder>()
-  at(x: number, z: number, yaw = 0, y = KERB) {
-    const key = `${Math.floor((x + 40) / 80)}|${Math.floor(z / 100)}`
-    let b = this.cells.get(key)
-    if (!b) this.cells.set(key, b = new Builder())
-    return b.at(x, y, z, yaw)
-  }
-  group() { const g = new Group(); for (const b of this.cells.values()) if (!b.empty) g.add(b.mesh()); return g }
-}
 /** The same idea for things drawn many times. */
 function scattered(list: Matrix4[], make: (cell: Matrix4[]) => (Mesh | InstancedMesh)[]) {
   const cells = new Map<string, Matrix4[]>(), group = new Group()
@@ -304,17 +294,22 @@ function trees(rand: Rand, models: TreeModel[], solids: Rect[]) {
 
 /* ------------------------------------------------------------ painted signs */
 
-/** An overhead freeway sign over the northbound lanes. */
-function gantry(title: string, detail: string) {
+/** An overhead guide sign over the northbound lanes, the green kind that hangs over every freeway in Los Angeles. */
+function gantry(title: string, detail: string, arrow = false) {
   const map = canvas(1024, 384, (c) => {
-    c.fillStyle = '#0b5a41'
+    c.fillStyle = '#04633f'
     c.fillRect(0, 0, 1024, 384)
-    c.strokeStyle = '#f4f7f2'
-    c.lineWidth = 10
-    c.beginPath(); c.roundRect(16, 16, 992, 352, 34); c.stroke()
-    c.fillStyle = '#f4f7f2'
-    fitText(c, title, 64, 176, 896, 134)
-    fitText(c, detail, 64, 300, 896, 80, 650)
+    c.strokeStyle = c.fillStyle = '#f4f7f2'
+    c.lineWidth = 9
+    c.beginPath(); c.roundRect(12, 12, 1000, 360, 40); c.stroke()
+    c.textAlign = 'center'
+    const middle = arrow ? 430 : 512, room = arrow ? 700 : 880
+    fitText(c, title, middle, 182, room, 142, 650)
+    fitText(c, detail, middle, 306, room, 84, 650)
+    if (!arrow) return
+    // Up and to the right, as on an exit
+    c.translate(890, 200); c.rotate(Math.PI / 4)
+    c.fill(new Path2D('M0-128 74-34 48-14 20-48V118H-20V-48L-48-14-74-34z'))
   })
   const g = new Group(), b = new Builder(), grey = '#8b9196', finish = { rough: 0.45, metal: 0.7 }
   for (const x of [-10.6, 10.6]) { b.rod(x, 0, 0, 0.2, 8.4, grey, finish, 12); b.box(x - 0.4, x + 0.4, 0.1, 0.4, -0.4, 0.4, '#9b978f') }
@@ -363,12 +358,9 @@ function billboard(review: Review, index: number) {
   return g
 }
 
-/* ------------------------------------------------------- signals, stop signs */
+/* ------------------------------------------------------- signals */
 
 const LAMPS: Record<Lamp, [on: Color, index: number]> = { stop: [new Color('#ff2a1a'), 0], slow: [new Color('#ffb21e'), 1], go: [new Color('#22ffa0'), 2] }
-
-const fromCrossing = (x: number, z: number, q: number) => new Matrix4().makeTranslation(x, 0, z).multiply(new Matrix4().makeRotationY((q * Math.PI) / 2))
-const arrives = (col: number, r: number, q: number) => !((q === 0 && r === 0) || (q === 2 && r === -3) || (q === 1 && col === 1) || (q === 3 && col === -1))
 
 /** Traffic lights along the main avenue. Each arriving street gets a mast on the far side. */
 class Signals {
@@ -424,58 +416,6 @@ class Signals {
   }
 }
 
-function roadsideSigns() {
-  const stop = canvas(256, 256, (c) => {
-    const eight = (r: number) => { c.beginPath(); for (let i = 0; i < 8; i++) c.lineTo(128 + r * Math.cos((i + 0.5) * Math.PI / 4), 128 + r * Math.sin((i + 0.5) * Math.PI / 4)); c.closePath(); c.fill() }
-    c.fillStyle = '#c1121f'; c.fillRect(0, 0, 256, 256)
-    c.fillStyle = '#f7f7f2'; eight(130)
-    c.fillStyle = '#b5101c'; eight(119)
-    c.fillStyle = '#f7f7f2'; c.textAlign = 'center'
-    fitText(c, 'STOP', 128, 158, 176, 90)
-  })
-  const speed = canvas(256, 320, (c) => {
-    c.fillStyle = '#f7f7f2'; c.fillRect(0, 0, 256, 320)
-    c.strokeStyle = c.fillStyle = '#151515'; c.lineWidth = 9
-    c.beginPath(); c.roundRect(12, 12, 232, 296, 20); c.stroke()
-    c.textAlign = 'center'
-    fitText(c, 'SPEED', 128, 76, 190, 56); fitText(c, 'LIMIT', 128, 130, 190, 56); fitText(c, '35', 128, 272, 190, 150)
-  })
-  const walk = canvas(256, 256, (c) => {
-    c.fillStyle = '#d7e021'; c.fillRect(0, 0, 256, 256)
-    c.strokeStyle = c.fillStyle = '#151515'; c.lineWidth = 8; c.strokeRect(10, 10, 236, 236)
-    c.translate(128, 128); c.rotate(-Math.PI / 4)
-    c.beginPath(); c.arc(4, -62, 15, 0, 7); c.fill()
-    c.lineWidth = 17; c.lineCap = c.lineJoin = 'round'
-    c.stroke(new Path2D('M2 -36 L-2 12 L18 42 L22 74 M-2 12 L-16 44 L-34 70 M2 -30 L28 -6 L40 4 M2 -30 L-22 -14 L-26 10'))
-  })
-  const stops: Matrix4[] = [], limits: Matrix4[] = [], walks: Matrix4[] = []
-  for (const col of [-1, 1]) for (const r of ROWS) for (let q = 0; q < 4; q++) if (arrives(col, r, q)) stops.push(fromCrossing(col * BLOCK_X, r * BLOCK_Z, q).multiply(new Matrix4().makeTranslation(10.4, 0, 14.6)))
-  for (const c of COLS) for (const k of [0, 1, 2]) { const z = -BLOCK_Z * k; limits.push(place(c * BLOCK_X + 10.4, 0, z - 33), place(c * BLOCK_X - 10.4, 0, z - BLOCK_Z + 33, Math.PI)) }
-  // A diamond at each crossing halfway, seen from both ways
-  for (const c of COLS) for (const z of MID_AVENUE) walks.push(place(c * BLOCK_X + 10.4, 0, z + 3.4), place(c * BLOCK_X - 10.4, 0, z - 3.4, Math.PI))
-  for (const r of ROWS) for (const x of MID_STREET) walks.push(place(x - 3.4, 0, r * BLOCK_Z + 10.4, -Math.PI / 2), place(x + 3.4, 0, r * BLOCK_Z - 10.4, Math.PI / 2))
-  const g = new Group(), b = new Builder()
-  b.rod(0, KERB, 0, 0.035, 3, '#8a9095', undefined, 6)
-  const post = b.mesh().geometry, posts = instanced(post, built, [...stops, ...limits, ...walks])
-  posts.castShadow = true
-  g.add(posts)
-  const face = (geometry: BufferGeometry, map: ReturnType<typeof canvas>, list: Matrix4[]) => {
-    const m = printed(map, 0.3)
-    m.side = DoubleSide
-    // The back of a sign is bare metal
-    const front = instanced(geometry, m, list)
-    front.castShadow = true
-    g.add(front)
-  }
-  face(new CircleGeometry(0.52, 8, Math.PI / 8).translate(0, 2.8, 0.05), stop, stops)
-  face(new PlaneGeometry(0.62, 0.78).translate(0, 2.7, 0.05), speed, limits)
-  face(new PlaneGeometry(0.66, 0.66).rotateZ(Math.PI / 4).translate(0, 2.75, 0.05), walk, walks)
-  const back = new Builder()
-  back.add(new BoxGeometry(0.5, 0.62, 0.02).translate(0, 2.74, 0.035), '#8f9498', { rough: 0.5, metal: 0.6 })
-  g.add(instanced(back.mesh().geometry, built, [...stops, ...limits, ...walks]))
-  return g
-}
-
 /** Fine rain around the camera. Only drawn when it rains. */
 function rain() {
   const n = 1800, seeds = new Float32Array(n * 4), rand = seeded(5)
@@ -514,10 +454,10 @@ export class Street {
     const rand = seeded(7331), { group, lamps } = furniture(rand, solids, props)
     this.signals = new Signals(solids)
     this.greenery = [trees(rand, assets.trees, solids)]
-    this.group.add(group, lampGlow(lamps), palms(rand, assets.frond, solids), ...this.greenery, this.signals.group, roadsideSigns(), this.rain)
+    this.group.add(group, lampGlow(lamps), palms(rand, assets.frond, solids), ...this.greenery, this.signals.group, roadSigns(), this.rain)
     const stand = (o: Group, x: number, z: number, yaw = 0) => { o.position.set(x, 0, z); o.rotation.y = yaw; o.traverse((m) => { m.receiveShadow = true }); this.group.add(o) }
-    stand(gantry('LA Customs', 'Next right, drive in'), 0, -236)
-    stand(gantry('Parking practice', 'Right curb ahead'), 0, -440)
+    stand(gantry('LA Customs', 'NEXT RIGHT', true), 0, -236)
+    stand(gantry(CROSS_STREETS[3].name.replace(/ Bl$/, ' Blvd'), 'NEXT SIGNAL'), 0, -440)
     reviews.slice(0, BOARDS.length).forEach((r, i) => stand(billboard(r, i), BOARDS[i].x, BOARDS[i].z, BOARDS[i].yaw))
   }
 

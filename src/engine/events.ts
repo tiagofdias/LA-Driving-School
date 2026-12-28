@@ -225,12 +225,14 @@ function barriers() {
   b.box(-0.9, 0.9, 0.006, 0.012, -11.6, -8.8, '#14110e'); b.box(-1.05, 1.05, 0.004, 0.02, -11.8, -11.6, '#7a6a52'); b.box(-1.05, 1.05, 0.004, 0.02, -8.8, -8.6, '#7a6a52')
   b.rod(-0.55, 0, 15, 0.03, 2.1, '#c9ccc9', undefined, 6)
   g.add(b.mesh())
-  const face = new Mesh(new PlaneGeometry(0.95, 0.95).rotateZ(Math.PI / 4).translate(-0.55, 2, 15.05), printed(sheet(256, 256, '#ff7a1c', (c) => {
-    c.lineWidth = 8; c.strokeRect(10, 10, 236, 236); c.translate(128, 128); c.rotate(-Math.PI / 4)
-    fitText(c, 'ROAD', 0, -34, 150, 56); fitText(c, 'WORK', 0, 22, 190, 56); fitText(c, 'AHEAD', 0, 76, 150, 50)
+  const face = new Mesh(new PlaneGeometry(0.95, 0.95).rotateZ(Math.PI / 4).translate(-0.55, 2, 15.05), printed(sheet(512, 512, '#ff6b12', (c) => {
+    c.lineWidth = 11; c.beginPath(); c.roundRect(14, 14, 484, 484, 26); c.stroke(); c.translate(256, 256); c.rotate(Math.PI / 4)
+    fitText(c, 'ROAD', 0, -62, 300, 104, 700); fitText(c, 'WORK', 0, 42, 400, 104, 700); fitText(c, 'AHEAD', 0, 146, 330, 104, 700)
   }), 0.4))
-  const arrow = new Mesh(new PlaneGeometry(1.7, 0.8).translate(0, 1.65, 0.05), printed(sheet(512, 240, '#1a1a1a', (c) => {
-    c.strokeStyle = '#ffb21e'; c.lineWidth = 34; c.lineCap = c.lineJoin = 'round'; c.beginPath(); c.moveTo(440, 120); c.lineTo(80, 120); c.moveTo(170, 40); c.lineTo(80, 120); c.lineTo(170, 200); c.stroke()
+  const arrow = new Mesh(new PlaneGeometry(1.7, 0.8).translate(0, 1.65, 0.05), printed(sheet(512, 240, '#17181a', (c) => {
+    // An arrow of amber lamps
+    const lamps: [number, number][] = [...Array.from({ length: 9 }, (_, i): [number, number] => [92 + i * 41, 120]), [130, 82], [130, 158], [168, 44], [168, 196]]
+    for (const [x, y] of lamps) { c.fillStyle = '#4a3208'; c.beginPath(); c.arc(x, y, 19, 0, 7); c.fill(); c.fillStyle = '#ffb21e'; c.beginPath(); c.arc(x, y, 14, 0, 7); c.fill() }
   }), 1.4))
   g.add(face, arrow)
   return (worksFace = g)

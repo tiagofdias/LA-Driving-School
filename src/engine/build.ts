@@ -1,8 +1,9 @@
 import {
-  BoxGeometry, BufferAttribute, CanvasTexture, Color, CylinderGeometry, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SRGBColorSpace, Vector3,
+  BoxGeometry, BufferAttribute, CanvasTexture, Color, CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SRGBColorSpace, Vector3,
   type BufferGeometry, type Material,
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { KERB } from './ground'
 import { built, world } from './materials'
 
 /** Small seeded generator, so the city looks the same on every visit. */
@@ -68,6 +69,18 @@ export class Builder {
     m.castShadow = m.receiveShadow = true
     return m
   }
+}
+
+/** Everything small is merged per stretch of street, so what lies behind the camera costs nothing. */
+export class Chunks {
+  private readonly cells = new Map<string, Builder>()
+  at(x: number, z: number, yaw = 0, y = KERB) {
+    const key = `${Math.floor((x + 40) / 80)}|${Math.floor(z / 100)}`
+    let b = this.cells.get(key)
+    if (!b) this.cells.set(key, b = new Builder())
+    return b.at(x, y, z, yaw)
+  }
+  group() { const g = new Group(); for (const b of this.cells.values()) if (!b.empty) g.add(b.mesh()); return g }
 }
 
 /* ------------------------------------------------------------ painted signs */

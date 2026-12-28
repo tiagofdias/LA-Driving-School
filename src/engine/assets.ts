@@ -2,6 +2,7 @@ import { BufferAttribute, Mesh, TextureLoader, type AnimationClip, type BufferGe
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { loadFacades, type Facades } from './buildings'
+import { loadDowntown, type Downtown } from './downtown'
 import { FIRST_CAST } from './first'
 import { shared, tiled } from './shared'
 import type { TreeModel } from './street'
@@ -14,6 +15,7 @@ export interface Assets {
   concrete: Texture
   frond: Texture
   facades: Facades
+  downtown: Downtown
   trees: TreeModel[]
   traffic: TrafficModel[]
   clips: Map<string, { clip: AnimationClip; speed: number }>
@@ -50,14 +52,14 @@ export async function loadAssets(base: string, progress: (share: number) => void
       return { geometry: g.applyMatrix4(m.matrixWorld), material: m.material as MeshStandardMaterial }
     })
   }
-  const [noise, asphalt, concrete, frond, facades, trees, traffic, clips, ...people] = await Promise.all([
+  const [noise, asphalt, concrete, frond, facades, downtown, trees, traffic, clips, ...people] = await Promise.all([
     texture('noise', false), texture('asphalt', true), texture('concrete', true), texture('frond', true),
-    track(loadFacades(base)), track(gltf.loadAsync(`${base}models/trees.glb`)), track(gltf.loadAsync(`${base}models/traffic.glb`)), track(gltf.loadAsync(`${base}models/people/clips.glb`)),
+    track(loadFacades(base)), track(loadDowntown(base)), track(gltf.loadAsync(`${base}models/trees.glb`)), track(gltf.loadAsync(`${base}models/traffic.glb`)), track(gltf.loadAsync(`${base}models/people/clips.glb`)),
     ...FIRST_CAST.map((name) => track(loadPerson(base, name))),
   ])
   shared.tNoise.value = noise
   return {
-    asphalt, concrete, frond, facades,
+    asphalt, concrete, frond, facades, downtown,
     trees: ['round', 'wide'].map((name) => {
       const parts = part(trees.scene, name), leaf = parts.find((m) => m.material.alphaTest > 0 || m.material.transparent || /leaf/i.test(m.material.name)) ?? parts[1], bark = parts.find((m) => m !== leaf)!
       return { bark: bark.geometry, leaf: leaf.geometry, barkMap: bark.material.map, leafMap: leaf.material.map }

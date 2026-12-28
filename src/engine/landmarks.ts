@@ -19,18 +19,11 @@ function block(walls: Walls, x: number, z: number, w: number, d: number, y0: num
   c.forEach((a, i) => { const b = c[(i + 1) % 4]; walls.quad(a[0], a[1], b[0], b[1], y0, y1, ((i % 2 ? d : w) * 2) / wide, (y1 - y0) / FLOOR / storeys, layer, tint, id) })
 }
 
-/** The towers everybody knows from postcards, a little simplified, between the plain ones. `slope` is the height of the hills. */
+/** A few that the model of downtown does not have, or not in this detail. `slope` is the height of the hills. */
 export function skyline(facades: Facades, slope: (x: number, z: number) => number) {
   const walls = new Walls(), b = new Builder(), pale = '#d9d2c4', glassy = [1.5, 1.7, 1.85], stone = [2, 1.9, 1.7]
   const roof = (x: number, z: number, r: number, y: number, sides: number, color = '#8b8780') => b.add(new CylinderGeometry(r, r, 0.6, sides).translate(x, y, z), color)
 
-  // A round tower that steps back three times and ends in a glass crown
-  {
-    const x = -470, z = -1010, steps = [[27, 0, 150], [24, 150, 205], [20.5, 205, 240], [16.5, 240, 262]]
-    steps.forEach(([r, y0, y1], i) => { ring(walls, x, z, r, 28, y0 - 6, y1, T.office, [3.6, 3.35, 2.95], 901, i * 0.1); roof(x, z, r, y1, 28, pale) })
-    b.add(new CylinderGeometry(14.5, 15.5, 13, 28, 1, true).translate(x, 268, z), '#cfe4ee', { rough: 0.12, metal: 0.5, glow: 0.16 })
-    for (let i = 0; i < 14; i++) { const a = (i / 14) * Math.PI * 2; b.beam([x + Math.sin(a) * 15.6, 262, z + Math.cos(a) * 15.6], [x + Math.sin(a) * 14.6, 276, z + Math.cos(a) * 14.6], 0.5, pale) }
-  }
   // A glass slab whose roof swings up like a sail, with a needle
   {
     const x = -590, z = -1040, w = 17, d = 30, H = 236
@@ -79,6 +72,14 @@ export function skyline(facades: Facades, slope: (x: number, z: number) => numbe
   }
   g.add(walls.mesh(facadeMaterial(facades, 0.42)), b.mesh(far))
   return g
+}
+/** The glass crown on the tallest tower, which glows at night. */
+export function crown(x: number, y: number, z: number, r: number) {
+  const b = new Builder(), pale = '#d9d2c4'
+  b.add(new CylinderGeometry(r + 1.6, r + 1.6, 4, 28).translate(x, y + 2, z), pale)
+  b.add(new CylinderGeometry(r - 1, r, 13, 28, 1, true).translate(x, y + 9, z), '#cfe4ee', { rough: 0.12, metal: 0.5, glow: 0.16 })
+  for (let i = 0; i < 14; i++) { const a = (i / 14) * Math.PI * 2; b.beam([x + Math.sin(a) * (r + 0.1), y + 3, z + Math.cos(a) * (r + 0.1)], [x + Math.sin(a) * (r - 0.9), y + 17, z + Math.cos(a) * (r - 0.9)], 0.5, pale) }
+  return b.mesh(far)
 }
 /** Plain shapes far away: the same paint as nearby, seen through less haze. */
 const far: Material = world(new MeshStandardMaterial({ roughness: 0.8 }), 'far-built', {

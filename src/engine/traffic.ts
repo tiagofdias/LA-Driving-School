@@ -294,7 +294,7 @@ export class Traffic {
     for (const c of this.cars) if (Math.hypot(c.pose.x - at.x, c.pose.z - at.z) < 5.5) { c.v = 0; c.stunned = 2.5 }
   }
 
-  /** Nobody sets off from a stop sign while the visitor is on the crossing. */
+  /** Nobody sets off from a stop sign while the visitor is on the crossing. A visitor who waits there may go first. */
   private playerMoves = false
   private last: P2 = [0, 0]
 
@@ -355,6 +355,20 @@ export class Traffic {
     return Infinity
   }
 
+  /**
+   * Is a car coming from the left, in the way of a right turn? `x, z` is at the line and `fx, fz` points over the crossing.
+   * With `time`, a car that stands at a green light counts too: it is about to set off.
+   */
+  fromLeft(x: number, z: number, fx: number, fz: number, far: number, time?: number, except?: Other, player?: Pose) {
+    const [ox, oz] = offset(x + fx * 14, z + fz * 14), cx = x + fx * 14 - ox, cz = z + fz * 14 - oz
+    const comes = (p: Pose) => {
+      const dx = p.x - cx, dz = p.z - cz, along = dx * -fz + dz * fx
+      return along > -far && along < 8 && Math.abs(dx * fx + dz * fz) < 10 && Math.sin(p.yaw) * fz - Math.cos(p.yaw) * fx > 0.7
+    }
+    const green = time !== undefined && signal(Math.round(cz / BLOCK_Z), Math.abs(fx) > 0.7, time) === 'go'
+    return this.cars.some((o) => o !== except && (green || o.v > 1) && comes(o.pose)) || !!(player && this.playerMoves && comes(player))
+  }
+
   private move(c: Other, loop: Loop, dt: number, time: number, player: Pose) {
     const { path, stops, closed } = loop, n = path.length
     if (!closed && c.s > n - 3) { c.gone = true; return }
@@ -370,9 +384,11 @@ export class Traffic {
       const gap = closed ? (s.at - (c.s + 2.3) + n) % n : s.at - (c.s + 2.3)
       if (gap > 28 || gap < -0.5 || c.cleared === s.at) continue
       const lamp = signal(s.row, s.ns, time), working = s.lights && broken.row !== s.row
-      if (working && (lamp === 'go' || (lamp === 'slow' && gap < 7))) continue
+      if (working && (lamp === 'go' || (lamp === 'slow' && gap < 7))) { c.waited = 0; continue }
       want = Math.min(want, Math.sqrt(Math.max(0, gap - 0.5) * 2 * 3.2))
-      if (!working && gap < 1.4 && c.v < 0.5) { c.waited += dt; if (c.waited > 1.1 && !(this.playerMoves && Math.hypot(c.pose.x + fx * 13 - player.x, c.pose.z + fz * 13 - player.z) < 14.5)) { c.cleared = s.at; c.waited = 0 } }
+      // California lets cars turn right on red after a full stop, when nobody is coming
+      const may = !working || (lamp === 'stop' && c.blink === -1 && !this.fromLeft(c.pose.x, c.pose.z, fx, fz, 42, time, c, player))
+      if (may && gap < 1.4 && c.v < 0.5) { c.waited += dt; if (c.waited > 1.1 && !((this.playerMoves || c.waited < 4.5) && Math.hypot(c.pose.x + fx * 16 - player.x, c.pose.z + fz * 16 - player.z) < 22)) { c.cleared = s.at; c.waited = 0 } }
     }
     if (c.cleared >= 0) { const past = closed ? (c.s - c.cleared + n) % n : c.s - c.cleared; if (past > 30 && past < 60) c.cleared = -1 }
 

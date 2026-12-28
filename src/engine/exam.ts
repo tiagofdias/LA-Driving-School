@@ -210,7 +210,8 @@ export class Exam {
     const next = crossings[this.passed]
     if (next) {
       const gap = next.at - this.index, where = next.lights ? (broken.row === next.node[1] ? 'The lights are out ahead. Treat it as a stop sign, then' : 'At the lights,') : 'At the stop sign,'
-      const way = next.turn < 0 ? 'turn right.' : next.turn > 0 ? 'turn left.' : 'go straight on.'
+      const onRed = next.lights && next.turn < 0 && broken.row !== next.node[1] ? ' If they’re red, stop first, then go when it’s clear.' : ''
+      const way = next.turn < 0 ? `turn right.${onRed}` : next.turn > 0 ? 'turn left.' : 'go straight on.'
       if (gap < 88 && this.hush <= 0 && !this.said.has(`c${this.passed}`) && this.task?.phase !== 'do' && this.task?.phase !== 'back') { this.said.add(`c${this.passed}`); this.say(`${where} ${way}`) }
       if (gap < 11 && gap > -1.5) this.slowest = Math.min(this.slowest, v)
       if (gap < -1.2 && off < 9) this.cross(next, time, pose, input.blink)
@@ -247,7 +248,11 @@ export class Exam {
     if (!c.lights && !stopped) this.fault(slowest > 3 ? 'Ran a stop sign' : 'Rolled through a stop sign', slowest > 3)
     if (c.lights && out && !stopped) this.fault('Didn’t stop at lights that were out', true)
     // Turning right on red is legal in California, after a full stop
-    if (c.lights && !out && signal(row, c.ns, time) === 'stop' && !(stopped && c.turn < 0)) this.fault('Ran a red light', true)
+    if (c.lights && !out && signal(row, c.ns, time) === 'stop') {
+      if (c.turn >= 0 || slowest > 3) this.fault('Ran a red light', true)
+      else if (!stopped) this.fault('Turned right on red without a full stop')
+      else if (this.traffic.fromLeft(pose.x, pose.z, -Math.sin(pose.yaw), -Math.cos(pose.yaw), 18)) this.fault('Turned right on red in front of another car')
+    }
     if (c.turn && blink !== c.turn) this.fault(`Turned ${c.turn < 0 ? 'right' : 'left'} without a signal`)
     const lane = laneOf(pose)
     if (c.turn > 0 && lane > 4.2) this.fault('Turned left from the wrong lane')

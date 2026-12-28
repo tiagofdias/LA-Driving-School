@@ -6,7 +6,7 @@ import {
 import type { Review } from '../content'
 import { Builder, canvas, fitText, FONT, instanced, pick, place, printed, seeded, wrapText, type Rand } from './build'
 import { KERB } from './ground'
-import { BLOCK_X, BLOCK_Z, BOARDS, broken, COLS, isClear, LAMP_GAP, MID_AVENUE, MID_STREET, NORTH, ROWS, signal, YARD, type Lamp, type Rect } from './map'
+import { BLOCK_X, BLOCK_Z, BOARDS, broken, COLS, HYDRANTS, isClear, LAMP_GAP, MID_AVENUE, MID_STREET, NORTH, PARK_Z, ROWS, signal, YARD, type Lamp, type Rect } from './map'
 import { built, world } from './materials'
 import { COMMON, END, shared } from './shared'
 
@@ -78,11 +78,15 @@ function furniture(rand: Rand, solids: Rect[]) {
     b.box(-0.085, 0.085, 1.12, 1.36, -0.06, 0.06, '#555b61', { rough: 0.4, metal: 0.7 })
     b.box(-0.055, 0.055, 1.22, 1.33, 0.06, 0.066, '#9fb0a8', { rough: 0.2 })
   })
+  HYDRANTS.length = 0
   // The rest of what stands about on a pavement
   alongStreets(17, 9, 10.7, (x, z, yaw, avenue, line) => {
     if (!isClear(x, z)) return
     const b = all.at(x, z, yaw), kind = rand()
     if (kind < 0.16) {
+      // Not next to the spaces where people practice parking
+      if (line === 0 && avenue && x > 0 && Math.abs(z - PARK_Z) < 18) return
+      HYDRANTS.push([x, z])
       b.rod(0, 0, 0, 0.13, 0.56, '#c9a227', { rough: 0.45 }, 12); b.rod(0, 0.56, 0, 0.14, 0.16, '#c9a227', { rough: 0.45 }, 12, 0.05)
       b.beam([-0.24, 0.4, 0], [0.24, 0.4, 0], 0.06, '#c9a227', { rough: 0.45 }, 8); b.rod(0, 0, 0, 0.18, 0.05, '#c9a227', { rough: 0.5 }, 12)
       post(x, z)

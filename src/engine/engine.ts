@@ -670,7 +670,8 @@ export class Engine {
       const floor: Rect[] = this.stage.places.open.customs > 0.85 || (d.pose.x > 30 && boxed) ? [BAY_FLOOR] : []
       if (boxed && d.pose.x > 26 && Math.abs(d.speed) > 4.5) d.speed = damp(d.speed, 4.5 * Math.sign(d.speed), 6, dt)
       const halt = this.paused || this.ui.veil || this.ui.intro || this.drill.state.done || report
-      const folk = this.folk.filter((p) => Math.abs(p.x - d.pose.x) < 5 && Math.abs(p.z - d.pose.z) < 5).map((p): P2[] => [[p.x - 0.25, p.z - 0.25], [p.x + 0.25, p.z - 0.25], [p.x + 0.25, p.z + 0.25], [p.x - 0.25, p.z + 0.25]])
+      // Someone who walks into a standing car does not push it away
+      const folk = Math.abs(d.speed) < 0.2 ? [] : this.folk.filter((p) => Math.abs(p.x - d.pose.x) < 5 && Math.abs(p.z - d.pose.z) < 5).map((p): P2[] => [[p.x - 0.25, p.z - 0.25], [p.x + 0.25, p.z - 0.25], [p.x + 0.25, p.z + 0.25], [p.x - 0.25, p.z + 0.25]])
       const v = d.speed
       // A key is either up or down. During the exam it presses the pedal only halfway, or 35 would be gone in two seconds.
       const hit: Impact | null = d.step(dt, halt ? { throttle: Math.abs(d.speed) > 0.6 ? -Math.sign(d.speed) : 0, steer: 0, hand: true } : { throttle: throttle > 0 && this.exam.state.active && !this.careful ? 0.6 : throttle, steer, hand: h.has('hand') }, floor, this.traffic.boxes, folk, this.careful && Math.abs(d.speed) < 3.2)

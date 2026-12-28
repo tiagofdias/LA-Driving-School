@@ -2,7 +2,7 @@ import { at, CUSTOMS, layLanes, offset, OUTER, SCHOOL, ZEBRAS, type Node, type P
 import type { Pose } from './physics'
 import { stopsOf } from './traffic'
 
-export interface Crossing { at: number; node: Node; ns: boolean; lights: boolean; /** -1 right, 0 straight on, 1 left */ turn: number }
+export interface Crossing { at: number; node: Node; ns: boolean; lights: boolean; /** -1 right, 0 straight on, 1 left */ turn: number; /** A U-turn instead. */ back?: boolean }
 /** A straight stretch between two crossings. */
 export interface Leg { from: number; to: number; zebra: number | null }
 export interface ExamRoute { path: P2[]; start: Pose; crossings: Crossing[]; legs: Leg[] }

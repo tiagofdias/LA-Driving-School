@@ -137,7 +137,7 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
         {outside && mode === 'drive' && !moved && !drill?.id && !report && (
           <ul className="keys keys-only">
             <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive</li>
-            <li><kbd>Q</kbd><kbd>E</kbd> Turn signals</li>
+            <li><kbd aria-label="Left arrow">←</kbd><kbd aria-label="Right arrow">→</kbd> Turn signals</li>
             <li><kbd>Space</kbd> Handbrake</li>
             <li>Drag to look around</li>
           </ul>

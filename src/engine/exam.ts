@@ -37,6 +37,8 @@ export class Exam {
   readonly props = new Group()
   /** The space the examiner wants the car in, if any. */
   space: Space | null = null
+  /** The stretch of curb where the examiner wants the car to stop. */
+  curb: Space | null = null
   /** Slow gear for the maneuver. */
   careful = false
   index = 0
@@ -132,7 +134,7 @@ export class Exam {
         this.traffic.clear(p.x, p.z, 17, 0)
         for (const d of [-7.1, 7.1]) { const [x, z] = placeFrom(p, 0, d); this.traffic.parked.push(this.traffic.make({ model: d > 0 ? 1 : 0, pose: { x, z, yaw: p.yaw } })) }
         this.task.space = bay
-      } else if (kind === 'pull') this.traffic.clear(curb.x, curb.z, 34, 0)
+      } else if (kind === 'pull') { this.task.space = { ...curb, half: 1.3, long: 8.5 }; this.traffic.clear(curb.x, curb.z, 34, 0) }
       return true
     })
     const others: Record<string, (at: number, i: number) => Happening | null> = {
@@ -155,7 +157,7 @@ export class Exam {
     for (const e of this.happenings) if (e.on && !e.over) e.h.end(s)
     this.happenings = []
     this.task = null
-    this.space = null
+    this.space = this.curb = null
     this.careful = false
     broken.row = 9
     this.traffic.reset()
@@ -311,7 +313,7 @@ export class Exam {
     const s = this.scene(pose, 0, 0, 0)
     for (const e of this.happenings) if (!e.over) { if (e.on) e.h.end(s); e.over = true }
     this.task = null
-    this.space = null
+    this.space = this.curb = null
     this.route = { ...old, path: way, crossings: crossingsOn(way), legs: [] }
     this.index = this.passed = 0
     this.said.clear()
@@ -327,7 +329,7 @@ export class Exam {
     const done = (praise?: string) => {
       t.phase = 'done'
       this.careful = false
-      this.space = null
+      this.space = this.curb = null
       if (praise && !this.praise.includes(praise)) this.praise.push(praise)
       this.hush = 0
     }
@@ -371,14 +373,17 @@ export class Exam {
       if (gap < -30) { this.fault('Didn’t park where the examiner asked'); done() }
       if (t.clock > 95) { this.fault('Took too long to park'); this.say('Let’s leave it there. Drive on when it’s clear.'); done() }
     } else if (t.kind === 'pull') {
-      if (t.phase === 'ask' && gap < 48) { t.phase = 'do'; t.clock = 0; this.say('Pull over to the right and stop at the curb, please.') }
+      if (t.phase === 'ask' && gap < 48) { t.phase = 'do'; t.clock = 0; this.curb = t.space!; this.say('Pull over to the right and stop at the marked curb, please.') }
       if (t.phase !== 'do') return
-      if (v < 0.1 && laneOf(pose) > 7.3) {
+      const [, on] = seenFrom(t.space!, pose.x, pose.z), there = Math.abs(on) < t.space!.long
+      if (v < 0.1 && laneOf(pose) > 7.3 && !there && on < 0 && t.clock > 2 && this.hush <= 0) this.say('A little further, please. Stop where the curb is marked.', 5)
+      if (v < 0.1 && laneOf(pose) > 7.3 && there) {
         t.seen += dt
         if (t.seen > 0.7) {
           if (input.blink !== -1) this.fault('Pulled over without a signal')
           t.phase = 'back'; t.clock = 0; t.from = [pose.x, pose.z]
           this.careful = true
+          this.curb = null
           this.say('Now reverse in a straight line along the curb for about three car lengths.', 6)
         }
       } else t.seen = 0
@@ -402,6 +407,8 @@ export class Exam {
   get maneuvering() { return this.state.active && !this.state.report && (this.task?.phase === 'do' || this.task?.phase === 'back') }
   /** Turning around takes the whole width of the street. */
   get turning() { return this.task?.kind === 'turn' && this.task.phase === 'do' }
+  /** The place to mark on the street. */
+  get target(): Space | null { return this.space ?? this.curb }
   /** The line to show for a space, drawn from the lane into it. */
   get guide(): P2[] | null { return this.space ? parkPath(this.space) : null }
 }

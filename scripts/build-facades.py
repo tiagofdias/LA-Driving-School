@@ -376,4 +376,10 @@ if all(os.path.exists(os.path.join(CACHE, f'a{i}.png')) for i in range(24)):
         sheet = Image.new('RGBA', (PX * 6, PX * 4))
         for i in range(24): sheet.paste(Image.open(os.path.join(CACHE, f'{k}{i}.png')), ((i % 6) * PX, (i // 6) * PX))
         sheet.save(os.path.join(OUT, f'facade-{name}.webp'), quality=q, method=6, exact=True)
+        # The small one is there first. Every tile shrinks on its own, and so does every channel, because a is not opacity
+        cut = np.asarray(sheet.convert('RGBA')); small = np.zeros((1024, 1536, 4), np.uint8)
+        for r in range(4):
+            for c in range(6):
+                for ch in range(4): small[r*256:r*256+256, c*256:c*256+256, ch] = np.asarray(Image.fromarray(cut[r*PX:r*PX+PX, c*PX:c*PX+PX, ch]).resize((256, 256), Image.BOX))
+        Image.fromarray(small, 'RGBA').save(os.path.join(OUT, f'facade-{name}-small.webp'), quality=75, method=6, exact=True, alpha_quality=75)
         print(name, os.path.getsize(os.path.join(OUT, f'facade-{name}.webp')) // 1000, 'kB')

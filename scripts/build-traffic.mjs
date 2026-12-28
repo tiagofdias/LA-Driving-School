@@ -12,7 +12,7 @@
 import { writeFileSync } from 'node:fs'
 import { Document, NodeIO } from '@gltf-transform/core'
 import { ALL_EXTENSIONS, EXTMeshoptCompression, EXTTextureWebP } from '@gltf-transform/extensions'
-import { dequantize, reorder, unpartition, weld } from '@gltf-transform/functions'
+import { dequantize, quantize, reorder, unpartition, weld } from '@gltf-transform/functions'
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer'
 import sharp from 'sharp'
 
@@ -23,11 +23,11 @@ const CARS = {
   mclaren: { ratio: () => 1 },
   aventador: { ratio: () => 1 },
   centenario: {
-    ratio: (part, mat) => part.startsWith('wheel') ? (/JANTE/.test(mat) ? 0.12 : 0.15) : /paint/.test(mat) ? 0.42 : /plastique|chrome|MIROR|Carbon/.test(mat) ? 0.22 : 0.2,
+    ratio: (part, mat) => part.startsWith('wheel') ? (/JANTE/.test(mat) ? 0.12 : 0.15) : /paint/.test(mat) ? 0.3 : /plastique|chrome|MIROR|Carbon/.test(mat) ? 0.22 : 0.2,
     skip: /pneu|Display|LOGO|CENTENARIO|Vents|Plastic_Dash|Seat_Belt|Steering_Wheel_Logo|material_19|Material\.01[34]|material_2[1457]|CUIR|PLAS$/,
   },
-  ghost: { ratio: (part, mat) => part.startsWith('wheel') ? 0.3 : mat === 'paint' ? 0.32 : 0.16, skip: /^int_|_glass_shad$|inner|beam|^brake_shad/ },
-  porsche: { ratio: (part, mat) => part.startsWith('wheel') ? 0.16 : mat === 'paint' ? 0.2 : 0.12, skip: /^(glass|logo|license|Material\.001)$/ },
+  ghost: { ratio: (part, mat) => part.startsWith('wheel') ? 0.14 : mat === 'paint' ? 0.18 : 0.1, skip: /^int_|_glass_shad$|inner|beam|^brake_shad/ },
+  porsche: { ratio: (part, mat) => part.startsWith('wheel') ? 0.1 : mat === 'paint' ? 0.14 : 0.08, skip: /^(glass|logo|license|Material\.001)$/ },
 }
 /** The same car for the distance: only the triangles that still matter there. */
 function far(car, triangles) {
@@ -143,6 +143,7 @@ for (const mesh of doc.getRoot().listMeshes()) for (const p of mesh.listPrimitiv
   p.getAttribute('NORMAL').setArray(Int8Array.from(p.getAttribute('NORMAL').getArray(), (x) => Math.round(x * 127))).setNormalized(true)
   p.getAttribute('TEXCOORD_0').setArray(Uint16Array.from(p.getAttribute('TEXCOORD_0').getArray(), (x) => Math.round(x * 65535))).setNormalized(true)
 }
+await doc.transform(quantize({ pattern: /^POSITION$/, quantizePosition: 13 }))
 doc.createExtension(EXTTextureWebP).setRequired(true)
 doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE })
 const bin = await io.writeBinary(doc)

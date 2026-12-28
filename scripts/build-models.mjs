@@ -35,7 +35,7 @@ const MODELS = [
     door: (node) => /^Empty\.00[12]_/.test(node),
     paint: (mat, node) => mat === 'Carbon_R' && !/Interior|Seats/.test(node),
     ratio: 0.3, error: 0.0015, texture: 1024,
-    tune: (mat) => (/^(pneu|TIRE)/.test(mat) ? [0.05, 0.01] : /^(plastique|chrome|CUIR)$/.test(mat) ? [0.2, 0.006] : null),
+    tune: (mat) => (/^(pneu|TIRE)/.test(mat) ? [0.06, 0.02, true] : /^(plastique|chrome|CUIR)$/.test(mat) ? [0.2, 0.006] : null),
   },
   {
     in: 'mclaren_720.glb', out: 'mclaren.glb', yaw: 3, length: 4.54,
@@ -266,8 +266,11 @@ for (const spec of MODELS) {
     (d) => {
       if (spec.ratio >= 1) return
       for (const prim of d.getRoot().listMeshes().flatMap((m) => m.listPrimitives())) {
-        const [ratio, error] = spec.tune?.(prim.getMaterial()?.getName() ?? '') ?? [spec.ratio, spec.error]
-        simplifyPrimitive(prim, { simplifier: MeshoptSimplifier, ratio, error })
+        const [ratio, error, carved] = spec.tune?.(prim.getMaterial()?.getName() ?? '') ?? [spec.ratio, spec.error]
+        if (!carved) { simplifyPrimitive(prim, { simplifier: MeshoptSimplifier, ratio, error }); continue }
+        // Tyre treads are hundreds of loose blocks. Only this way may they lose or join corners.
+        const index = prim.getIndices(), all = new Uint32Array(index.getArray())
+        index.setArray(MeshoptSimplifier.simplify(all, new Float32Array(prim.getAttribute('POSITION').getArray()), 3, 3 * Math.round((all.length * ratio) / 3), error, ['Permissive', 'Prune'])[0])
       }
     },
     prune(),

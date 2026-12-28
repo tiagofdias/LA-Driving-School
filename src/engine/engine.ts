@@ -14,6 +14,7 @@ import { BAY_FLOOR, BLOCK_X, BLOCK_Z, CUSTOMS, findRoute, inside, LIMIT, nearest
 import { LOOKS } from './palette'
 import { People, type Person } from './people'
 import { CAR, corners, Drive, MPH, placeFrom, walkClear, type Impact, type Pose } from './physics'
+import { sharpenFacades, type Facades } from './buildings'
 import { BIKES, SPOTS, type SpotId } from './places'
 import { along, lotAt, turnIn } from './route'
 import { shared } from './shared'
@@ -86,6 +87,7 @@ export class Engine {
   private readonly renderer: WebGLRenderer
   private readonly camera = new PerspectiveCamera(40, 1, 0.14, 9000)
   private stage!: Stage
+  private facades!: Facades
   private traffic!: Traffic
   private people!: People
   private exam!: Exam
@@ -194,6 +196,7 @@ export class Engine {
     const { base, reviews, events } = this.options, coarse = window.matchMedia('(pointer: coarse)').matches
     const [assets, car] = await Promise.all([loadAssets(base, (share) => events.progress(share * 0.8)), this.load('centenario')])
     if (this.disposed) return
+    this.facades = assets.facades
     this.stage = new Stage(this.renderer, assets, reviews)
     this.traffic = new Traffic(assets.traffic)
     this.people = new People(assets, coarse ? 8 : 20)
@@ -222,8 +225,11 @@ export class Engine {
 
   /** The rest of the city, in small steps between frames: more people, the motorcycles, and the cars LA Customs can bring out. */
   private async finish(coarse: boolean) {
-    const { base } = this.options, { people } = this
-    const props = await loadProps(base)
+    const { base } = this.options, { people } = this, furniture = loadProps(base)
+    furniture.catch(() => {})
+    await sharpenFacades(base, this.facades, this.renderer, async () => { await this.frameEnd(); return !this.disposed }).catch((error) => console.warn('The buildings stay a little soft.', error))
+    if (this.disposed) return
+    const props = await furniture
     await this.upload(props)
     if (this.disposed) return
     const group = this.stage.props.fill(props)

@@ -2,7 +2,7 @@
 import { writeFileSync } from 'node:fs'
 import { Document, NodeIO } from '@gltf-transform/core'
 import { ALL_EXTENSIONS, EXTMeshoptCompression, EXTTextureWebP } from '@gltf-transform/extensions'
-import { reorder, weld } from '@gltf-transform/functions'
+import { quantize, reorder, weld } from '@gltf-transform/functions'
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer'
 import sharp from 'sharp'
 
@@ -44,7 +44,7 @@ for (const [name, preset, seed, height, leafy, size] of [['round', 'Ash Medium',
   }
   scene.addChild(doc.createNode(name).setMesh(mesh))
 }
-await doc.transform(weld(), reorder({ encoder: MeshoptEncoder }))
+await doc.transform(weld(), reorder({ encoder: MeshoptEncoder }), quantize({ quantizePosition: 13, quantizeNormal: 8, quantizeTexcoord: 12 }))
 doc.createExtension(EXTTextureWebP).setRequired(true)
 doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE })
 const bin = await io.writeBinary(doc)

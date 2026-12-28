@@ -103,6 +103,8 @@ export class Car {
   private plateText = ''
   private spin = 0
   readonly wheelRadius: number
+  /** Height of the student driver sign. */
+  private readonly signAt: number
 
   static async load(spec: Vehicle, base: string) {
     const file = await gltf.loadAsync(`${base}models/${spec.file}`)
@@ -138,7 +140,9 @@ export class Car {
     this.wheelRadius = this.wheels[0]?.position.y || 0.34
 
     this.sign = studentSign()
-    this.sign.sign.position.set(0, spec.roof - 0.03, spec.roofZ)
+    if (spec.signZ) this.signAt = (new Raycaster(new Vector3(0, 3, spec.signZ), new Vector3(0, -1, 0)).intersectObject(scene, true)[0]?.point.y ?? spec.roof) - 0.01
+    else this.signAt = spec.roof - 0.03
+    this.sign.sign.position.set(0, this.signAt, spec.signZ ?? spec.roofZ)
     this.sign.sign.visible = !spec.bike
     this.group.add(this.sign.sign)
 
@@ -203,6 +207,9 @@ export class Car {
       // The Centenario wears its paint again on the splitter, the sills and a line around each tyre
       if (this.spec.id === 'centenario' && /^(Material|TIRE32)$/.test(m.name)) this.trim.push(m)
       if (/LIGT_BLC|^Headlight$|^ext_light|^small_light/i.test(m.name)) { m.emissive = new Color('#ffeedd'); this.white.push(m) }
+      // These came with windows too dark to see who is driving
+      const clear = { c10: /^Glass$/, porsche: /^window$/, ghost: /^windshield_shad/ }[this.spec.id as string]
+      if (clear?.test(m.name)) { m.transparent = true; m.opacity = this.spec.id === 'porsche' ? 0.72 : 0.45 }
       if (m.transparent || m.opacity < 1) { m.depthWrite = false; if (/^(Glass|GLS_AR|material_31)$/.test(m.name)) this.glass.push({ m, opacity: m.opacity }) }
     }
     m.envMapIntensity = 1
@@ -260,7 +267,7 @@ export class Car {
     this.wing.visible = b.wing && this.spec.paintable && !this.spec.winged
     const lift = this.spec.paintable ? { Low: -0.055, Stock: 0, High: 0.08 }[b.height] : 0
     for (const n in this.rest) this.parts[n].position.y = this.rest[n] + lift
-    this.sign.sign.position.y = this.spec.roof - 0.03 + lift
+    this.sign.sign.position.y = this.signAt + lift
     if (b.plate !== this.plateText) {
       this.plateText = b.plate
       const m = this.plate.material

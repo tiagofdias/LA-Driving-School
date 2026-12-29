@@ -50,6 +50,8 @@ export const BOARDS: { x: number; z: number; yaw: number }[] = [
 /** Two places everybody knows: the round tower like a stack of records, and the shop with the big doughnut. */
 export const RECORDS = { x: -34, z: -372, r: 13 }
 export const DONUT = rect(18, 31, -432, -419)
+/** Where a film is being made: a piece of the parking lane on Hill Street. */
+export const SET = { x: -151.7, z0: -446, z1: -418 }
 
 /** Stretches of roadside with no trees, lamps or shops. */
 export const CLEAR: { r: Rect; tall: boolean }[] = [

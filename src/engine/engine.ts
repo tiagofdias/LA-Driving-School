@@ -28,6 +28,7 @@ import { Quake } from './quake'
 import { Snore } from './doze'
 import { Donut } from './donut'
 import type { Adventure, Host, Now } from './adventure'
+import { Movie } from './movie'
 import { Ufo } from './ufo'
 import { Traffic } from './traffic'
 
@@ -137,7 +138,7 @@ export class Engine {
   private readonly quake = new Quake()
   private readonly snore = new Snore()
   private donut!: Donut
-  private readonly stories: Adventure[] = [new Ufo()]
+  private stories: Adventure[] = []
   /** The one that is going on. */
   private story: Adventure | null = null
   /** How flat the visitor's car is, and how fast that changes. It springs back. */
@@ -257,6 +258,7 @@ export class Engine {
     this.traffic = new Traffic(assets.traffic)
     this.people = new People(assets, coarse ? 8 : 20)
     this.donut = new Donut(this.stage.scene.getObjectByName('donut')!, this.traffic)
+    this.stories = [new Ufo(), new Movie(this.people, this.traffic)]
     this.exam = new Exam(this.traffic, this.people, this.cones)
     this.times = new Times(base, { assets, people: this.people, show: (thing, big) => this.show(thing, big), swap: (era, start) => this.changeTime(era, start), emit: (change) => this.emit(change), done: (speed) => this.arriveInTime(speed) })
     this.line = new GuideLine(this.stage.ground.guide)
@@ -540,7 +542,7 @@ export class Engine {
     fade: (jump) => { const { story } = e; e.behind(() => { if (e.story === story) jump() }, false, true, true) },
     shake: (force) => { e.shake = Math.max(e.shake, force) },
     bang: (force) => { e.hitNow = Math.max(e.hitNow, force) },
-    evacuate: () => { e.traffic.evacuate(); e.setWaypoint(null) },
+    evacuate: () => { e.traffic.evacuate(); e.people.away = true; e.setWaypoint(null) },
     travel: (era, start) => e.times.visit(era, start),
     over: () => e.endStory(),
   } satisfies Host))(this)
@@ -553,6 +555,7 @@ export class Engine {
     if (!this.story) return
     this.story.reset()
     this.story = null
+    this.people.away = false
     this.reel = 0
     this.camYaw = this.drive.pose.yaw
     this.blend = 1
@@ -1114,7 +1117,7 @@ export class Engine {
 
   /** Moves the world on. Slow devices take several small steps, so the car drives the same everywhere. */
   private step(dt: number) {
-    let left = dt
+    let left = dt * (this.story?.pace ?? 1)
     while (left > 0.0005) { const d = Math.min(left, 1 / 40); this.simulate(d); left -= d }
     // People and other cars look right with one step per frame
     const { pose } = this.drive, at = this.ui.mode === 'walk' ? this.foot : pose, part = Math.min(dt, 0.1)
@@ -1171,7 +1174,7 @@ export class Engine {
       const folk = Math.abs(d.speed) < 0.2 ? [] : this.folk.filter((p) => Math.abs(p.x - d.pose.x) < 5 && Math.abs(p.z - d.pose.z) < 5).map((p): P2[] => [[p.x - 0.25, p.z - 0.25], [p.x + 0.25, p.z - 0.25], [p.x + 0.25, p.z + 0.25], [p.x - 0.25, p.z + 0.25]])
       const v = d.speed
       // A key is either up or down. During the exam it presses the pedal only halfway, or 35 would be gone in two seconds.
-      const hit: Impact | null = this.story?.own ? null : d.step(dt, halt ? { throttle: Math.abs(d.speed) > 0.6 ? -Math.sign(d.speed) : 0, steer: 0, hand: true } : { throttle: throttle > 0 && this.exam.state.active && !this.careful ? 0.6 : throttle, steer, hand: h.has('hand') }, era?.ground ?? [], era?.close ?? (this.story ? [...this.traffic.boxes, ...this.story.boxes] : this.traffic.boxes), folk, this.careful && Math.abs(d.speed) < 3.2)
+      const hit: Impact | null = this.story?.own ? null : d.step(dt, halt ? { throttle: Math.abs(d.speed) > 0.6 ? -Math.sign(d.speed) : 0, steer: 0, hand: true } : { throttle: throttle > 0 && this.exam.state.active && !this.careful ? 0.6 : throttle, steer, hand: h.has('hand') }, era?.ground ?? [], era?.close ?? [...this.traffic.boxes, ...this.stories.flatMap((s) => (s === this.story ? s.boxes : s.solid))], folk, this.careful && Math.abs(d.speed) < 3.2)
       if (hit?.what === 'car') this.traffic.bump(d.pose)
       if (hit) { this.shake = Math.min(1, hit.speed / 6); this.hitNow = Math.max(this.hitNow, hit.speed) }
       this.coneHits = this.cones.update(dt, d.pose, v)
@@ -1276,6 +1279,7 @@ export class Engine {
     const shut = mode === 'customs'
     stage.setCity(!shut)
     const { times } = this, away = !!times.era
+    for (const s of this.stories) s.present?.(!shut && !away && !this.exam.state.active && !this.drill.state.id, pose.x, pose.z)
     this.traffic.group.visible = this.cones.mesh.visible = this.eggs.group.visible = !shut && !away
     if (away) this.people.setCity(false)
 

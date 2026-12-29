@@ -38,18 +38,25 @@ export abstract class Adventure {
   holds = false
   /** The car does not roll on wheels now: whoever tells the story moves it. */
   own = false
+  /** How fast time runs. */
+  pace = 1
   /** 0 to 1, a humming in the air. */
   hum = 0
   /** Things in the way, while it is on. */
   readonly boxes: P2[][] = []
 
+  /** Things in the way at any other time. */
+  solid: P2[][] = []
+
+  /** Shows what can be seen of it before it starts. */
+  present?(free: boolean, x: number, z: number): void
   /** Looks out for its moment while somebody drives about. */
   abstract watch(dt: number, drive: Drive, now: Now, night: number): boolean
   abstract begin(host: Host): void
   abstract update(dt: number, now: Now, host: Host): void
   abstract shot(pose: Pose, tall: boolean): Shot | null
   /** Leaves nothing behind, whenever it ends. */
-  reset() { this.y = this.pitch = this.roll = this.hum = 0; this.holds = this.own = false; this.boxes.length = 0 }
+  reset() { this.y = this.pitch = this.roll = this.hum = 0; this.pace = 1; this.holds = this.own = false; this.boxes.length = 0 }
 }
 
 /** A car that can leave the ground. `ground` is how high the ground is at a place. */
@@ -86,4 +93,10 @@ export class Air {
     }
     return landed
   }
+}
+
+/** Carries the car on while no wheel touches the ground. */
+export function glide(d: Drive, dt: number) {
+  const p = d.pose
+  d.pose = { x: p.x - Math.sin(p.yaw) * d.speed * dt, z: p.z - Math.cos(p.yaw) * d.speed * dt, yaw: p.yaw }
 }

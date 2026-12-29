@@ -279,6 +279,8 @@ export class People {
   panic = false
   /** How busy the pavements are. */
   private active: number
+  /** The street belongs to a story now. */
+  away = false
 
   constructor(private readonly assets: Assets, walkers: number) {
     for (const [role, scene] of assets.people) this.dress(role, scene)
@@ -395,7 +397,7 @@ export class People {
   update(dt: number, time: number, x: number, z: number, cars: { x: number; z: number; v: number }[], obstacles: Obstacle[], seen: (x: number, z: number) => boolean) {
     for (let i = 0; i < this.walkers.length; i++) {
       const w = this.walkers[i]
-      if (i >= this.active) { w.who.object.visible = false; continue }
+      if (i >= this.active || this.away) { w.who.object.visible = false; continue }
       if (Math.hypot(w.who.x - x, w.who.z - z) > LEAVE || w.from === w.to) this.settle(w, x, z, 45, seen)
       this.walk(w, dt, time, cars)
       w.who.object.visible = true
@@ -438,7 +440,7 @@ export class People {
   /** People close to a point, for the car and for whoever is on foot. */
   near(x: number, z: number, r = 6): Person[] {
     const out: Person[] = []
-    for (const p of [...this.walkers.slice(0, this.active).map((w) => w.who), ...this.actors, ...this.staff]) if (Math.abs(p.x - x) < r && Math.abs(p.z - z) < r) out.push(p)
+    for (const p of [...this.walkers.slice(0, this.away ? 0 : this.active).map((w) => w.who), ...this.actors, ...this.staff]) if (Math.abs(p.x - x) < r && Math.abs(p.z - z) < r) out.push(p)
     return out
   }
 

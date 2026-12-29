@@ -3,7 +3,7 @@ import {
 } from 'three'
 import type { TrafficModel } from './assets'
 import { Builder, pick, seeded } from './build'
-import { BLOCK_X, BLOCK_Z, broken, byHydrant, COLS, DONUT, isClear, layLanes, MID_AVENUE, MID_STREET, offset, PARK_Z, ROWS, SCHOOL, signal, type P2 } from './map'
+import { BLOCK_X, BLOCK_Z, broken, byHydrant, COLS, DONUT, SET, isClear, layLanes, MID_AVENUE, MID_STREET, offset, PARK_Z, ROWS, SCHOOL, signal, type P2 } from './map'
 import { world } from './materials'
 import { corners, seenFrom, type Pose } from './physics'
 import { COMMON, END, shared } from './shared'
@@ -223,7 +223,9 @@ export class Traffic {
       if (c === 0 && side > 0 && Math.abs(z - PARK_Z) < 30) continue
       // The way into the doughnut shop
       if (c === 0 && side > 0 && z > DONUT.z0 - 6 && z < DONUT.z1 + 6) continue
-      add({ x: x + (r() - 0.5) * 0.16, z: z + (r() - 0.5) * 0.9, yaw: (side > 0 ? 0 : Math.PI) + (r() - 0.5) * 0.05 })
+      const pose = { x: x + (r() - 0.5) * 0.16, z: z + (r() - 0.5) * 0.9, yaw: (side > 0 ? 0 : Math.PI) + (r() - 0.5) * 0.05 }
+      if (c < 0 && side > 0 && z > SET.z0 - 6 && z < SET.z1 + 12) continue
+      add(pose)
     }
     for (const row of ROWS) for (const side of [-1, 1]) for (let x = -BLOCK_X + 27; x < BLOCK_X; x += 7) {
       const z = row * BLOCK_Z + side * 8.4

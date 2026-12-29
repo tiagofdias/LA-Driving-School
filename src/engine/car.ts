@@ -75,7 +75,7 @@ export class Car {
   private readonly model: Object3D
   private readonly rest: Record<string, number> = {}
   private readonly wing = new Group()
-  private readonly plate = new Mesh(new PlaneGeometry(0.31, 0.155), new MeshStandardMaterial({ roughness: 0.38, alphaTest: 0.5 }))
+  private readonly plate = new Mesh(new PlaneGeometry(0.31, 0.155), new MeshStandardMaterial({ roughness: 0.38, alphaTest: 0.5, emissive: '#fff3dc' }))
   private plateText = ''
   private spin = 0
   readonly wheelRadius: number
@@ -278,6 +278,7 @@ export class Car {
       m.map?.dispose()
       m.normalMap?.dispose()
       Object.assign(m, plateTextures(b.plate))
+      m.emissiveMap = m.map
       m.needsUpdate = true
     }
     this.plate.visible = this.spec.paintable
@@ -314,6 +315,8 @@ export class Car {
     for (const m of this.red) m.emissiveIntensity = red
     for (const m of this.white) m.emissiveIntensity = 0.4 + input.lights * 3
     this.sign.face.emissiveIntensity = 0.12 + input.lights * 0.75
+    // The small lamp over the plate
+    this.plate.material.emissiveIntensity = Math.max(0, input.lights - 0.3) * 0.5
     const view = (sprites: Sprite[], size: number, opacity: number) => {
       for (const s of sprites) { s.scale.setScalar(size); s.material.opacity = opacity; s.visible = opacity > 0.01 }
     }

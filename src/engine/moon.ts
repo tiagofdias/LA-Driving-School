@@ -1,4 +1,4 @@
-import { AdditiveBlending, BufferAttribute, ConeGeometry, CylinderGeometry, DodecahedronGeometry, DoubleSide, Group, LatheGeometry, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, ShaderMaterial, SphereGeometry, TorusGeometry, Vector2, type BufferGeometry, type Object3D } from 'three'
+import { AdditiveBlending, BufferAttribute, ConeGeometry, CylinderGeometry, DodecahedronGeometry, DoubleSide, Group, LatheGeometry, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, ShaderMaterial, TextureLoader, Vector3, type Texture, SphereGeometry, TorusGeometry, Vector2, type BufferGeometry, type Object3D } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { Adventure, Air, ease, glide, type Host, type Now } from './adventure'
 import { Blast } from './blast'
@@ -113,25 +113,38 @@ const lit = (color: string, a: string) => new ShaderMaterial({
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `${COMMON} varying vec2 vUv; uniform float uPower; void main() { gl_FragColor = vec4(${color} * (${a}) * uPower, 1.0); ${END} }`,
 })
+/** Our own planet, North America first. The maps come from scripts/build-earth.mjs. */
+const EARTH = new Vector3(450, 330, -1600)
 function earth() {
-  const m = new Mesh(new SphereGeometry(1, 48, 32), new ShaderMaterial({
-    uniforms: shared,
-    vertexShader: 'varying vec3 vN, vV; varying vec3 vP; void main() { vP = position; vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vV = normalize(cameraPosition - w.xyz); gl_Position = projectionMatrix * viewMatrix * w; }',
+  const load = (name: string) => new TextureLoader().loadAsync(`${import.meta.env.BASE_URL}textures/${name}.webp`), uniforms = { ...shared, tLand: { value: null as Texture | null }, tAir: { value: null as Texture | null }, uDawn: { value: new Vector3(0.72, 0.2, 0.62).normalize() } }
+  const m = new Mesh(new SphereGeometry(1, 96, 64).rotateY((95 / 180) * Math.PI - Math.PI / 2).rotateX((24 / 180) * Math.PI), new ShaderMaterial({
+    uniforms,
+    vertexShader: 'varying vec3 vN, vV; varying vec2 vUv; void main() { vUv = uv; vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vV = normalize(cameraPosition - w.xyz); gl_Position = projectionMatrix * viewMatrix * w; }',
     fragmentShader: /* glsl */ `
-      ${COMMON} varying vec3 vN, vV, vP;
-      float three(vec3 p, float s) { vec3 w = pow(abs(vP), vec3(5.0)); w /= w.x + w.y + w.z; return texture2D(tNoise, p.yz * s, 1.0).b * w.x + texture2D(tNoise, p.zx * s + 0.3, 1.0).b * w.y + texture2D(tNoise, p.xy * s + 0.6, 1.0).b * w.z; }
+      ${COMMON} varying vec3 vN, vV; varying vec2 vUv; uniform sampler2D tLand, tAir; uniform vec3 uDawn; // Not the sun of the Moon, which would leave most of the Earth in the dark
       void main() {
-        float land = smoothstep(0.5, 0.54, three(vP, 0.17)), dry = three(vP + 3.0, 0.4), cloud = smoothstep(0.5, 0.72, three(vP * vec3(1.0, 1.9, 1.0) + uTime * 0.0006, 0.3));
-        vec3 c = mix(vec3(0.01, 0.05, 0.17), mix(vec3(0.05, 0.13, 0.03), vec3(0.32, 0.23, 0.11), smoothstep(0.4, 0.6, dry)), land);
-        c = mix(c, vec3(0.75), max(cloud, smoothstep(0.84, 0.92, abs(vP.y))));
-        float day = smoothstep(-0.12, 0.35, dot(vN, uSunDir)), rim = pow(1.0 - max(dot(vN, vV), 0.0), 2.6);
-        gl_FragColor = vec4(c * day * 2.1 + vec3(0.12, 0.35, 0.9) * rim * day * 1.4, 1.0);
+        vec3 N = normalize(vN), V = normalize(vV), rest = texture2D(tAir, vUv).rgb;
+        float cloud = pow(texture2D(tAir, vUv + vec2(uTime * 0.00004, 0.0)).r, 1.25), sun = dot(N, uDawn), day = smoothstep(-0.08, 0.4, sun), facing = max(dot(N, V), 0.0);
+        vec3 c = texture2D(tLand, vUv).rgb * 2.6 * day;
+        c += vec3(1.0, 0.86, 0.62) * pow(max(dot(reflect(-uDawn, N), V), 0.0), 40.0) * rest.b * 0.5 * day;
+        c = mix(c, vec3(1.0, 0.98, 0.95) * 1.7 * day, cloud * 0.92);
+        c += vec3(1.0, 0.62, 0.25) * rest.g * rest.g * 3.0 * smoothstep(0.06, -0.1, sun) * (1.0 - cloud * 0.7);
+        // Dusk is a red line, and the air is a blue one that thickens towards the edge
+        c *= mix(vec3(1.0), vec3(1.25, 0.72, 0.5), smoothstep(0.3, 0.02, abs(sun - 0.04)) * 0.7);
+        c = mix(c, vec3(0.16, 0.42, 1.0) * 1.7 * smoothstep(-0.2, 0.35, sun), pow(1.0 - facing, 3.2) * 0.85);
+        gl_FragColor = vec4(c, 1.0);
         ${END}
       }`,
   }))
-  m.scale.setScalar(150)
-  m.rotation.set(0.3, 1.2, 0.2)
-  return m
+  m.scale.setScalar(210)
+  m.lookAt(EARTH.clone().negate())
+  const ready = Promise.all([load('earth'), load('earth-air')]).then(([land, air]) => {
+    land.colorSpace = SRGBColorSpace
+    for (const t of [land, air]) t.anisotropy = 4
+    uniforms.tLand.value = land
+    uniforms.tAir.value = air
+  }).catch(() => { m.visible = false })
+  return { globe: m, ready }
 }
 
 /** The Moon itself, for as long as the exam takes. */
@@ -189,7 +202,7 @@ function createMoon() {
     b.at(O.x + x, h, O.z + z, -0.4); b.rod(0, 0, 0, 0.05, 4.2, '#d9dce0'); b.box(0, 2.1, 2.9, 4.15, -0.02, 0.02, '#ffb400', { rough: 0.8 }); b.home()
   }
   still.add(b.mesh())
-  const globe = earth()
+  const { globe, ready } = earth()
   group.add(still, globe)
   const start: Pose = { x: O.x, z: O.z, yaw: 0 }
   const era: Era = {
@@ -197,9 +210,9 @@ function createMoon() {
     ground: [{ x0: O.x - 620, x1: O.x + 200, z0: O.z - 450, z1: O.z + 150 }],
     box: { x0: O.x - 640, x1: O.x + 220, z0: O.z - 470, z1: O.z + 170, top: 40 },
     start, stop: start, solids: [], close: [],
-    update(_dt, _time, _car, _speed, eye) { globe.position.set(eye.x - 560, eye.y + 470, eye.z - 1550) },
+    update(_dt, _time, _car, _speed, eye) { globe.position.copy(EARTH).add(eye) },
   }
-  return era
+  return { era, ready }
 }
 
 /** A driving exam with a sixth of the weight. The rocket stands behind LA Customs. */
@@ -245,15 +258,18 @@ export class Moon extends Adventure {
     this.lastX = x
     this.lastZ = z
     if (free && !this.asked && still && Math.hypot(x - PAD.sign.x, z - PAD.sign.z) < 20) {
-      this.asked = true
-      this.era = createMoon()
-      void this.show(this.era.group)
+      this.build()
     }
+  }
+  private build() {
+    const { era, ready } = createMoon()
+    this.asked = true
+    this.era = era
+    void ready.then(() => this.show(era.group))
   }
   watch() { return false }
   begin(host: Host) {
-    this.era ??= createMoon()
-    if (!this.asked) { this.asked = true; void this.show(this.era.group) }
+    if (!this.asked) this.build()
     this.phase = 'launch'
     this.t = this.leg = this.judged = this.high = this.flew = this.due = 0
     this.count = 4

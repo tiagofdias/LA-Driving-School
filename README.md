@@ -10,7 +10,7 @@ A driving school's website as a small city you drive through. You start behind t
 
 | Place | What happens |
 | --- | --- |
-| The driving exam | The examiner walks out of the school and gets in. First come two maneuvers in the training yard across the avenue, then the road: another route than last time, always to LA Customs. People step onto the crosswalk, cars pull out or brake, someone runs after a ball, roadworks close a lane, a police car wants past, the traffic lights fail. Two more maneuvers follow on the street. All four are drawn at random. You only see how many errors you made. What they were comes at the end. |
+| The driving exam | The examiner walks out of the school and gets in. First come two maneuvers in the training yard across the avenue, then the road: another route than last time, always to LA Customs. People step onto the crosswalk, cars pull out or brake, someone runs after a ball, roadworks close a lane, a police car wants past, the traffic lights fail. Two more maneuvers follow on the street. If the examiner has you stop at once, their stomach may not take it well. All four are drawn at random. You only see how many errors you made. What they were comes at the end. |
 | The practice yard | Drive in and an instructor picks a maneuver: parking, turning around, slaloms, a figure eight and more, with cones, parked cars and medals. |
 | The streets | Three avenues and four cross streets with traffic, people, signals and stop signs. Click the map to mark a spot and a green line shows the way. |
 | Los Angeles | Downtown towers, City Hall, the observatory, a record tower, a giant donut and a walk of fame. Seven golden cones and a few other surprises are hidden in the city (`eggs.ts` knows where). |

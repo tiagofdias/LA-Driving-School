@@ -13,6 +13,9 @@ export class EngineSound {
   private rev = 0
   private readonly siren = this.ctx.createGain()
   private readonly wail = this.ctx.createOscillator()
+  private readonly throat = this.ctx.createOscillator()
+  private readonly growl = this.ctx.createGain()
+  private readonly splash = this.ctx.createGain()
   private tick = false
 
   constructor() {
@@ -46,6 +49,16 @@ export class EngineSound {
     }
     hiss(980, 9, this.squeal)
     hiss(420, 0.6, this.wind)
+    hiss(1250, 0.8, this.splash)
+    // A throat: a low, rough note through the shape of an open mouth
+    const mouth = this.ctx.createBiquadFilter()
+    mouth.type = 'bandpass'
+    mouth.frequency.value = 520
+    mouth.Q.value = 2.2
+    this.throat.type = 'sawtooth'
+    this.growl.gain.value = 0
+    this.throat.connect(mouth).connect(this.growl).connect(this.out)
+    this.throat.start()
     this.wail.type = 'square'
     const soft = this.ctx.createBiquadFilter()
     soft.type = 'lowpass'
@@ -55,7 +68,7 @@ export class EngineSound {
     this.wail.start()
   }
 
-  update({ mph, throttle, slip, hit, walking, blink, siren }: Telemetry) {
+  update({ mph, throttle, slip, hit, walking, blink, siren, sick }: Telemetry) {
     const t = this.ctx.currentTime
     // Six gears: the note climbs, drops and climbs again.
     const gear = Math.min(5, Math.floor(mph / 17)), climb = (mph - gear * 17) / 17
@@ -66,6 +79,9 @@ export class EngineSound {
     this.gain.gain.setTargetAtTime(walking ? 0.006 : 0.03 + throttle * 0.03 + Math.min(mph, 90) * 0.0003, t, 0.09)
     this.squeal.gain.setTargetAtTime(walking ? 0 : Math.max(0, slip - 0.12) * 0.5, t, 0.05)
     this.wind.gain.setTargetAtTime(walking ? 0 : Math.min(0.09, mph * mph * 0.000018), t, 0.2)
+    this.throat.frequency.setTargetAtTime(72 + sick * 46 + Math.random() * 26, t, 0.03)
+    this.growl.gain.setTargetAtTime(sick * sick * 0.5, t, 0.06)
+    this.splash.gain.setTargetAtTime(sick * (0.1 + Math.random() * 0.14), t, 0.03)
     if (hit > 1) this.thud(Math.min(1, hit / 9))
     // A siren rises and falls. The turn signal clicks twice per blink.
     this.wail.frequency.setTargetAtTime(820 + 340 * Math.sin(t * 2.4), t, 0.05)

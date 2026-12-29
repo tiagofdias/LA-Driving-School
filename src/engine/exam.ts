@@ -6,6 +6,7 @@ import { BAY_FLOOR, BLOCK_X, broken, byHydrant, CUSTOMS, findRoute, inside, LIMI
 import type { People } from './people'
 import { MPH, placeFrom, seenFrom, type Impact, type Pose } from './physics'
 import { along, drawRoute, laneOf, turnIn, type ExamRoute } from './route'
+import { SICK } from './sick'
 import { stopsOf, type Traffic } from './traffic'
 
 export interface Fault { text: string; critical: boolean; time: number }
@@ -548,11 +549,23 @@ export class Exam {
       if (t.phase !== 'do') return
       if (!t.seen && gap < 0 && v > 6 && t.clock > 3) { t.seen = 1; t.clock = 0; t.from = [pose.x, pose.z]; this.say('Stop!', 5) }
       if (!t.seen && gap < -26) done()
+      // The stop was one too many for the examiner
+      if (t.seen === 2) {
+        const said = t.clock - dt
+        if (t.clock > SICK.from && said <= SICK.from) this.say('Bleeeurgh!', 9)
+        if (t.clock > SICK.to + 0.5 && said <= SICK.to + 0.5) this.say('Oh. Oh, that’s better.', 9)
+        if (t.clock > SICK.end) { this.say('Sorry about that. It was the breakfast burrito, not your driving. Go on when it’s clear.', 6); done(); this.hush = 6 }
+        return
+      }
       if (t.seen && v < 0.2) {
         const metres = Math.hypot(pose.x - t.from[0], pose.z - t.from[1])
         if (metres > 24) this.fault('Too slow in the emergency stop')
-        this.say(metres > 24 ? 'You need to react faster than that. Drive on.' : 'Good stop. Drive on when it’s clear.')
-        done(metres > 24 ? undefined : `Emergency stop in ${Math.round(metres * 3.28)} feet`)
+        else this.praise.push(`Emergency stop in ${Math.round(metres * 3.28)} feet`)
+        if (this.state.report) return
+        this.say(metres > 24 ? 'You need to react faster than that. And I… oh no. One second.' : 'Good stop. Very… sudden. Oh no. One second.', 9)
+        t.seen = 2
+        t.clock = 0
+        return
       }
       if (t.seen && t.clock > 4.5 && v > 3) { this.fault('Ignored the emergency stop'); done() }
     }
@@ -560,6 +573,8 @@ export class Exam {
 
   /** Busy with something that needs the lane to itself. */
   get maneuvering() { return this.state.active && !this.state.report && (this.task?.phase === 'do' || this.task?.phase === 'back') }
+  /** Seconds since the examiner began to feel sick, while that lasts. The car stays where it is. */
+  get ill() { const t = this.task; return this.maneuvering && t?.kind === 'stop' && t.seen === 2 ? t.clock : null }
   /** Turning around takes the whole width of the street. */
   get turning() { return this.task?.kind === 'turn' && this.task.phase === 'do' }
   /** The place to mark on the street. */

@@ -68,6 +68,8 @@ export class Car {
   private readonly glass: { m: Material; opacity: number }[] = []
   private readonly scan = { value: FULL }
   private readonly time = { value: 0 }
+  /** The front window next to the driver: side, z of the middle, height of its upper edge. */
+  private readonly pane = { value: new Vector3(1, 0, 9) }
   private readonly holo = new Group()
   private readonly sign: ReturnType<typeof studentSign>
   private readonly trim: MeshStandardMaterial[] = []
@@ -236,10 +238,18 @@ export class Car {
       if (m.transparent || m.opacity < 1) { m.depthWrite = false; if (/^(Glass|GLS_AR|material_31)$/.test(m.name)) this.glass.push({ m, opacity: m.opacity }) }
     }
     m.envMapIntensity = 1
-    return world(m, 'car', {
-      uniforms: { uScan: this.scan },
-      head: 'uniform float uScan;',
-      albedo: 'if (vW.y > uScan) discard;',
+    // Only what is made of glass can be wound down
+    const glass = m.transparent
+    return world(m, glass ? 'glass' : 'car', {
+      uniforms: { uScan: this.scan, uPane: this.pane },
+      head: 'uniform float uScan; uniform vec3 uPane;',
+      albedo: `if (vW.y > uScan) discard;${glass ? /* glsl */ `
+        if (vW.y > uPane.z) {
+          vec2 q = vW.xz - uCar.xy; float c = cos(uCar.z), s = sin(uCar.z);
+          q = vec2(c * q.x - s * q.y, s * q.x + c * q.y);
+          vec3 flat_ = normalize(cross(dFdx(vW), dFdy(vW)));
+          if (q.x * uPane.x > 0.3 && abs(q.y - uPane.y) < 0.62 && abs(c * flat_.x - s * flat_.z) > 0.55) discard;
+        }` : ''}`,
       end: 'gl_FragColor.rgb += vec3(0.24, 0.96, 0.69) * 3.0 * smoothstep(0.05, 0.0, uScan - vW.y);',
     })
   }
@@ -316,6 +326,12 @@ export class Car {
 
   setDoors(k: number) {
     for (const side of ['l', 'r'] as const) this.parts[`door_${side}`]?.quaternion.slerpQuaternions(SHUT, OPEN[side], k * k * (3 - 2 * k))
+  }
+
+  /** Winds the window next to the driver down. 1 is open. */
+  setPane(k: number) {
+    const c = this.spec.cabin
+    if (c) this.pane.value.set(-Math.sign(c.x), c.hip[1] - 0.12, k > 0 ? 1.5 + (c.sill[0] - 1.5) * k : 9)
   }
 
   /** Lets more or less through the windows of a car with people in it. */

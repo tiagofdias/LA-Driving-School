@@ -1,10 +1,11 @@
-import { AnimationMixer, Bone, Group, LoopRepeat, MeshStandardMaterial, Object3D, Quaternion, SkinnedMesh, Sphere, Vector3, type AnimationAction } from 'three'
+import { AnimationMixer, Bone, Group, LoopRepeat, Matrix4, MeshStandardMaterial, Object3D, Quaternion, SkinnedMesh, Sphere, Vector3, type AnimationAction } from 'three'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import type { Assets, Role } from './assets'
 import type { Cabin } from '../fleet'
 import { pick, seeded } from './build'
 import { BLOCK_X, BLOCK_Z, broken, COLS, floorAt, MID_AVENUE, MID_STREET, onRoad, ROWS, SCHOOL, walkSign, type P2 } from './map'
 import { world } from './materials'
+import type { Nausea } from './sick'
 import type { Obstacle } from './traffic'
 
 const turnTo = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a))
@@ -48,7 +49,12 @@ export class Person {
   y: number | null = null
   standIn = false
   /** Set for people in a car. */
-  ride: { cabin: Cabin; driving: boolean; steer: number; look: number } | null = null
+  ride: { cabin: Cabin; driving: boolean; steer: number; look: number; sick?: Nausea } | null = null
+  /** Where the mouth of someone leaning out of a window is, and which way it points. */
+  readonly mouth = new Vector3()
+  readonly facing = new Vector3()
+  /** How far the body has moved out of its seat. */
+  readonly shift = new Vector3()
   private readonly bones: Record<string, Bone> = {}
   private readonly still: [Bone, Quaternion][] = []
   private readonly mixer: AnimationMixer
@@ -110,20 +116,23 @@ export class Person {
     this.mixer.update(dt)
     this.sync(this.ride ? 1 : Math.min(1, dt * 12))
     this.object.scale.setScalar(this.ride ? SEATED : 1)
+    if (!this.ride?.sick) this.shift.set(0, 0, 0)
     if (this.ride) this.sitIn(this.ride)
   }
 
   /** Fits the pose of a chair to a car: leaning back, legs in the footwell, hands on the wheel. */
-  private sitIn({ cabin, driving, steer, look }: NonNullable<Person['ride']>) {
+  private sitIn({ cabin, driving, steer, look, sick }: NonNullable<Person['ride']>) {
     const b = this.bones, { object } = this, 
       // Heights and distances as the model sees them
       high = (y: number) => HIP + (y - cabin.hip[0]) / SEATED, ankle = high(cabin.floor + 0.1)
-    for (const n of ['Spine', 'Neck', 'Head', 'L_UpperArm', 'L_Forearm', 'L_Hand', 'R_UpperArm', 'R_Forearm', 'R_Hand', 'L_Thigh', 'L_Calf', 'R_Thigh', 'R_Calf']) if (b[n]) this.still.push([b[n], b[n].quaternion.clone()])
+    for (const n of ['Spine', 'Spine1', 'Neck', 'Head', 'L_UpperArm', 'L_Forearm', 'L_Hand', 'R_UpperArm', 'R_Forearm', 'R_Hand', 'L_Thigh', 'L_Calf', 'R_Thigh', 'R_Calf']) if (b[n]) this.still.push([b[n], b[n].quaternion.clone()])
+    if (sick) object.position.sub(this.shift)
     object.updateMatrixWorld(true)
-    const right = new Vector3(1, 0, 0).applyQuaternion(object.quaternion), up = new Vector3(0, 1, 0), at = (x: number, y: number, z: number) => object.localToWorld(new Vector3(x, y, z)), dir = (x: number, y: number, z: number) => new Vector3(x, y, z).applyQuaternion(object.quaternion)
-    turn(b.Spine, new Quaternion().setFromAxisAngle(right, cabin.lean - 0.12))
-    turn(b.Neck, new Quaternion().setFromAxisAngle(right, -(cabin.lean - 0.12) * 0.8))
-    turn(b.Head, new Quaternion().setFromAxisAngle(up, look))
+    const right = new Vector3(1, 0, 0).applyQuaternion(object.quaternion), up = new Vector3(0, 1, 0), at = (x: number, y: number, z: number) => object.localToWorld(new Vector3(x, y, z)), dir = (x: number, y: number, z: number) => new Vector3(x, y, z).applyQuaternion(object.quaternion), upright = 1 - (sick?.out ?? 0)
+    turn(b.Spine, new Quaternion().setFromAxisAngle(right, (cabin.lean - 0.12) * upright))
+    turn(b.Neck, new Quaternion().setFromAxisAngle(right, -(cabin.lean - 0.12) * 0.8 * upright))
+    turn(b.Head, new Quaternion().setFromAxisAngle(up, look * upright))
+    if (sick) this.leanOut(cabin, sick, right, up, at, high)
     // Knees slightly bent, however high the seat is
     const drop = HIP - ankle, ahead = Math.sqrt(Math.max(0.1, 0.73 ** 2 - drop * drop))
     for (const [n, s] of [['L', -1], ['R', 1]] as const) {
@@ -135,9 +144,37 @@ export class Person {
       turn(b[`${n}_Hand`], new Quaternion().setFromAxisAngle(right, -0.8))
     }
   }
+  /** Turns to the window, puts both hands on the edge of the door and hangs the head out. */
+  private leanOut(cabin: Cabin, { out, gag, heave }: Nausea, right: Vector3, up: Vector3, at: (x: number, y: number, z: number) => Vector3, high: (y: number) => number) {
+    const b = this.bones, { object } = this, s = -Math.sign(cabin.x), side = (x: number) => (s * (x - Math.abs(cabin.x))) / SEATED, [sill, door] = cabin.sill
+    // Places on the car, before the body moves away from its seat
+    const goal = at(side(door + 0.1), high(sill + 0.13 - heave * 0.03), -0.1), grip = ([['L', -1], ['R', 1]] as const).map(([n, k]): [string, Vector3] => [n, at(side(door - 0.05), high(sill + 0.05), -0.16 + k * s * 0.17)])
+    const twist = (k: number) => new Quaternion().setFromAxisAngle(up, -s * 1.3 * out * k), all = twist(1), over = right.clone().applyQuaternion(all)
+    turn(b.Spine, twist(0.5))
+    turn(b.Spine1, twist(0.5))
+    const bend = new Quaternion().setFromAxisAngle(over, -out * (0.85 + heave * 0.1) - gag * 0.22), nod = new Quaternion().setFromAxisAngle(over, -out * (0.1 + heave * 0.16) - gag * 0.15)
+    turn(b.Spine, bend)
+    turn(b.Neck, nod)
+    this.shift.copy(goal).sub(b.Head.getWorldPosition(new Vector3())).multiplyScalar(out)
+    object.position.add(this.shift)
+    object.updateMatrixWorld(true)
+    all.premultiply(bend).premultiply(nod)
+    this.facing.set(0, -0.12, -1).applyQuaternion(object.quaternion).applyQuaternion(all).normalize()
+    b.Head.getWorldPosition(this.mouth).addScaledVector(this.facing, 0.115).add(new Vector3(0, 0.035, 0).applyQuaternion(all))
+    const bring = (n: string, to: Vector3, k: number, pole: Vector3) => { if (k > 0.01) reach(b[`${n}_UpperArm`], b[`${n}_Forearm`], b[`${n}_Hand`], b[`${n}_Hand`].getWorldPosition(new Vector3()).lerp(to, k), pole) }
+    // The hands get there first and leave last
+    const hold = Math.min(1, out * 1.4), fingers = right.clone().multiplyScalar(s * 0.75).setY(-0.66).normalize(), palm = right.clone().multiplyScalar(-s * 0.66).setY(-0.75).normalize()
+    const edge = new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(fingers, palm, new Vector3().crossVectors(fingers, palm)))
+    for (const [n, to] of grip) {
+      bring(n, to, hold, right.clone().multiplyScalar(-s * 0.8).setY(-0.6))
+      const hand = b[`${n}_Hand`]
+      turn(hand, new Quaternion().slerp(edge.clone().multiply(hand.getWorldQuaternion(new Quaternion()).invert()), hold))
+    }
+    bring(s > 0 ? 'L' : 'R', this.mouth.clone().addScaledVector(this.facing, 0.03).setY(this.mouth.y - 0.07), gag, new Vector3(0, -1, 0))
+  }
   private sync(k: number) {
     const o = this.object, floor = this.y ?? floorAt(this.x, this.z)
-    o.position.set(this.x, o.position.y + (floor - o.position.y) * k, this.z)
+    o.position.set(this.x, o.position.y + (floor - o.position.y) * k, this.z).add(this.shift)
     o.rotation.y = this.yaw
   }
 }
@@ -345,10 +382,11 @@ export class People {
   }
 
   /** Puts someone in a seat of the visitor's car: behind the wheel, or on the other side. */
-  seat(p: Person, car: { x: number; z: number; yaw: number }, cabin: Cabin, driving: boolean, steer: number, look: number) {
+  seat(p: Person, car: { x: number; z: number; yaw: number }, cabin: Cabin, driving: boolean, steer: number, look: number, sick?: Nausea) {
     const c = Math.cos(car.yaw), s = Math.sin(car.yaw), right = driving ? cabin.x : -cabin.x, back = cabin.hip[1]
     p.y = cabin.hip[0] - HIP * SEATED
-    p.ride = { cabin, driving, steer, look }
+    p.ride = { cabin, driving, steer, look, sick }
+    if (!sick) p.shift.set(0, 0, 0)
     p.object.visible = true
     p.play('sit')
     p.place(car.x + right * c + back * s, car.z - right * s + back * c, car.yaw)

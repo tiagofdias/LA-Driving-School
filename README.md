@@ -77,6 +77,7 @@ The scripts that made the files are in `scripts`, and each one explains how to r
 | Marty and Doc | `build-travelers.mjs` | [Marty](https://sketchfab.com/3d-models/fortnite-marty-mcfly-1985-2ebb26ef9a054c3ca2ebf9328055bb9a) and [Doc](https://sketchfab.com/3d-models/fortnite-doc-brown-599ec378b0f8413b8e9b8edc8aca26c7) by Zorg_Sinister, listed as CC BY 4.0. They look copied from a game, so the uploader may not have had the right to share them |
 | Horses | `build-horses.mjs` | Bodies from [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), MIT. Movement from "Bay Horse" by [vinish.dev](https://vinish.dev/free-3d-models/), CC BY 4.0 |
 | Wood, sand and rock of the Old West | `build-west.py` | CC0 textures, named in the script |
+| The Earth, seen from the Moon | `build-earth.mjs` | [Terra-X Planet Earth in 3D](https://sketchfab.com/3d-models/terra-x-planet-earth-in-3d-b48fffecf5984478b1fb943df6ec92d1) by Arif \| 3D Assets, CC BY 4.0. Its maps, made smaller, on a plain sphere |
 | Trees | `build-trees.mjs` | [EZ-Tree](https://github.com/dgreenheck/ez-tree), MIT |
 | Facades | `build-facades.py` | Modelled and baked in Blender by the script, with wall materials and tower photos from [ambientCG](https://ambientcg.com) and photos of real rooms behind the glass from [Poly Haven](https://polyhaven.com/hdris), CC0 |
 | Shop signs, faded wall paint | `build-signs.mjs` | Lettered by the script with fonts from [Fontsource](https://fontsource.org), OFL |

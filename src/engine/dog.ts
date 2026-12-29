@@ -1,6 +1,6 @@
 import { Group, MeshStandardMaterial, Quaternion, SkinnedMesh, Sphere, Vector3, type Bone, type Object3D } from 'three'
 import { gltf } from './assets'
-import { world } from './materials'
+import { cloth } from './materials'
 import { turn } from './people'
 
 export const loadDog = async (base: string) => (await gltf.loadAsync(`${base}models/dog.glb`)).scene
@@ -30,7 +30,7 @@ export class Dog {
       if ((o as Bone).isBone) { this.bones[o.name.replace('dog_', '')] = o as Bone; this.rest.push([o as Bone, o.quaternion.clone(), o.position.clone()]) }
       const m = o as SkinnedMesh
       if (!m.isSkinnedMesh) return
-      m.material = world(new MeshStandardMaterial({ map: (m.material as MeshStandardMaterial).map, roughness: 0.75 }), 'dog', { light: 'reflectedLight.indirectDiffuse *= 0.65 + 0.35 * smoothstep(0.0, 0.7, vW.y);' })
+      m.material = cloth((m.material as MeshStandardMaterial).map, null, 0.75)
       m.castShadow = m.receiveShadow = true
       m.boundingSphere = new Sphere(new Vector3(0, 0.45, 0), 1.3)
     })

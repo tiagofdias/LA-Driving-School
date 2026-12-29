@@ -4,7 +4,7 @@ import type { Assets, Role } from './assets'
 import type { Cabin } from '../fleet'
 import { pick, seeded } from './build'
 import { BLOCK_X, BLOCK_Z, broken, COLS, floorAt, MID_AVENUE, MID_STREET, onRoad, ROWS, SCHOOL, walkSign, type P2 } from './map'
-import { world } from './materials'
+import { cloth } from './materials'
 import type { Nausea } from './sick'
 import type { Obstacle } from './traffic'
 
@@ -323,10 +323,7 @@ export class People {
       const m = o as SkinnedMesh
       if (!m.isMesh) return
       const source = m.material as MeshStandardMaterial
-      m.material = world(new MeshStandardMaterial({ map: source.map, normalMap: source.normalMap, roughness: 0.8 }), 'person', {
-        // Skin and cloth let a little light through at the edges
-        light: 'reflectedLight.indirectDiffuse *= 0.7 + 0.3 * smoothstep(0.0, 1.2, vW.y); reflectedLight.directDiffuse += diffuseColor.rgb * uSun * uSunPower * 0.05 * pow(1.0 - max(dot(N, normalize(cameraPosition - vW)), 0.0), 3.0);',
-      })
+      m.material = cloth(source.map, source.normalMap, 0.8)
       m.name = role
     })
   }

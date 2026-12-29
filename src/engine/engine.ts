@@ -9,6 +9,7 @@ import { DrillRun, DRILLS, fits, IDLE, type DrillId, type DrillState } from './d
 import { Tyres } from './effects'
 import { Dog, loadDog } from './dog'
 import { allProps } from './events'
+import { sampleProp } from './props'
 import { handset } from './surprises'
 import { Exam, QUIET, type ExamState } from './exam'
 import { GuideLine, SpaceMark } from './ground'
@@ -298,17 +299,17 @@ export class Engine {
   private async finish(coarse: boolean) {
     const { base } = this.options, { people } = this, furniture = loadProps(base)
     furniture.catch(() => {})
-    await sharpenFacades(base, this.facades, this.renderer, async () => { await this.frameEnd(); return !this.disposed }).catch((error) => console.warn('The buildings stay a little soft.', error))
+    await sharpenFacades(base, this.facades, this.renderer, async () => { await this.calm(); return !this.disposed }).catch((error) => console.warn('The buildings stay a little soft.', error))
     if (this.disposed) return
     const props = await furniture
-    await this.upload(props)
+    await this.upload(props, this.calm)
     if (this.disposed) return
     const group = this.stage.props.fill(props)
     this.stage.props.update(this.camera.position)
     await this.renderer.compileAsync(group, this.camera, this.stage.scene)
     await this.frameEnd()
     if (this.disposed) return
-    await this.draw(group)
+    await this.draw(group, this.calm)
     if (this.disposed) return
     this.stage.props.group.add(group)
     void loadMoves(base).then((m) => people.learn(m), () => {})
@@ -316,7 +317,7 @@ export class Engine {
     for (const role of CAST) {
       if (people.has(role)) continue
       const scene = await loadPerson(base, role)
-      await this.upload(scene)
+      await this.upload(scene, this.calm)
       if (this.disposed) return
       people.arrive(role, scene)
     }
@@ -347,9 +348,8 @@ export class Engine {
     for (const v of FLEET) {
       if (v.bike) continue
       if (this.disposed || this.ui.mode !== 'customs') break
-      // Not during the film on the way in
-      while (this.ui.film && !this.disposed) await this.frameEnd()
-      await this.prepare(v.id)
+      await this.calm()
+      await this.prepare(v.id, this.indoors)
     }
     this.stocked = true
   }
@@ -357,6 +357,7 @@ export class Engine {
   /** Shows everything to the graphics card once, very small. */
   private async warm(scene: Object3D) {
     const props = allProps(), hidden: Object3D[] = [], culled: Object3D[] = []
+    props.add(sampleProp())
     scene.add(props)
     this.step(1 / 60)
     this.present(1 / 60)
@@ -374,28 +375,42 @@ export class Engine {
   }
 
   private readonly frameEnd = () => new Promise((done) => requestAnimationFrame(done))
-  /** Sends the pictures of a model to the graphics card, one per frame. */
-  private async upload(root: Object3D) {
+  /** The short films at LA Customs. Nothing else may get in their way. */
+  private get filming() { return !!this.clip || (this.ui.mode === 'customs' && (this.ui.film || this.ui.veil)) }
+  /**
+   * The next moment for work in the background: not during a film at LA Customs, nor before the graphics card is done with
+   * what it got last. The processor alone cannot tell how busy the card is.
+   */
+  private readonly calm = () => this.lull(false)
+  /** The same for cars nobody has asked for yet. They only move while the visitor is in the workshop. */
+  private readonly indoors = () => this.lull(true)
+  private async lull(workshop: boolean) {
+    const held = () => this.filming || (workshop && this.ui.mode !== 'customs' && !this.ui.loading)
+    const gl = this.renderer.getContext() as WebGL2RenderingContext, done = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+    const since = performance.now(), wait = held() && this.busy > 0
+    if (wait) this.busy--
+    do await this.frameEnd()
+    while (!this.disposed && (held() || (done && performance.now() - since < 400 && gl.getSyncParameter(done, gl.SYNC_STATUS) !== gl.SIGNALED)))
+    if (wait) this.busy++
+    gl.deleteSync(done)
+  }
+  /** Sends the pictures of a model to the graphics card, one at a time. */
+  private async upload(root: Object3D, pause = this.frameEnd as () => Promise<unknown>) {
     const textures = new Set<Texture>()
     root.traverse((o) => { const m = (o as Mesh).material; if (m) for (const one of [m].flat()) for (const v of Object.values(one)) if ((v as Texture | null)?.isTexture) textures.add(v as Texture) })
-    for (const t of textures) { if (this.disposed) return; await this.frameEnd(); this.renderer.initTexture(t) }
+    for (const t of textures) { if (this.disposed) return; await pause(); this.renderer.initTexture(t) }
   }
   private readonly prepared = new Map<VehicleId, Promise<Car | null>>()
   /** A vehicle that can be shown without a hitch: loaded, compiled, and drawn once in a corner of a few pixels. */
-  private prepare(id: VehicleId) {
+  private prepare(id: VehicleId, pause = this.calm) {
     let job = this.prepared.get(id)
     if (!job) {
       job = this.working(this.load(id).then(async (car) => {
         if (car === this.car) return car
         car.setBuild(this.ui.build)
-        await this.upload(car.group)
+        await this.upload(car.group, pause)
         await this.renderer.compileAsync(car.group, this.camera, this.stage.scene)
-        // Painted rims use another shader than the ones it came with
-        for (const rims of ['#ffffff', STOCK.rims, this.ui.build.rims]) {
-          if (this.disposed) break
-          car.setBuild({ ...this.ui.build, rims })
-          await this.draw(car.group)
-        }
+        await this.draw(car.group, pause)
         car.setBuild(this.ui.build)
         return car
       })).catch(() => { this.prepared.delete(id); return null })
@@ -414,12 +429,12 @@ export class Engine {
   }
   /** Draws every part once in a corner, as many per frame as there is time for. Parts seen before in the same dress are skipped. */
   private readonly drawn = new WeakMap<Object3D, unknown>()
-  private async draw(thing: Object3D) {
+  private async draw(thing: Object3D, pause = this.frameEnd as () => Promise<unknown>) {
     const parts: Object3D[] = []
     thing.traverse((o) => { if (((o as Mesh).isMesh || (o as Sprite).isSprite) && this.drawn.get(o) !== (o as Mesh).material) parts.push(o) })
     let start = -1e9
     for (const o of parts) {
-      if (performance.now() - start > SPARE) { await this.frameEnd(); start = performance.now() }
+      if (performance.now() - start > SPARE) { await pause(); start = performance.now() }
       if (this.disposed) return
       // Its children have their own turn
       const { parent, children } = o, at = parent?.children.indexOf(o) ?? -1

@@ -1,14 +1,14 @@
 import {
   AdditiveBlending, BoxGeometry, CanvasTexture, Color, CylinderGeometry, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, Raycaster,
-  ShaderMaterial, Sprite, SpriteMaterial, SRGBColorSpace, Vector3, type Material, type Object3D,
+  ShaderMaterial, Sprite, SpriteMaterial, SRGBColorSpace, Vector3, type IUniform, type Material, type MeshStandardMaterialParameters, type Object3D,
 } from 'three'
 import { STOCK, type Build, type Vehicle } from '../fleet'
 import { gltf } from './assets'
-import { world } from './materials'
+import { channelOf, complete, coordinates, isPlain, world } from './materials'
 import { HOLES, plateTextures } from './plate'
 import fits from './fit.json'
 
-const FULL = 1e4
+const FULL = 1e4, WHOLE = { value: FULL }, NO_PANE = { value: new Vector3(1, 0, 9) }
 /** Scissor doors: the open pose comes from the model's own animation. */
 const SHUT = new Quaternion()
 const OPEN = { l: new Quaternion(-0.456, -0.064, 0.116, 0.88).normalize(), r: new Quaternion(-0.463, 0.117, -0.129, 0.869).normalize() }
@@ -27,6 +27,22 @@ function glowTexture() {
   return new CanvasTexture(c)
 }
 let glow: CanvasTexture | undefined
+
+/** The shader of all cars, for every material in them. */
+const paintwork = <T extends MeshStandardMaterial>(m: T, glass: boolean, cut: number, scan: IUniform, pane: IUniform): T => world(complete(m, 'clearcoat' in m ? 'paint' : 'all'), glass ? 'glass' : 'car', {
+  uniforms: { uScan: scan, uPane: pane, uCut: { value: cut } },
+  head: 'uniform float uScan, uCut; uniform vec3 uPane;',
+  albedo: `if (vW.y > uScan || diffuseColor.a < uCut) discard;${glass ? /* glsl */ `
+    if (vW.y > uPane.z) {
+      vec2 q = vW.xz - uCar.xy; float c = cos(uCar.z), s = sin(uCar.z);
+      q = vec2(c * q.x - s * q.y, s * q.x + c * q.y);
+      vec3 flat_ = normalize(cross(dFdx(vW), dFdy(vW)));
+      if (q.x * uPane.x > 0.3 && abs(q.y - uPane.y) < 0.62 && abs(c * flat_.x - s * flat_.z) > 0.55) discard;
+    }` : ''}`,
+  end: 'gl_FragColor.rgb += vec3(0.24, 0.96, 0.69) * 3.0 * smoothstep(0.05, 0.0, uScan - vW.y);',
+})
+/** For the parts that every car gets from us: the sign, the wing, the plate. */
+const own = (look: MeshStandardMaterialParameters, cut = 0) => paintwork(new MeshStandardMaterial(look), !!look.transparent, cut, WHOLE, NO_PANE)
 
 function studentSign() {
   const c = document.createElement('canvas')
@@ -47,9 +63,9 @@ function studentSign() {
   const map = new CanvasTexture(c)
   map.colorSpace = SRGBColorSpace
   map.anisotropy = 8
-  const face = new MeshStandardMaterial({ map, emissive: '#ffffff', emissiveMap: map, emissiveIntensity: 0.2, roughness: 0.5 })
+  const face = own({ map, emissive: '#ffffff', emissiveMap: map, emissiveIntensity: 0.2, roughness: 0.5 })
   const sign = new Group()
-  sign.add(new Mesh(new BoxGeometry(0.98, 0.26, 0.2).translate(0, 0.17, 0), new MeshStandardMaterial({ color: '#17181a', roughness: 0.5 })))
+  sign.add(new Mesh(new BoxGeometry(0.98, 0.26, 0.2).translate(0, 0.17, 0), own({ color: '#17181a', roughness: 0.5 })))
   sign.add(new Mesh(new PlaneGeometry(0.96, 0.24).translate(0, 0.17, 0.101), face))
   sign.add(new Mesh(new PlaneGeometry(0.96, 0.24).rotateY(Math.PI).translate(0, 0.17, -0.101), face))
   return { sign, face }
@@ -88,7 +104,7 @@ export class Car {
   private readonly model: Object3D
   private readonly rest: Record<string, number> = {}
   private readonly wing = new Group()
-  private readonly plate = new Mesh(new PlaneGeometry(0.31, 0.155), new MeshStandardMaterial({ roughness: 0.38, alphaTest: 0.5, emissive: '#fff3dc' }))
+  private readonly plate = new Mesh(new PlaneGeometry(0.31, 0.155), own({ roughness: 0.38, emissive: '#fff3dc' }, 0.5))
   private plateText = ''
   private spin = 0
   readonly wheelRadius: number
@@ -104,7 +120,7 @@ export class Car {
     this.spec = spec
     this.model = scene
     this.group.add(scene)
-    const swapped = new Map<Material, Material>()
+    const swapped = new Map<Material, Material>(), bumps = new Map<Material, [number, number]>()
     const holoMaterial = this.holoMaterial()
     scene.updateMatrixWorld(true)
     scene.traverse((o) => {
@@ -117,8 +133,12 @@ export class Car {
       }
       if (!m.isMesh) return
       const source = m.material as MeshStandardMaterial
-      if (!swapped.has(source)) swapped.set(source, this.prepare(source))
+      if (!swapped.has(source)) {
+        bumps.set(source, [channelOf(source.normalMap), channelOf(source.roughnessMap ?? source.aoMap)])
+        swapped.set(source, this.prepare(source))
+      }
       m.material = swapped.get(source)!
+      coordinates(m.geometry, bumps.get(source)![0], bumps.get(source)![1])
       const ghost = new Mesh(m.geometry, holoMaterial)
       ghost.matrixAutoUpdate = false
       ghost.matrix.copy(m.matrixWorld)
@@ -171,7 +191,7 @@ export class Car {
   /** A rear wing and a number plate, fitted to whatever shape the tail has. */
   private extras() {
     const { tail } = this.spec, body = this.parts.body, { deck, plate: [away, lean], name } = this.fit
-    const dark = new MeshPhysicalMaterial({ color: '#0d0e11', roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.1 })
+    const dark = paintwork(new MeshPhysicalMaterial({ color: '#0d0e11', roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.1 }), false, 0, WHOLE, NO_PANE)
     const blade = new Mesh(new BoxGeometry(1.72, 0.035, 0.34).rotateX(0.13).translate(0, 0.34, 0), dark)
     this.wing.add(blade)
     for (const s of [-1, 1]) {
@@ -183,7 +203,7 @@ export class Car {
     this.plate.position.set(0, this.plateY, away)
     this.plate.rotation.x = Math.atan(lean)
     this.plate.add(new Mesh(new BoxGeometry(0.3, 0.145, 0.016).translate(0, 0, -0.0095), dark))
-    const steel = new MeshStandardMaterial({ color: '#b9bdc2', roughness: 0.3, metalness: 0.9 })
+    const steel = own({ color: '#b9bdc2', roughness: 0.3, metalness: 0.9 })
     for (const [px, py] of HOLES) this.plate.add(new Mesh(new CylinderGeometry(0.0052, 0.006, 0.003, 14).rotateX(Math.PI / 2).translate((px / 1024 - 0.5) * 0.31, (0.5 - py / 512) * 0.155, 0.0015), steel))
     if (this.spec.id === 'centenario') this.rename(name, body)
     // Both ride with the body when the suspension changes
@@ -225,7 +245,7 @@ export class Car {
     g.fillText('CENTENARIO', 525, 78)
     const map = new CanvasTexture(c)
     map.anisotropy = 8
-    const badge = new Mesh(new PlaneGeometry(0.42, 0.0394), new MeshStandardMaterial({ color: '#17181b', alphaMap: map, transparent: true, depthWrite: false, roughness: 0.3, metalness: 0.6, polygonOffset: true, polygonOffsetFactor: -2 }))
+    const badge = new Mesh(new PlaneGeometry(0.42, 0.0394), own({ color: '#17181b', map, transparent: true, depthWrite: false, roughness: 0.3, metalness: 0.6, polygonOffset: true, polygonOffsetFactor: -2 }))
     badge.position.set(0, 0.7, z + 0.006)
     body.updateWorldMatrix(true, false)
     body.attach(badge)
@@ -256,18 +276,11 @@ export class Car {
     m.envMapIntensity = 1
     // Only what is made of glass can be wound down
     const glass = m.transparent
-    return world(m, glass ? 'glass' : 'car', {
-      uniforms: { uScan: this.scan, uPane: this.pane },
-      head: 'uniform float uScan; uniform vec3 uPane;',
-      albedo: `if (vW.y > uScan) discard;${glass ? /* glsl */ `
-        if (vW.y > uPane.z) {
-          vec2 q = vW.xz - uCar.xy; float c = cos(uCar.z), s = sin(uCar.z);
-          q = vec2(c * q.x - s * q.y, s * q.x + c * q.y);
-          vec3 flat_ = normalize(cross(dFdx(vW), dFdy(vW)));
-          if (q.x * uPane.x > 0.3 && abs(q.y - uPane.y) < 0.62 && abs(c * flat_.x - s * flat_.z) > 0.55) discard;
-        }` : ''}`,
-      end: 'gl_FragColor.rgb += vec3(0.24, 0.96, 0.69) * 3.0 * smoothstep(0.05, 0.0, uScan - vW.y);',
-    })
+    const cut = m.alphaTest
+    m.alphaTest = 0
+    paintwork(m, glass, cut, this.scan, this.pane)
+    if (m.userData.map !== undefined) m.userData.map = m.map
+    return m
   }
 
   private holoMaterial() {
@@ -306,8 +319,8 @@ export class Car {
     for (const t of this.trim) t.color.set(b.paint)
     if (this.spec.paintable) for (const r of this.rims) {
       // The dark weave only suits dark rims. Any other color needs a plain surface to show.
-      const map = b.rims === STOCK.rims ? r.userData.map : null
-      if (r.map !== map) { r.map = map; r.needsUpdate = true }
+      r.map = b.rims === STOCK.rims ? r.userData.map : null
+      complete(r)
       r.color.set(b.rims)
       r.metalness = b.rims === '#f2f2f0' ? 0.1 : 0.75
       r.roughness = 0.28
@@ -320,11 +333,10 @@ export class Car {
     if (b.plate !== this.plateText) {
       this.plateText = b.plate
       const m = this.plate.material
-      m.map?.dispose()
-      m.normalMap?.dispose()
+      for (const t of [m.map, m.normalMap]) if (!isPlain(t)) t?.dispose()
       Object.assign(m, plateTextures(b.plate))
       m.emissiveMap = m.map
-      m.needsUpdate = true
+      complete(m)
     }
     this.plate.visible = this.spec.paintable
   }

@@ -1,4 +1,4 @@
-import { MeshStandardMaterial, ShaderChunk, type IUniform, type Material, type WebGLProgramParametersWithUniforms } from 'three'
+import { DataTexture, DoubleSide, MeshStandardMaterial, ShaderChunk, SRGBColorSpace, type BufferGeometry, type IUniform, type Material, type Texture, type WebGLProgramParametersWithUniforms } from 'three'
 import { COMMON, FAR_SHADOW, LAMPS, shared } from './shared'
 
 export interface Patch {
@@ -30,7 +30,7 @@ const LIGHTS = ShaderChunk.lights_fragment_begin.replace(/getShadow\( directiona
 /** Puts a three.js material into the city: same air, same street lamps, plus whatever the patch adds. */
 export function world<T extends Material>(material: T, key: string, patch: Patch = {}): T {
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
-    Object.assign(shader.uniforms, shared, patch.uniforms)
+    Object.assign(shader.uniforms, shared, patch.uniforms, { uAir: { value: patch.air ?? 1 } })
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${COMMON}\nvarying vec3 vW;\n${patch.both ?? ''}\n${patch.vertexHead ?? ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${patch.vertex ?? ''}`)
@@ -46,7 +46,7 @@ export function world<T extends Material>(material: T, key: string, patch: Patch
           gl_Position = projectionMatrix * viewMatrix * vec4(vW + sway * vec3(sin(uTime * 6.3 + vW.z * 0.05), 0.0, 0.7 * cos(uTime * 5.1 + vW.x * 0.06)), 1.0);
         }`)
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${COMMON}\n${LAMPS}\nvarying vec3 vW;\n${patch.both ?? ''}\n${patch.head ?? ''}`)
+      .replace('#include <common>', `#include <common>\n${COMMON}\n${LAMPS}\nuniform float uAir;\nvarying vec3 vW;\n${patch.both ?? ''}\n${patch.head ?? ''}`)
       .replace('#include <map_fragment>', `#include <map_fragment>\n${patch.albedo ?? ''}`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${patch.surface ?? ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\nvec3 N = inverseTransformDirection(normal, viewMatrix);\n${patch.normal ?? ''}`)
@@ -57,11 +57,59 @@ export function world<T extends Material>(material: T, key: string, patch: Patch
         reflectedLight.indirectDiffuse *= warmed(vec3(1.16, 1.0, 0.82));
         ${patch.dry ? '' : 'reflectedLight.directDiffuse += diffuseColor.rgb * lampLight(vW, N);'}
         ${patch.light ?? ''}`)
-      .replace('#include <opaque_fragment>', `#include <opaque_fragment>\n${patch.end ?? ''}\ngl_FragColor.rgb = haze(gl_FragColor.rgb, mix(cameraPosition, vW, ${(patch.air ?? 1).toFixed(3)}));`)
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>\n${patch.end ?? ''}\ngl_FragColor.rgb = haze(gl_FragColor.rgb, mix(cameraPosition, vW, uAir));`)
   }
   material.customProgramCacheKey = () => key
   return material
 }
+
+const plain = (r: number, g: number, b: number, color = false) => {
+  const t = new DataTexture(new Uint8Array([r, g, b, 255]), 1, 1)
+  if (color) t.colorSpace = SRGBColorSpace
+  t.needsUpdate = true
+  return t
+}
+/** Stand-ins for the pictures that a model came without. */
+const WHITE = plain(255, 255, 255, true), FULL = plain(255, 255, 255), FLAT = plain(128, 128, 255), FLAT_ = plain(128, 128, 255)
+/** Which coordinates a picture asked for in the file. Several materials may share it, so the answer is kept. */
+export const channelOf = (t: Texture | null): number => (t ? (t.userData.asked ??= t.channel) as number : 0)
+export const isPlain = (t: Texture | null) => t === WHITE || t === FULL || t === FLAT
+
+/**
+ * Every new combination of pictures would be another shader, and building one stops the picture for a moment, for up to a
+ * second on Windows. With stand-ins for what is missing, all cars share a few that are built before the first drive.
+ */
+export function complete<T extends MeshStandardMaterial>(m: T, kinds: 'all' | 'paint' = 'all'): T {
+  m.map ??= WHITE
+  m.normalMap ??= FLAT
+  // Each kind of picture always uses the same set of coordinates, see `coordinates`
+  if (m.normalMap !== FLAT) m.normalMap.channel = 1
+  if (kinds === 'all') {
+    m.roughnessMap ??= FULL
+    m.metalnessMap ??= FULL
+    m.aoMap ??= FULL
+    m.emissiveMap ??= WHITE
+    for (const t of [m.roughnessMap, m.metalnessMap, m.aoMap]) if (t !== FULL) t.channel = 2
+  }
+  m.side = DoubleSide
+  return m
+}
+FLAT.channel = 1
+FULL.channel = 2
+/** Gives a shape one set of coordinates for colors, one for bumps and one for gloss. Mostly they are the same numbers. */
+export function coordinates(g: BufferGeometry, bumps: number, gloss: number) {
+  if (g.userData.sorted) return
+  g.userData.sorted = true
+  const [uv, uv1, uv2] = ['uv', 'uv1', 'uv2'].map((n) => g.getAttribute(n)), of = (n: number) => [uv, uv1, uv2][n] ?? uv
+  if (!uv) return
+  g.setAttribute('uv1', of(bumps))
+  g.setAttribute('uv2', of(gloss))
+}
+
+/** Skin, cloth and fur let a little light through at the edges. */
+export const cloth = (map: Texture | null, normalMap: Texture | null, roughness: number) => world(new MeshStandardMaterial({ map: map ?? WHITE, normalMap: normalMap ?? FLAT_, roughness }), 'person', {
+  light: 'reflectedLight.indirectDiffuse *= 0.7 + 0.3 * smoothstep(0.0, 1.2, vW.y); reflectedLight.directDiffuse += diffuseColor.rgb * uSun * uSunPower * 0.05 * pow(1.0 - max(dot(N, normalize(cameraPosition - vW)), 0.0), 3.0);',
+})
 
 /**
  * Everything built from simple shapes: rooms, street furniture, cornices. Color, glow and "indoors" come with each corner.

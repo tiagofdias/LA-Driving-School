@@ -116,6 +116,7 @@ export function fitText(c: CanvasRenderingContext2D, text: string, x: number, y:
 }
 
 /** A printed surface outdoors. `lit` is how brightly it shines once the lamps are on. */
-export const printed = (map: Texture, lit: number) => world(new MeshStandardMaterial({ map, roughness: 0.55 }), `printed${lit}`, {
-  light: `totalEmissiveRadiance += diffuseColor.rgb * ${lit.toFixed(2)} * uNight;`,
+export const printed = (map: Texture, lit: number) => world(new MeshStandardMaterial({ map, roughness: 0.55 }), 'printed', {
+  uniforms: { uLit: { value: lit } }, head: 'uniform float uLit;',
+  light: 'totalEmissiveRadiance += diffuseColor.rgb * uLit * uNight;',
 })

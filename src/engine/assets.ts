@@ -7,6 +7,9 @@ import { FIRST_CAST } from './first'
 import { shared, tiled } from './shared'
 import type { TreeModel } from './street'
 
+// Unpacking models happens on other processor cores
+// eslint-disable-next-line react-hooks/rules-of-hooks -- not a hook, only named like one
+MeshoptDecoder.useWorkers(2)
 export const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
 
 export interface TrafficModel { name: string; geometry: BufferGeometry; /** The same car with few triangles. */ far: BufferGeometry; map: Texture | null }

@@ -193,4 +193,4 @@ export interface Build {
   sign: boolean
   plate: string
 }
-export const STOCK: Build = { paint: PAINTS[0].hex, finish: 'Gloss', rims: RIMS[0].hex, glow: '', wing: false, height: 'Stock', sign: true, plate: 'LA DRIVE' }
+export const STOCK: Build = { paint: PAINTS[0].hex, finish: 'Gloss', rims: RIMS[0].hex, glow: '', wing: false, height: 'Stock', sign: true, plate: '8LAD213' }

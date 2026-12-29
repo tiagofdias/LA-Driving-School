@@ -1,10 +1,11 @@
 import {
-  AdditiveBlending, BoxGeometry, CanvasTexture, Color, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, Raycaster,
+  AdditiveBlending, BoxGeometry, CanvasTexture, Color, CylinderGeometry, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, Raycaster,
   ShaderMaterial, Sprite, SpriteMaterial, SRGBColorSpace, Vector3, type Material, type Object3D,
 } from 'three'
 import { STOCK, type Build, type Vehicle } from '../fleet'
 import { gltf } from './assets'
 import { world } from './materials'
+import { HOLES, plateTextures } from './plate'
 
 const FULL = 3
 /** Scissor doors: the open pose comes from the model's own animation. */
@@ -53,31 +54,6 @@ function studentSign() {
   return { sign, face }
 }
 
-/** A California plate: white, dark blue letters, red script on top. */
-function plateTexture(text: string) {
-  const c = document.createElement('canvas')
-  c.width = 512
-  c.height = 256
-  const g = c.getContext('2d')!
-  g.fillStyle = '#f4f5f2'
-  g.fillRect(0, 0, 512, 256)
-  g.strokeStyle = '#c9ccd2'
-  g.lineWidth = 10
-  g.strokeRect(5, 5, 502, 246)
-  g.textAlign = 'center'
-  g.fillStyle = '#c3262f'
-  g.font = '700 44px "Overpass Variable", sans-serif'
-  g.fillText('California', 256, 58)
-  g.fillStyle = '#1c2c5e'
-  let size = 138
-  do g.font = `800 ${size}px "Overpass Variable", sans-serif`
-  while (g.measureText(text).width > 460 && (size -= 4) > 20)
-  g.fillText(text, 256, 196)
-  const map = new CanvasTexture(c)
-  map.colorSpace = SRGBColorSpace
-  return map
-}
-
 export class Car {
   readonly group = new Group()
   readonly spec: Vehicle
@@ -99,7 +75,7 @@ export class Car {
   private readonly model: Object3D
   private readonly rest: Record<string, number> = {}
   private readonly wing = new Group()
-  private readonly plate = new Mesh(new PlaneGeometry(0.31, 0.155), new MeshStandardMaterial({ roughness: 0.5 }))
+  private readonly plate = new Mesh(new PlaneGeometry(0.31, 0.155), new MeshStandardMaterial({ roughness: 0.38, alphaTest: 0.5 }))
   private plateText = ''
   private spin = 0
   readonly wheelRadius: number
@@ -188,7 +164,9 @@ export class Car {
     const row = (h: number) => Math.max(...spots.filter((p) => p.h === h).map((p) => p.z)), lean = Math.max(-0.35, Math.min(0.35, (row(0.08) - row(-0.08)) / 0.16))
     this.plate.position.set(0, y, Math.max(...spots.map((p) => p.z - p.h * lean)) + 0.02)
     this.plate.rotation.x = Math.atan(lean)
-    this.plate.add(new Mesh(new BoxGeometry(0.33, 0.175, 0.016).translate(0, 0, -0.0095), dark))
+    this.plate.add(new Mesh(new BoxGeometry(0.3, 0.145, 0.016).translate(0, 0, -0.0095), dark))
+    const steel = new MeshStandardMaterial({ color: '#b9bdc2', roughness: 0.3, metalness: 0.9 })
+    for (const [px, py] of HOLES) this.plate.add(new Mesh(new CylinderGeometry(0.0052, 0.006, 0.003, 14).rotateX(Math.PI / 2).translate((px / 1024 - 0.5) * 0.31, (0.5 - py / 512) * 0.155, 0.0015), steel))
     if (this.spec.id === 'centenario') this.rename(hit(0.7), body)
     // Both ride with the body when the suspension changes
     body.updateWorldMatrix(true, false)
@@ -298,7 +276,8 @@ export class Car {
       this.plateText = b.plate
       const m = this.plate.material
       m.map?.dispose()
-      m.map = plateTexture(b.plate || ' ')
+      m.normalMap?.dispose()
+      Object.assign(m, plateTextures(b.plate))
       m.needsUpdate = true
     }
     this.plate.visible = this.spec.paintable

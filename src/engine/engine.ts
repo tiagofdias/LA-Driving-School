@@ -27,6 +27,8 @@ import { Meter } from './meter'
 import { Quake } from './quake'
 import { Snore } from './doze'
 import { Donut } from './donut'
+import type { Adventure, Host, Now } from './adventure'
+import { Ufo } from './ufo'
 import { Traffic } from './traffic'
 
 /** The way the street runs that a car stands on, in the direction the car faces. */
@@ -81,6 +83,8 @@ export interface Ui {
   egg: Found | null
   /** Which time the visitor is in. */
   era: Where
+  /** What to do now, in the middle of a story. */
+  hint: string | null
 }
 export interface EngineOptions {
   canvas: HTMLCanvasElement
@@ -133,6 +137,9 @@ export class Engine {
   private readonly quake = new Quake()
   private readonly snore = new Snore()
   private donut!: Donut
+  private readonly stories: Adventure[] = [new Ufo()]
+  /** The one that is going on. */
+  private story: Adventure | null = null
   /** How flat the visitor's car is, and how fast that changes. It springs back. */
   private squash = { k: 0, v: 0, held: 0 }
   /** Seconds that the horn still sounds. */
@@ -144,7 +151,7 @@ export class Engine {
 
   private readonly ui: Ui = {
     mode: 'drive', intro: true, veil: false, film: false, prompt: null, view: 'chase', vehicle: 'centenario', loading: true, build: { ...STOCK }, doors: false, look: 0, blink: 0,
-    drill: { ...IDLE }, exam: QUIET, waypoint: null, egg: null, era: 'now',
+    drill: { ...IDLE }, exam: QUIET, waypoint: null, egg: null, era: 'now', hint: null,
   }
 
   private time = 0
@@ -256,7 +263,7 @@ export class Engine {
     this.mark = new SpaceMark(this.stage.ground)
     const { scene } = this.stage
     this.traffic.seen = (x, z) => { this.ball.center.set(x, 0.7, z); return this.frustum.intersectsSphere(this.ball) }
-    scene.add(this.traffic.group, this.people.group, this.tyres.group, this.cones.mesh, this.line.mesh, this.mark.group, this.exam.props, this.eggs.group, this.sick.group, this.quake.group, this.snore.group, this.donut.shade, this.times.fx.group)
+    scene.add(this.traffic.group, this.people.group, this.tyres.group, this.cones.mesh, this.line.mesh, this.mark.group, this.exam.props, this.eggs.group, this.sick.group, this.quake.group, this.snore.group, this.donut.shade, this.times.fx.group, ...this.stories.map((s) => s.group))
     car.setBuild(this.ui.build)
     scene.add(car.group)
     this.car = car
@@ -524,6 +531,35 @@ export class Engine {
     this.roll(99)
     this.emit({ prompt: null, view: 'chase', blink: 0, egg: null })
   }
+  /** What a story may do with the rest of the game. */
+  private readonly host: Host = ((e) => ({
+    drive: e.drive,
+    film: (on) => { e.held.clear(); e.orbit.yaw = e.orbit.pitch = 0; if (on) { e.roll(99); e.emit({ prompt: null, view: 'chase', blink: 0, egg: null }) } else { e.reel = 0; e.camYaw = e.drive.pose.yaw; e.blend = 1; e.emit({ film: false }) } },
+    tell: (title, text, seconds = 7) => { e.eggLeft = seconds; e.emit({ egg: { title, text } }) },
+    hint: (hint) => { if (hint !== e.ui.hint) e.emit({ hint }) },
+    fade: (jump) => { const { story } = e; e.behind(() => { if (e.story === story) jump() }, false, true, true) },
+    shake: (force) => { e.shake = Math.max(e.shake, force) },
+    bang: (force) => { e.hitNow = Math.max(e.hitNow, force) },
+    evacuate: () => { e.traffic.evacuate(); e.setWaypoint(null) },
+    travel: (era, start) => e.times.visit(era, start),
+    over: () => e.endStory(),
+  } satisfies Host))(this)
+  private narrate(dt: number, hit: Impact | null) {
+    const { held } = this, now: Now = { time: this.time, blink: this.ui.blink, hit, gas: held.has('gas'), brake: held.has('brake'), left: held.has('left'), right: held.has('right'), hand: held.has('hand'), veil: this.ui.veil }
+    if (this.story) this.story.update(dt, now, this.host)
+    else if (this.free && this.ui.mode === 'drive') for (const s of this.stories) if (s.watch(dt, this.drive, now, this.stage.light.night)) { this.story = s; s.begin(this.host); break }
+  }
+  private endStory() {
+    if (!this.story) return
+    this.story.reset()
+    this.story = null
+    this.reel = 0
+    this.camYaw = this.drive.pose.yaw
+    this.blend = 1
+    this.boom = 1
+    this.emit({ hint: null, film: false })
+  }
+
   /** What the doughnut does on its way through town. */
   private runaway(dt: number, hit: Impact | null) {
     const { donut, squash } = this, d = this.drive
@@ -580,7 +616,7 @@ export class Engine {
   }
   /** Driving or walking about with nothing else going on. */
   private get free() { return this.idle && !this.times.era && !this.times.trip }
-  private get idle() { return !this.quake.phase && this.donut.phase !== 'loose' && !this.ui.intro && !this.ui.veil && !this.ui.film && this.ui.mode !== 'customs' && !this.exam.state.active && !this.exam.state.report && !this.drill.state.id }
+  private get idle() { return !this.story && !this.quake.phase && this.donut.phase !== 'loose' && !this.ui.intro && !this.ui.veil && !this.ui.film && this.ui.mode !== 'customs' && !this.exam.state.active && !this.exam.state.report && !this.drill.state.id }
   private reveal(egg: Found, trick?: Trick) {
     this.eggLeft = 7
     this.emit({ egg })
@@ -608,7 +644,7 @@ export class Engine {
   /** Whatever the prompt says. */
   act() {
     const { mode, prompt } = this.ui
-    if (this.ui.veil || this.clip || this.times.era || this.times.trip || this.quake.phase) return
+    if (this.ui.veil || this.clip || this.times.era || this.times.trip || this.quake.phase || this.story) return
     if (prompt) {
       if (prompt.id === 'out') return this.getOut()
       if (prompt.id === 'in') return this.getIn()
@@ -711,12 +747,13 @@ export class Engine {
   }
 
   /** Runs a jump cut behind a fade. With `arrive` the camera then comes down to the car in one long move, or makes the move it is given. */
-  private behind(jump: () => void, arrive: boolean | (() => void) = true, stay = false) {
+  private behind(jump: () => void, arrive: boolean | (() => void) = true, stay = false, told = false) {
     if (this.ui.veil) return
     this.emit({ veil: true })
     setTimeout(() => {
       if (this.disposed) return
       this.held.clear()
+      if (!told) this.endStory()
       if (!stay) this.times.home()
       if (this.quake.phase) { this.quake.mend(); this.people.panic = false }
       this.donut.home()
@@ -1109,7 +1146,7 @@ export class Engine {
     if (drive && (this.drill.state.id === 'parallel' || this.exam.maneuvering || this.forward < 4) && onRoad(pose.x, pose.z)) {
       traffic.makeRoom(pose, streetYaw(pose))
       if (this.exam.turning) traffic.makeRoom(pose, streetYaw(pose) + Math.PI, false, true)
-    } else if (!this.quake.phase) traffic.giveBack(pose)
+    } else if (!this.quake.phase && !this.story) traffic.giveBack(pose)
   }
 
   private simulate(dt: number) {
@@ -1129,12 +1166,12 @@ export class Engine {
     } else if (this.clip) this.playClip(this.clip, dt)
     else if (mode === 'drive') {
       const throttle = (h.has('gas') ? 1 : 0) - (h.has('brake') ? 1 : 0), steer = (h.has('left') ? 1 : 0) - (h.has('right') ? 1 : 0)
-      const halt = this.paused || this.ui.veil || this.ui.intro || this.drill.state.done || report || this.exam.boarding || this.exam.ill !== null || this.quake.holds || this.donut.holds
+      const halt = this.paused || this.ui.veil || this.ui.intro || this.drill.state.done || report || this.exam.boarding || this.exam.ill !== null || this.quake.holds || this.donut.holds || !!this.story?.holds
       // Someone who walks into a standing car does not push it away
       const folk = Math.abs(d.speed) < 0.2 ? [] : this.folk.filter((p) => Math.abs(p.x - d.pose.x) < 5 && Math.abs(p.z - d.pose.z) < 5).map((p): P2[] => [[p.x - 0.25, p.z - 0.25], [p.x + 0.25, p.z - 0.25], [p.x + 0.25, p.z + 0.25], [p.x - 0.25, p.z + 0.25]])
       const v = d.speed
       // A key is either up or down. During the exam it presses the pedal only halfway, or 35 would be gone in two seconds.
-      const hit: Impact | null = d.step(dt, halt ? { throttle: Math.abs(d.speed) > 0.6 ? -Math.sign(d.speed) : 0, steer: 0, hand: true } : { throttle: throttle > 0 && this.exam.state.active && !this.careful ? 0.6 : throttle, steer, hand: h.has('hand') }, era?.ground ?? [], era?.close ?? this.traffic.boxes, folk, this.careful && Math.abs(d.speed) < 3.2)
+      const hit: Impact | null = this.story?.own ? null : d.step(dt, halt ? { throttle: Math.abs(d.speed) > 0.6 ? -Math.sign(d.speed) : 0, steer: 0, hand: true } : { throttle: throttle > 0 && this.exam.state.active && !this.careful ? 0.6 : throttle, steer, hand: h.has('hand') }, era?.ground ?? [], era?.close ?? (this.story ? [...this.traffic.boxes, ...this.story.boxes] : this.traffic.boxes), folk, this.careful && Math.abs(d.speed) < 3.2)
       if (hit?.what === 'car') this.traffic.bump(d.pose)
       if (hit) { this.shake = Math.min(1, hit.speed / 6); this.hitNow = Math.max(this.hitNow, hit.speed) }
       this.coneHits = this.cones.update(dt, d.pose, v)
@@ -1145,10 +1182,11 @@ export class Engine {
       this.feelSick(dt)
       this.tremble(dt)
       this.runaway(dt, hit)
+      this.narrate(dt, hit)
       if (this.exam.move && !this.ui.veil && !this.paused) this.moveExam(this.exam.move)
       times.drive(dt, d.pose, d.speed, !!this.car?.spec.time && !halt && this.idle && !this.party)
       if (times.trip) { this.held.clear(); this.reel = 99; this.hurry = 1; this.orbit.yaw = this.orbit.pitch = 0; this.traffic.clear(d.pose.x, d.pose.z, 0, 45); this.emit({ film: true, prompt: null, view: 'chase', blink: 0 }) }
-      if (!halt && !era && !times.trip && !this.quake.phase && !this.exam.yard && inside(CUSTOMS.apron, d.pose.x, d.pose.z) && d.pose.x > 14 && -Math.sin(d.pose.yaw) * d.speed > 0.4) this.rollIn()
+      if (!halt && !era && !times.trip && !this.quake.phase && !this.story && !this.exam.yard && inside(CUSTOMS.apron, d.pose.x, d.pose.z) && d.pose.x > 14 && -Math.sin(d.pose.yaw) * d.speed > 0.4) this.rollIn()
     }
     this.travel += d.speed * dt
     const hard = h.has('gas') && d.speed > 0 && d.speed < 5 && mode === 'drive' && !this.careful
@@ -1228,7 +1266,7 @@ export class Engine {
     this.bands.clear()
     for (const o of this.offstage.splice(0)) o.visible = true
     const d = this.drive, { pose } = d, { mode } = this.ui, car = this.car, { stage } = this
-    const prompt = this.times.era || this.times.trip || this.quake.phase ? null : this.findPrompt()
+    const prompt = this.times.era || this.times.trip || this.quake.phase || this.story ? null : this.findPrompt()
     if (prompt?.id !== this.ui.prompt?.id) this.emit({ prompt })
 
     const indoors = inside(CUSTOMS.hall, pose.x, pose.z) && mode !== 'walk'
@@ -1249,7 +1287,9 @@ export class Engine {
     if (car) {
       car.group.position.set(pose.x, d.onCurb ? 0.05 * Math.abs(Math.sin(this.travel * 1.3)) + 0.05 : 0, pose.z)
       const { fall } = this.quake
-      car.group.rotation.set(-fall * fall * 0.95, pose.yaw, fall * 0.35, 'YXZ')
+      const { story } = this, up = story?.y ?? 0
+      car.group.position.y += up
+      car.group.rotation.set(-fall * fall * 0.95 + (story?.pitch ?? 0), pose.yaw, fall * 0.35 + (story?.roll ?? 0), 'YXZ')
       if (fall) car.group.position.y -= fall * fall * 9
       const flat = this.squash.k * 0.72
       car.group.scale.set(1 + flat * 0.12, 1 - flat, 1 + flat * 0.06)
@@ -1266,7 +1306,7 @@ export class Engine {
       else shared.uGlow.value.w = 0
       if (this.party) { const c = new Color().setHSL((this.time * 0.45) % 1, 1, 0.5); shared.uGlow.value.set(c.r, c.g, c.b, 1.6 + Math.sin(this.time * 13) * 0.9) }
       if (times.charge > 0.01) shared.uGlow.value.set(0.25, 0.55, 1, times.charge * (1.2 + Math.sin(this.time * 47) * 0.5) * (0.6 + 1.6 * night))
-      shared.uCar.value.set(pose.x, pose.z, pose.yaw, times.between ? 0 : lights * (1 - this.studio * 0.8))
+      shared.uCar.value.set(up > 3 ? 1e5 : pose.x, pose.z, pose.yaw, times.between ? 0 : lights * (1 - this.studio * 0.8))
     }
     this.travel = 0
     times.fx.set(pose, times.charge, times.trip?.phase === 'run' ? clamp(times.trip.t / 1.6, 0, 1) : times.trip ? 0 : clamp((times.charge - 0.8) * 2, 0, 0.4), times.trip ? 0.7 : 1)
@@ -1288,14 +1328,14 @@ export class Engine {
     if (!away) this.traffic.draw(cam.x, cam.z)
     // Shadows cover what lies in front of the camera
     this.focus.copy(this.look).sub(cam).setY(0)
-    this.focus.setLength(mode === 'drive' && !this.careful ? 27 : 8).add(cam).setY(0)
+    this.focus.setLength(mode === 'drive' && !this.careful ? 27 : 8).add(cam).setY(this.story?.y ?? 0)
     stage.update(dt, this.time, cam, this.camera.getWorldDirection(this.view), this.focus, this.studio)
     for (const b of this.bikes) b.visible = b.position.distanceToSquared(cam) < 55 * 55
 
     const mph = Math.abs(d.speed) * MPH, walking = mode === 'walk'
     const police = this.traffic.cars.find((c) => c.siren)
     this.options.events.telemetry({
-      mph, over: !away && mph > LIMIT + 4, charge: times.charge, bang: times.fx.flash, x: walking ? this.foot.x : pose.x, z: walking ? this.foot.z : pose.z, yaw: walking ? this.foot.yaw : pose.yaw,
+      mph, over: !away && mph > LIMIT + 4, charge: Math.max(times.charge, this.story?.hum ?? 0), bang: times.fx.flash, x: walking ? this.foot.x : pose.x, z: walking ? this.foot.z : pose.z, yaw: walking ? this.foot.yaw : pose.yaw,
       throttle: this.held.has('gas') && mode === 'drive' && this.ill === null ? 1 : 0, sick: this.nausea?.flow ?? 0, horn: this.horned > 0 ? 1 : 0, quake: this.quake.force, snore: this.exam.sleep > 0.6 ? Math.max(0, Math.sin(this.time * 1.9)) : 0, slip: this.slip, hit: this.hitNow, walking, blink: this.ui.blink,
       siren: police ? clamp(1 - Math.hypot(police.pose.x - pose.x, police.pose.z - pose.z) / 110, 0, 1) : 0,
       route: this.ui.waypoint && this.route.length ? this.route : null, at: this.routeAt,
@@ -1305,7 +1345,8 @@ export class Engine {
   }
 
   /** Who sits in the car. Where the windows are too dark to look in, nobody is drawn. */
-  private seats(pose: Pose, mode: Mode) {
+  private seats(ground: Pose, mode: Mode) {
+    const pose = { ...ground, y: this.story?.y ?? 0, pitch: this.story?.pitch, roll: this.story?.roll }
     const { examiner, instructor } = this.people, { nausea } = this, spec = this.car?.spec
     const cabin = this.scan >= 1 && mode !== 'customs' && !this.quake.fall && Math.abs(this.squash.k) < 0.2 ? spec?.cabin ?? (nausea && nausea.out > 0.05 ? spec?.dark : undefined) : undefined
     const { marty, doc } = this.times, crew = !!spec?.time && !!marty && !!doc, driver = crew ? marty : this.people.driver
@@ -1377,7 +1418,7 @@ export class Engine {
     const { pose, speed } = this.drive, { mode, view } = this.ui, aspect = this.width / this.height, tall = aspect < 0.85
     const cam = this.camera, o = this.orbit
     let fov: number, shift: P2 = [0, 0]
-    const shot = this.quake.shot(pose, tall) ?? this.donut.shot(tall) ?? this.times.shot(tall)
+    const shot = this.story?.shot(pose, tall) ?? this.quake.shot(pose, tall) ?? this.donut.shot(tall) ?? this.times.shot(tall)
     const above = this.careful && mode === 'drive'
     if (above !== this.wasCareful) { this.wasCareful = above; if (!this.ui.veil) this.cut(); if (!above) this.camYaw = pose.yaw }
 
@@ -1447,12 +1488,13 @@ export class Engine {
       const a = this.camYaw + o.yaw, v = Math.min(Math.abs(speed) / 38, 1), dist = (tall ? 8 : 6.1) + v * 1.3 - clamp(this.drive.pull * 0.05, -0.5, 0.5)
       const high = 2.05 + o.pitch * 7, [bx, bz] = forward(a)
       let room = 1
-      while (room > 0.3 && this.blocked(pose.x - bx * dist * room, pose.z - bz * dist * room)) room -= 0.02
+      const lift = this.story?.y ?? 0
+      while (lift < 5 && room > 0.3 && this.blocked(pose.x - bx * dist * room, pose.z - bz * dist * room)) room -= 0.02
       // Closes in quickly and backs off slowly, but always in one movement
       this.boom = this.blend === 0 || dt === 0 ? room : damp(this.boom, room, room < this.boom ? 12 : 2.5, dt)
       const k = this.boom
-      this.eye.set(pose.x - bx * dist * k, high * (0.7 + 0.3 * k), pose.z - bz * dist * k)
-      this.look.set(pose.x + bx * 3.5, 1.15 - o.pitch * 1.5, pose.z + bz * 3.5)
+      this.eye.set(pose.x - bx * dist * k, high * (0.7 + 0.3 * k) + lift, pose.z - bz * dist * k)
+      this.look.set(pose.x + bx * 3.5, 1.15 - o.pitch * 1.5 + lift, pose.z + bz * 3.5)
       fov = (tall ? 62 : 50) + v * 17
     } else {
       const seat = view === 'inside', a = pose.yaw + o.yaw, [lx, lz] = forward(a), [up, ahead] = this.car?.spec.hood ?? [1.3, 0.25]

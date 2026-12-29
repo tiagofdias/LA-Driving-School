@@ -133,6 +133,7 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
             <button type="button" className="text-button exam-end" onClick={() => run((g) => g.stopExam())}>End the exam</button>
           </div>
         )}
+        {ui?.hint && outside && !sheet && <p className="story-hint" role="status">{ui.hint}</p>}
         {ui?.drill.id && outside && <DrillPanel scene={scene} ui={ui} />}
 
         {outside && mode === 'drive' && !moved && !drill?.id && !report && (

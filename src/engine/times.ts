@@ -99,6 +99,12 @@ export class Times {
     this.fx.letter(this.era?.year ?? new Date().getFullYear(), to === 'past' ? PAST : to === 'future' ? FUTURE : new Date().getFullYear(), PLACE[to][0], [PLACE[this.where][1], PLACE[to][1]])
     if (to !== 'now') void this.load(to).catch(() => {})
   }
+  /** Any other world, without the film. */
+  visit(era: Era | null, start: Pose) {
+    this.era = era
+    this.host.swap(era, start)
+    this.host.emit({ era: this.where })
+  }
   /** Back to today at once, without the film. */
   home() {
     this.trip = null

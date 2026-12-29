@@ -8,7 +8,7 @@ import { world } from './materials'
 import { HOLES, plateTextures } from './plate'
 import fits from './fit.json'
 
-const FULL = 3
+const FULL = 1e4
 /** Scissor doors: the open pose comes from the model's own animation. */
 const SHUT = new Quaternion()
 const OPEN = { l: new Quaternion(-0.456, -0.064, 0.116, 0.88).normalize(), r: new Quaternion(-0.463, 0.117, -0.129, 0.869).normalize() }

@@ -1,4 +1,4 @@
-import { AnimationMixer, Bone, Group, LoopRepeat, Matrix4, MeshStandardMaterial, Object3D, Quaternion, SkinnedMesh, Sphere, Vector3, type AnimationAction } from 'three'
+import { AnimationMixer, Bone, Euler, Group, LoopRepeat, Matrix4, MeshStandardMaterial, Object3D, Quaternion, SkinnedMesh, Sphere, Vector3, type AnimationAction } from 'three'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import type { Assets, Role } from './assets'
 import type { Cabin } from '../fleet'
@@ -50,6 +50,8 @@ export class Person {
   standIn = false
   /** Set for people in a car. */
   ride: { cabin: Cabin; driving: boolean; steer: number; look: number; sick?: Nausea; doze?: number } | null = null
+  /** How far their car leans, in the air. */
+  tilt: [pitch: number, roll: number] | null = null
   /** Set for people on a horse: how high the saddle is, and how much they lean into it. */
   mount: { saddle: number; lean: number } | null = null
   /** Where the mouth of someone leaning out of a window is, and which way it points. */
@@ -217,7 +219,8 @@ export class Person {
   private sync(k: number) {
     const o = this.object, floor = this.y ?? floorAt(this.x, this.z)
     o.position.set(this.x, o.position.y + (floor - o.position.y) * k, this.z).add(this.shift)
-    o.rotation.y = this.yaw
+    if (this.tilt) o.rotation.set(this.tilt[0], this.yaw, this.tilt[1], 'YXZ')
+    else o.rotation.set(0, this.yaw, 0)
   }
 }
 
@@ -440,14 +443,19 @@ export class People {
   }
 
   /** Puts someone in a seat of the visitor's car: behind the wheel, or on the other side. */
-  seat(p: Person, car: { x: number; z: number; yaw: number }, cabin: Cabin, driving: boolean, steer: number, look: number, sick?: Nausea, doze = 0) {
+  seat(p: Person, car: { x: number; z: number; yaw: number; y?: number; pitch?: number; roll?: number }, cabin: Cabin, driving: boolean, steer: number, look: number, sick?: Nausea, doze = 0) {
     const c = Math.cos(car.yaw), s = Math.sin(car.yaw), right = driving ? cabin.x : -cabin.x, back = cabin.hip[1]
-    p.y = cabin.hip[0] - HIP * SEATED
+    p.y = cabin.hip[0] - HIP * SEATED + (car.y ?? 0)
+    p.tilt = car.pitch || car.roll ? [car.pitch ?? 0, car.roll ?? 0] : null
     p.ride = { cabin, driving, steer, look, sick, doze }
     if (!sick) p.shift.set(0, 0, 0)
     p.object.visible = true
     p.play('sit')
-    p.place(car.x + right * c + back * s, car.z - right * s + back * c, car.yaw)
+    if (p.tilt) {
+      const at = new Vector3(right, cabin.hip[0] - HIP * SEATED, back).applyEuler(new Euler(p.tilt[0], car.yaw, p.tilt[1], 'YXZ'))
+      p.y = at.y + (car.y ?? 0)
+      p.place(car.x + at.x, car.z + at.z, car.yaw)
+    } else p.place(car.x + right * c + back * s, car.z - right * s + back * c, car.yaw)
   }
 }
 

@@ -29,7 +29,8 @@ export function createSky() {
 
         float s = max(dot(d, uSunDir), 0.0), up = smoothstep(-0.05, 0.05, uSunDir.y);
         float open = 1.0 - smoothstep(0.75, 1.0, uClouds);
-        c += uSun * (pow(s, 6.0) * 0.1 + pow(s, 48.0) * 0.28 + pow(s, 700.0) * 1.2) * uSunPower * 0.32 * open;
+        // Where there is no air, nothing glows around the sun
+        c += uSun * (pow(s, 6.0) * 0.1 + pow(s, 48.0) * 0.28 + pow(s, 700.0) * 1.2) * min(1.0, uHaze * 4.0) * uSunPower * 0.32 * open;
         c += uSun * smoothstep(0.99955, 0.9998, s) * 26.0 * up * open * (1.0 - 0.9 * uNight);
 
         // Clouds on a flat ceiling. The side that faces the sun is bright, the underside is not.

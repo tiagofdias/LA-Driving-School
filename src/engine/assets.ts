@@ -35,6 +35,10 @@ export type Role = (typeof CAST)[number] | Traveler
 
 export const loadPerson = async (base: string, role: Role) => (await gltf.loadAsync(`${base}models/people/${role}.glb`)).scene
 
+const clipsOf = (list: AnimationClip[]): Assets['clips'] => new Map(list.map((clip) => [clip.name, { clip, speed: Number((clip.userData as { speed?: number }).speed ?? 0) }]))
+/** Dances and cheers. The city does not need them at the start. */
+export const loadMoves = async (base: string) => clipsOf((await gltf.loadAsync(`${base}models/people/moves.glb`)).animations)
+
 export const loadProps = async (base: string) => (await gltf.loadAsync(`${base}models/props.glb`)).scene
 
 /** Loads the city before the first drive, so nothing big has to arrive while the car is moving. */
@@ -71,7 +75,7 @@ export async function loadAssets(base: string, progress: (share: number) => void
       return { bark: bark.geometry, leaf: leaf.geometry, barkMap: bark.material.map, leafMap: leaf.material.map }
     }),
     traffic: ['mclaren', 'aventador', 'centenario', 'ghost', 'porsche'].map((name) => { const [m] = part(traffic.scene, name); return { name, geometry: m.geometry, far: part(traffic.scene, `${name}_far`)[0].geometry, map: m.material.map } }),
-    clips: new Map(clips.animations.map((clip) => [clip.name, { clip, speed: Number((clip.userData as { speed?: number }).speed ?? 0) }])),
+    clips: clipsOf(clips.animations),
     people: new Map<Role, Group>(people.map((g, i) => [FIRST_CAST[i], g])),
   }
 }

@@ -28,6 +28,8 @@ export const shared = {
   uFilm: { value: new Vector4() },
   /** Color and strength of the light under the car. */
   uGlow: { value: new Vector4() },
+  /** How hard the ground shakes, 0 to 1. */
+  uQuake: { value: 0 },
   tNoise: { value: empty },
   /** The shadows of the whole city, drawn once for every position of the sun. */
   tCity: { value: null as Texture | null },
@@ -37,7 +39,7 @@ export const shared = {
 } satisfies Record<string, IUniform>
 
 export const COMMON = /* glsl */ `
-uniform float uTime, uSunPower, uNight, uStudio, uRound, uHaze, uClouds, uWet;
+uniform float uTime, uSunPower, uNight, uStudio, uRound, uHaze, uClouds, uWet, uQuake;
 uniform vec3 uZenith, uMid, uHorizon, uSun, uFog, uGround, uSunDir;
 // Light that bounced off warm walls. It balances the blue of a clear sky, so other skies get none of it.
 vec3 warmed(vec3 tint) { return mix(vec3(1.0), tint, smoothstep(0.02, 0.22, uMid.b - uMid.r)); }

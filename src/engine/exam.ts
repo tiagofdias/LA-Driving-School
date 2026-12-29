@@ -1,5 +1,6 @@
 import { Group } from 'three'
 import type { Cones } from './cones'
+import type { Dog } from './dog'
 import { DrillRun, fits, parkPath, type Drill, type DrillId, type Space } from './drills'
 import { blackout, braker, crosswalk, puller, runner, siren, works, type Happening, type Scene } from './events'
 import { BAY_FLOOR, BLOCK_X, broken, byHydrant, CUSTOMS, findRoute, inside, LIMIT, LOTS, nearest, offset, onRoad, SCHOOL, signal, YARD, type P2 } from './map'
@@ -7,6 +8,7 @@ import type { People } from './people'
 import { MPH, placeFrom, seenFrom, type Impact, type Pose } from './physics'
 import { along, drawRoute, laneOf, turnIn, type ExamRoute } from './route'
 import { SICK } from './sick'
+import { couch, mob, mom, star, stray } from './surprises'
 import { stopsOf, type Traffic } from './traffic'
 
 export interface Fault { text: string; critical: boolean; time: number }
@@ -14,10 +16,14 @@ export interface Report { result: 'pass' | 'fail'; faults: Fault[]; praise: stri
 export interface ExamState {
   active: boolean
   say: string
+  /** Who says it. */
+  from: 'examiner' | 'mom'
   /** All that is shown on the way: how many, not what. */
   errors: number
   allowed: number
   progress: number
+  /** The examiner sleeps. */
+  asleep: boolean
   /** Only there once the exam is over. */
   report: Report | null
 }
@@ -25,7 +31,13 @@ export interface ExamState {
 const ALLOWED = 15
 /** Four miles per hour, a brisk walk. Whoever goes faster over a line where they must stop fails the exam. */
 const ROLL = 1.8
-export const QUIET: ExamState = { active: false, say: '', errors: 0, allowed: ALLOWED, progress: 0, report: null }
+export const QUIET: ExamState = { active: false, say: '', from: 'examiner', errors: 0, allowed: ALLOWED, progress: 0, asleep: false, report: null }
+
+/** From one crossing past the next: the examiner nods off, unless someone drives like a beginner. */
+interface Nap { at: number; to: number; phase: 'wait' | 'drowsy' | 'asleep' | 'over'; clock: number; /** 1 wakes them up. */ stir: number }
+/** Metres per second squared that nobody sleeping notices. */
+const GENTLE = 5
+const DREAMS = ['Zzz… no, no, the blue folder…', 'Zzz… both hands on the wheel, grandma…', 'Zzz… I said decaf…']
 
 type Phase = 'ask' | 'do' | 'back' | 'done'
 /** Something the examiner asks for on the way. */
@@ -75,9 +87,13 @@ export class Exam {
   private task: Task | null = null
   private queue: Task[] = []
   private trips: Trip[] = []
+  private nap: Nap | null = null
+  private before = { v: 0, yaw: 0 }
   private readonly run = new DrillRun()
   /** What the last exam asked for. The next one asks for something else first. */
   private recent = new Set<string>()
+  /** What has happened in the exams so far. It takes a while until something happens again. */
+  private met = new Set<string>()
   private passed = 0
   private slowest = 99
   /** Metres before the line where the signal came on, and where the examiner asked for the turn. */
@@ -92,6 +108,23 @@ export class Exam {
   private hush = 0
   private pulled = false
   private stage: Stage = 'street'
+  /** Things in the way that are not cars. */
+  solid: Scene['solid'] = []
+  /** Runs around in the city as soon as it has loaded. */
+  dog: Dog | null = null
+  /** The dog has moved in. */
+  adopted = false
+  /** The examiner is on the phone. */
+  calling = false
+  rings = false
+  /** How loud the music on the street is, 0 to 1. */
+  loud = 0
+  /** Something heavy has landed. The engine takes it from here. */
+  thud = 0
+  /** Which side the examiner sits on, and where their lap is. */
+  side = 1
+  lap: Scene['lap'] = () => ({ x: 0, z: 0, yaw: 0, y: 0 })
+  private honked = false
   private steps = 0
   /** How many halves of the avenue the car has come to, on the way across. */
   private lanes = 0
@@ -108,9 +141,11 @@ export class Exam {
       this.stop()
       this.route = drawRoute(rand, last)
       this.plan(rand, wish)
-      if (wish || (this.queue.length >= (k < 80 ? IN_STREET : 1) && this.happenings.length > 1 && this.happenings.some((e) => e.h.name === 'crosswalk'))) break
+      if (wish || (this.queue.length >= (k < 80 ? IN_STREET : 1) && this.happenings.length + (this.nap ? 1 : 0) > 1 && this.happenings.some((e) => e.h.name === 'crosswalk'))) break
     }
     this.recent = new Set([...this.queue.map((t) => t.kind as string), ...this.trips.map((t) => `yard ${t.id}`)])
+    for (const { h } of this.happenings) this.met.add(h.name)
+    if (this.met.size > 10) this.met.clear()
     this.faults = []
     this.praise = []
     this.cool.clear()
@@ -190,16 +225,28 @@ export class Exam {
       return true
     })
     this.queue.sort((a, b) => a.at - b.at)
+    // A nap needs two stretches in a row with nothing else on them
+    if (wish ? wish.includes('nap') : rand() < 0.4) {
+      const i = free.find((k) => free.includes(k + 1))
+      if (i !== undefined) {
+        this.nap = { at: legs[i].from + (i ? 8 : 78), to: Math.min(legs[i + 1].to - 58, this.route.path.length - 134), phase: 'wait', clock: 0, stir: 0 }
+        free.splice(0, free.length, ...free.filter((k) => k !== i && k !== i + 1))
+      }
+    }
     const yard = wish ? OFF_STREET.filter((id) => wish.includes(`yard ${id}`)) : fresh(OFF_STREET, 'yard ').filter((id) => !(kinds.includes('turn') && id === 'uturn')).slice(0, IN_YARD)
     this.trips = yard.map((id): Trip => ({ id, phase: 'plan', clock: 0 }))
     const others: Record<string, (at: number, i: number) => Happening | null> = {
       runner: (at) => runner(at, rand), braker: (at) => braker(at, rand), puller: (at) => puller(at), 
       // Only where the way really runs through the closed lane
       works: (at) => (laneOf(along(this.route.path, at - 20)) > 4.5 && laneOf(along(this.route.path, at)) > 4.5 ? works(at) : null), siren: (at) => siren(at),
+      sofa: (at) => couch(at), star: (at) => star(at), dog: (at) => stray(at),
+      mob: (_, i) => { const z = legs[i].zebra; return z !== null && z > 78 ? mob(z) : null },
+      // Somewhere the way does not turn around
+      mom: (_, i) => { const c = crossings.find((n) => Math.abs(n.at - legs[i].to) < 3); return c && !c.back && c.at < end && c.at - legs[i].from > 135 ? mom(c.at, c.turn) : null },
     }
-    for (const name of shuffled((wish ?? Object.keys(others)).filter((n) => others[n]))) take((i) => {
+    for (const name of shuffled((wish ?? Object.keys(others)).filter((n) => others[n])).sort((a, b) => +this.met.has(a) - +this.met.has(b))) take((i) => {
       // The police car needs a straight street behind the visitor, and they need time to get back into their lane
-      const at = name === 'siren' ? room(i, 0, 78, 40) : room(i, 40, name === 'works' ? 52 : 30), h = at !== null ? others[name](at, i) : null
+      const at = name === 'siren' ? room(i, 0, 78, 40) : room(i, 40, name === 'works' ? 52 : name === 'star' || name === 'sofa' ? 50 : 30), h = at !== null ? others[name](at, i) : null
       if (h) add(h)
       return !!h
     })
@@ -214,9 +261,14 @@ export class Exam {
     this.task = null
     this.queue = []
     this.trips = []
+    this.nap = null
     this.space = this.curb = null
     this.careful = false
     broken.row = 9
+    this.solid = []
+    this.adopted = this.calling = this.rings = false
+    this.loud = 0
+    if (this.dog) this.dog.object.visible = false
     this.traffic.reset()
     this.cones.set([])
     this.state = { ...QUIET }
@@ -225,16 +277,20 @@ export class Exam {
   private scene(pose: Pose, speed: number, time: number, blink: number): Scene {
     return {
       route: this.route, traffic: this.traffic, people: this.people, cones: this.cones, props: this.props, pose, speed, index: this.index, time, blink,
-      say: (t) => this.say(t), fault: (t, c) => this.fault(t, c), praise: (t) => { if (!this.praise.includes(t)) this.praise.push(t) },
+      told: (at) => this.said.has(`c${this.route.crossings.findIndex((c) => c.at === at)}`), honked: this.honked, solid: this.solid, side: this.side, lap: this.lap, dog: this.dog, adopted: this.adopted, adopt: () => { this.adopted = true },
+      phone: (on, ring = false) => { this.calling = on; this.rings = ring }, music: (n) => { this.loud = n }, thump: (n) => { this.thud = Math.max(this.thud, n) },
+      say: (t, hold, who) => this.say(t, hold, who), fault: (t, c) => this.fault(t, c), praise: (t) => { if (!this.praise.includes(t)) this.praise.push(t) },
     }
   }
-  private say(text: string, hold = 4) {
+  private say(text: string, hold = 4, from: ExamState['from'] = 'examiner') {
     if (text === this.state.say) return
-    this.state = { ...this.state, say: text }
+    this.state = { ...this.state, say: text, from }
     this.hush = hold
   }
   private fault(text: string, critical = false, wait = 9) {
     if ((this.cool.get(text) ?? -1) > this.clock || this.state.report) return
+    // Nobody writes down what nobody saw
+    if (this.state.asleep && !critical) return
     this.cool.set(text, this.clock + wait)
     this.faults.push({ text, critical, time: this.clock })
     this.state = { ...this.state, errors: this.faults.length }
@@ -244,7 +300,7 @@ export class Exam {
     if (!this.state.active || this.state.report) return
     const failed = this.faults.some((f) => f.critical) || this.faults.length > ALLOWED
     this.state = {
-      ...this.state, progress: failed ? this.state.progress : 1, say: '',
+      ...this.state, progress: failed ? this.state.progress : 1, say: '', asleep: false,
       report: { result: failed ? 'fail' : 'pass', faults: this.faults, praise: this.praise, time: this.clock, mph: this.top },
     }
     this.space = null
@@ -278,7 +334,9 @@ export class Exam {
     }
 
     /* What happens on the way */
+    this.solid = []
     const s = this.scene(pose, v, time, input.blink)
+    this.honked = false
     for (const e of this.happenings) {
       if (e.over) continue
       if (!e.on && this.index > e.h.at - Math.max(e.h.early, 0)) { e.on = true; e.h.begin(s) }
@@ -288,13 +346,16 @@ export class Exam {
     if (!this.task || this.task.phase === 'done') this.task = this.queue.shift() ?? null
     this.perform(dt, pose, v, speed, input)
 
+    this.doze(dt, pose, v, onCurb || !!impact || !!hits)
+    if (this.state.report) return true
+
     /* Where to go */
     const next = crossings[this.passed]
     if (next) {
       const gap = next.at - this.index, where = next.lights ? (broken.row === next.node[1] ? 'The lights are out ahead. Treat it as a stop sign, then' : 'At the lights,') : 'At the stop sign,'
       const onRed = next.lights && next.turn < 0 && broken.row !== next.node[1] ? ' If they’re red, stop first, then go when it’s clear.' : ''
       const way = next.turn < 0 ? `turn right.${onRed}` : next.back ? 'make a U-turn when it’s safe. Take the left lane, and drive to the middle before you turn.' : next.turn > 0 ? 'turn left.' : 'go straight on.'
-      if (this.pulled && gap < 88 && this.hush <= 0 && !this.said.has(`c${this.passed}`) && this.task?.phase !== 'do' && this.task?.phase !== 'back') { this.said.add(`c${this.passed}`); this.asked = gap; this.say(`${where} ${way}`) }
+      if (this.pulled && gap < (this.calling ? 135 : 88) && this.hush <= 0 && !this.said.has(`c${this.passed}`) && this.task?.phase !== 'do' && this.task?.phase !== 'back') { this.said.add(`c${this.passed}`); this.asked = gap; this.say(this.state.asleep ? `Zzz… ${next.turn < 0 ? 'turn right… no, the other right… right…' : next.turn > 0 ? 'left… turn left, mom…' : 'straight on… to the beach…'} zzz.` : `${where} ${way}`) }
       this.lead = next.turn && input.blink === next.turn ? Math.max(this.lead, gap) : 0
       // Only a stop at the line counts, not one further back in a queue
       if (gap < 7.5 && gap > -1.5) this.slowest = Math.min(this.slowest, v)
@@ -316,6 +377,49 @@ export class Exam {
     return this.state !== old
   }
 
+  /** The examiner had a short night. */
+  private doze(dt: number, pose: Pose, v: number, bump: boolean) {
+    const n = this.nap, turned = Math.abs(Math.atan2(Math.sin(pose.yaw - this.before.yaw), Math.cos(pose.yaw - this.before.yaw))), pull = Math.abs(v - this.before.v)
+    this.before = { v, yaw: pose.yaw }
+    if (!n || n.phase === 'over') return
+    if (n.phase === 'wait') {
+      if (this.index < n.at) return
+      if (this.index > n.at + 30) { n.phase = 'over'; return }
+      if (this.hush > 0) return
+      n.phase = 'drowsy'
+      this.say('You’re doing fine. I’ll just… rest my eyes… for a second.', 4)
+    }
+    n.clock += dt
+    if (n.phase === 'drowsy') {
+      if (n.clock < 3.4) return
+      n.phase = 'asleep'
+      n.clock = 0
+      this.state = { ...this.state, asleep: true }
+      this.say('Zzz…', 3)
+      return
+    }
+    const jolt = Math.max(pull / Math.max(dt, 0.004), (turned / Math.max(dt, 0.004)) * v * 0.7)
+    n.stir = bump ? 1 : Math.max(0, n.stir + (Math.max(0, jolt - GENTLE) * 0.22 - 0.22) * dt)
+    if (n.stir >= 1) return this.wake()
+    if (this.hush <= 0 && n.clock > 6) { n.clock = 0; this.say(DREAMS[Math.floor(this.index / 40) % DREAMS.length], 3) }
+    if (this.index > n.to) {
+      n.phase = 'over'
+      this.state = { ...this.state, asleep: false }
+      this.praise.push('Drove so smoothly that the examiner slept')
+      this.say('Hm? Oh. I was only checking the comfort. Very smooth.', 2.5)
+    }
+  }
+  /** Too rough, or too loud. */
+  private wake() {
+    this.nap!.phase = 'over'
+    this.state = { ...this.state, asleep: false }
+    this.fault('Woke up the examiner')
+    this.say('What? Who? I was NOT asleep. I’m writing that down.', 3)
+  }
+  honk() { this.honked = true; if (this.state.asleep) this.wake(); else if (this.state.active && !this.state.report && this.stage === 'street' && !this.nap?.clock) this.say('That’s the horn. It works. Thank you.', 2) }
+  /** How deep they sleep, from 0 to 1. */
+  get sleep() { const n = this.nap; return !n || !this.state.active || this.state.report ? 0 : n.phase === 'drowsy' ? Math.min(0.55, n.clock / 5) : n.phase === 'asleep' ? 1 - 0.6 * n.stir : 0 }
+
   /** What holds everywhere outside the yard. */
   private rules(pose: Pose, v: number, onCurb: boolean, impact: Impact | null, hits: number) {
     const mph = v * MPH
@@ -323,7 +427,7 @@ export class Exam {
     else if (mph > LIMIT + 4) this.fault('Drove over the speed limit', false, 10)
     if (v > 0.8 && !onRoad(pose.x, pose.z, 0.1) && ![...LOTS, BAY_FLOOR].some((r) => inside(r, pose.x, pose.z, 1))) this.fault('Drove on the sidewalk', true)
     else if (onCurb && v > 0.8) this.fault('Touched the curb', false, 7)
-    if (impact?.what === 'car' && impact.speed > 0.6) this.fault('Hit another car', true)
+    if (impact?.what === 'car' && impact.speed > 0.6) this.fault(this.solid.find((o) => o.box.some(([x, z]) => Math.hypot(x - pose.x, z - pose.z) < 4))?.name ?? 'Hit another car', true)
     if (impact?.what === 'person') this.fault('Hit a person', true)
     if (hits) this.fault('Hit a cone', true)
     for (const p of this.people.near(pose.x, pose.z)) {
@@ -371,7 +475,7 @@ export class Exam {
 
   /** A missed turn is a mistake, but the test goes on: here is another way. */
   private detour(pose: Pose) {
-    this.fault('Missed the way', false, 20)
+    this.fault(this.calling ? 'Took directions from the examiner’s mom' : 'Missed the way', false, 20)
     if (this.state.report) return
     this.reroute(pose)
     this.say('That wasn’t the way I asked for. No problem, I’ll take you back to the route.')
@@ -384,6 +488,8 @@ export class Exam {
     for (const e of this.happenings) if (!e.over) { if (e.on) e.h.end(s); e.over = true }
     this.task = null
     this.queue = []
+    if (this.nap) this.nap.phase = 'over'
+    this.state = { ...this.state, asleep: false }
     this.space = this.curb = null
     this.route = { ...old, path: way, crossings: crossingsOn(way), legs: [] }
     this.index = this.passed = 0

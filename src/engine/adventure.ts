@@ -1,0 +1,104 @@
+import { Group } from 'three'
+import type { Era } from './era'
+import type { P2 } from './map'
+import type { Drive, Impact, Pose } from './physics'
+import type { Shot } from './quake'
+
+/** What an adventure can ask of the rest of the game. */
+export interface Host {
+  readonly drive: Drive
+  /** Black bars, and the wheel is out of the visitor's hands. */
+  film(on: boolean): void
+  tell(title: string, text: string, seconds?: number): void
+  /** The line at the top that says what to do now. */
+  hint(text: string | null): void
+  /** A jump cut behind a fade. */
+  fade(jump: () => void): void
+  shake(force: number): void
+  /** Something bangs: 0 to 9. */
+  bang(force: number): void
+  /** Sends moving cars home. They come back once it is over. */
+  evacuate(): void
+  /** Another world, or the city again with null. */
+  travel(era: Era | null, start: Pose): void
+  /** Everything is as it was before. */
+  over(): void
+}
+export interface Now { time: number; blink: number; hit: Impact | null; gas: boolean; brake: boolean; left: boolean; right: boolean; hand: boolean; veil: boolean }
+export const ease = (k: number) => { k = Math.min(1, Math.max(0, k)); return k * k * (3 - 2 * k) }
+
+/** A story that takes over the car for a while. One at a time, and never during an exam or a lesson. */
+export abstract class Adventure {
+  readonly group = new Group()
+  /** How high the car is, and how it leans. */
+  y = 0
+  pitch = 0
+  roll = 0
+  /** The pedals do nothing. */
+  holds = false
+  /** The car does not roll on wheels now: whoever tells the story moves it. */
+  own = false
+  /** How fast time runs. */
+  pace = 1
+  /** 0 to 1, a humming in the air. */
+  hum = 0
+  /** Things in the way, while it is on. */
+  readonly boxes: P2[][] = []
+
+  /** Things in the way at any other time. */
+  solid: P2[][] = []
+
+  /** How high the ground is, for the camera. */
+  floor?: (x: number, z: number) => number
+  /** Shows what can be seen of it before it starts. */
+  present?(free: boolean, x: number, z: number): void
+  /** Looks out for its moment while somebody drives about. */
+  abstract watch(dt: number, drive: Drive, now: Now, night: number): boolean
+  abstract begin(host: Host): void
+  abstract update(dt: number, now: Now, host: Host): void
+  abstract shot(pose: Pose, tall: boolean): Shot | null
+  /** Leaves nothing behind, whenever it ends. */
+  reset() { this.y = this.pitch = this.roll = this.hum = 0; this.pace = 1; this.holds = this.own = false; this.boxes.length = 0 }
+}
+
+/** A car that can leave the ground. `ground` is how high the ground is at a place. */
+export class Air {
+  y = 0
+  up = 0
+  pitch = 0
+  /** Seconds since the wheels last touched anything. */
+  time = 0
+  /** The highest point of this jump. */
+  top = 0
+  constructor(private readonly gravity: number, private readonly ground: (x: number, z: number) => number) {}
+  start(p: Pose) { this.y = this.ground(p.x, p.z); this.up = this.pitch = this.time = this.top = 0 }
+  /** Returns how hard it landed, in metres per second, or 0. */
+  update(dt: number, p: Pose, speed: number): number {
+    const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), at = (d: number) => this.ground(p.x + fx * d, p.z + fz * d)
+    const floor = at(0), next = this.y + this.up * dt - (this.gravity * dt * dt) / 2
+    let landed = 0
+    if (next > floor + 0.02) {
+      this.up -= this.gravity * dt
+      this.y = next
+      this.time += dt
+      this.top = Math.max(this.top, next - floor)
+      this.pitch += (Math.atan2(this.up, Math.max(6, Math.abs(speed))) * 0.75 * Math.sign(speed || 1) - this.pitch) * Math.min(1, dt * 1.6)
+    } else {
+      const climb = ((next < floor ? floor - this.y : 0) / Math.max(dt, 1e-3))
+      if (this.time > 0.15) landed = Math.max(0.1, climb - this.up)
+      this.time = 0
+      // The slope under the wheels throws the car up. A cliff does not
+      this.up = Math.min(climb, Math.abs(speed) * 0.7)
+      this.y = floor
+      const slope = Math.atan2(at(1.4) - at(-1.4), 2.8)
+      this.pitch += (slope - this.pitch) * Math.min(1, dt * 14)
+    }
+    return landed
+  }
+}
+
+/** Carries the car on while no wheel touches the ground. */
+export function glide(d: Drive, dt: number) {
+  const p = d.pose
+  d.pose = { x: p.x - Math.sin(p.yaw) * d.speed * dt, z: p.z - Math.cos(p.yaw) * d.speed * dt, yaw: p.yaw }
+}

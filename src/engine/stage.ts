@@ -117,6 +117,8 @@ export class Stage {
     this.stale = true
   }
 
+  /** Something big has moved, so the shadows of the city have to be drawn again. */
+  redraw() { this.stale = true }
   renameSign() { this.backdrop.rename() }
 
   setLook(i: number, now = false) {
@@ -159,7 +161,7 @@ export class Stage {
   private capture(studio: boolean) {
     this.tubes.visible = studio
     shared.uStudio.value = studio ? 1 : 0
-    shared.uRound.value = studio || this.era?.id === 'past' ? 0 : this.era ? 2 : 1
+    shared.uRound.value = studio || this.era?.id === 'past' || this.era?.id === 'moon' ? 0 : this.era ? 2 : 1
     const target = this.pmrem.fromScene(this.envScene, 0.012, 0.1, 100)
     shared.uStudio.value = shared.uRound.value = 0
     return target

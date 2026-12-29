@@ -1,9 +1,9 @@
 import {
-  AdditiveBlending, Color, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshStandardMaterial, PlaneGeometry, ShaderMaterial,
+  AdditiveBlending, Color, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshStandardMaterial, PlaneGeometry, ShaderMaterial, Vector3,
 } from 'three'
 import type { TrafficModel } from './assets'
 import { Builder, pick, seeded } from './build'
-import { BLOCK_X, BLOCK_Z, broken, byHydrant, COLS, isClear, layLanes, MID_AVENUE, MID_STREET, offset, PARK_Z, ROWS, SCHOOL, signal, type P2 } from './map'
+import { BLOCK_X, BLOCK_Z, broken, byHydrant, COLS, DONUT, SET, isClear, layLanes, MID_AVENUE, MID_STREET, offset, PARK_Z, ROWS, SCHOOL, signal, type P2 } from './map'
 import { world } from './materials'
 import { corners, seenFrom, type Pose } from './physics'
 import { COMMON, END, shared } from './shared'
@@ -39,6 +39,8 @@ export interface Other {
   /** Has pulled over for a siren. */
   aside?: boolean
   gone?: boolean
+  /** Something very heavy has rolled over it: 0 to 1. */
+  flat?: number
 }
 export interface Obstacle { x: number; z: number; r: number }
 
@@ -90,6 +92,7 @@ export class Traffic {
   private readonly blob: InstancedMesh
   private readonly bar: Group
   private readonly m = new Matrix4()
+  private readonly size = new Vector3()
 
   constructor(models: TrafficModel[]) {
     // First the cars close by, then the same ones for the distance
@@ -218,7 +221,11 @@ export class Traffic {
       const x = c * BLOCK_X + side * 8.4
       if (near(z, BLOCK_Z) < 27 || MID_AVENUE.some((m) => Math.abs(z - m) < 15) || !isClear(x + side * 2, z) || byHydrant(x, z) || r() > (c === 0 ? 0.42 : 0.55)) continue
       if (c === 0 && side > 0 && Math.abs(z - PARK_Z) < 30) continue
-      add({ x: x + (r() - 0.5) * 0.16, z: z + (r() - 0.5) * 0.9, yaw: (side > 0 ? 0 : Math.PI) + (r() - 0.5) * 0.05 })
+      // The way into the doughnut shop
+      if (c === 0 && side > 0 && z > DONUT.z0 - 6 && z < DONUT.z1 + 6) continue
+      const pose = { x: x + (r() - 0.5) * 0.16, z: z + (r() - 0.5) * 0.9, yaw: (side > 0 ? 0 : Math.PI) + (r() - 0.5) * 0.05 }
+      if (c < 0 && side > 0 && z > SET.z0 - 6 && z < SET.z1 + 12) continue
+      add(pose)
     }
     for (const row of ROWS) for (const side of [-1, 1]) for (let x = -BLOCK_X + 27; x < BLOCK_X; x += 7) {
       const z = row * BLOCK_Z + side * 8.4
@@ -252,6 +259,8 @@ export class Traffic {
       c.s = (c.s + 8) % c.loop.path.length
     }
   }
+  /** Everyone has left the streets. They come back like those who made room. */
+  evacuate() { for (let i = this.cars.length; i--;) if (this.cars[i].loop?.closed) this.away.push(...this.cars.splice(i, 1)) }
   /** Back to an ordinary day: no events, all parked cars in their places. */
   reset() {
     this.works = null
@@ -314,7 +323,7 @@ export class Traffic {
     for (const c of this.cars) if (c.loop) this.move(c, c.loop, dt, time, player)
     for (let i = this.cars.length; i--;) if (this.cars[i].gone) this.cars.splice(i, 1)
     this.boxes.length = 0
-    for (const list of [this.cars, this.parked]) for (const c of list) if (Math.abs(c.pose.x - player.x) < 16 && Math.abs(c.pose.z - player.z) < 16) this.boxes.push(corners(c.pose, 0.94, 2.24, 2.24))
+    for (const list of [this.cars, this.parked]) for (const c of list) if (!c.flat && Math.abs(c.pose.x - player.x) < 16 && Math.abs(c.pose.z - player.z) < 16) this.boxes.push(corners(c.pose, 0.94, 2.24, 2.24))
   }
 
   /** Hands the cars around a point to the renderer. */
@@ -337,6 +346,7 @@ export class Traffic {
       if (i >= ROOM) continue
       b.n++
       this.m.makeRotationY(pose.yaw).setPosition(pose.x, 0, pose.z)
+      if (c.flat) { c.flat = Math.min(1, c.flat + 0.2); this.m.scale(this.size.set(1 + c.flat * 0.13, 1 - c.flat * 0.8, 1 + c.flat * 0.06)) }
       b.mesh.setMatrixAt(i, this.m)
       b.paint.setXYZW(i, c.paint.r, c.paint.g, c.paint.b, c.siren ? 1 : 0)
       b.state.setXYZW(i, c.roll, c.brake, c.blink === 1 || c.blink === 2 ? 1 : 0, c.blink === -1 || c.blink === 2 ? 1 : 0)

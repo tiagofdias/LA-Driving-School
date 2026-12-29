@@ -1,4 +1,4 @@
-import { AnimationMixer, Bone, Group, LoopRepeat, Matrix4, MeshStandardMaterial, Object3D, Quaternion, SkinnedMesh, Sphere, Vector3, type AnimationAction } from 'three'
+import { AnimationMixer, Bone, Euler, Group, LoopRepeat, Matrix4, MeshStandardMaterial, Object3D, Quaternion, SkinnedMesh, Sphere, Vector3, type AnimationAction } from 'three'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import type { Assets, Role } from './assets'
 import type { Cabin } from '../fleet'
@@ -17,7 +17,7 @@ const FEMALE = /^(w\d+|medic|instructor|desk)$/
 
 const A = new Vector3(), B = new Vector3(), C = new Vector3(), D = new Vector3(), Q = new Quaternion(), R = new Quaternion()
 /** Turns a bone in world space. */
-function turn(bone: Object3D, by: Quaternion) {
+export function turn(bone: Object3D, by: Quaternion) {
   bone.quaternion.premultiply(bone.parent!.getWorldQuaternion(R).invert().multiply(by).multiply(bone.parent!.getWorldQuaternion(new Quaternion())))
   bone.updateMatrixWorld(true)
 }
@@ -49,7 +49,9 @@ export class Person {
   y: number | null = null
   standIn = false
   /** Set for people in a car. */
-  ride: { cabin: Cabin; driving: boolean; steer: number; look: number; sick?: Nausea } | null = null
+  ride: { cabin: Cabin; driving: boolean; steer: number; look: number; sick?: Nausea; doze?: number; call?: number } | null = null
+  /** How far their car leans, in the air. */
+  tilt: [pitch: number, roll: number] | null = null
   /** Set for people on a horse: how high the saddle is, and how much they lean into it. */
   mount: { saddle: number; lean: number } | null = null
   /** Where the mouth of someone leaning out of a window is, and which way it points. */
@@ -57,6 +59,8 @@ export class Person {
   readonly facing = new Vector3()
   /** How far the body has moved out of its seat. */
   readonly shift = new Vector3()
+  /** Where the phone is while they are on it. */
+  readonly palm = new Vector3()
   private readonly bones: Record<string, Bone> = {}
   private readonly still: [Bone, Quaternion][] = []
   private readonly mixer: AnimationMixer
@@ -83,7 +87,7 @@ export class Person {
 
   /** Clips come in a version for men and one for women where the difference shows. */
   play(name: string, pace = 0) {
-    const key = this.clips.has(`${name}_${this.sex}`) ? `${name}_${this.sex}` : this.clips.has(`${name}_m`) ? `${name}_m` : `${name}_f`, found = this.clips.get(key)
+    const key = this.clips.has(name) ? name : this.clips.has(`${name}_${this.sex}`) ? `${name}_${this.sex}` : this.clips.has(`${name}_m`) ? `${name}_m` : `${name}_f`, found = this.clips.get(key)
     if (!found) return
     let action = this.actions.get(key)
     if (!action) { action = this.mixer.clipAction(found.clip); action.setLoop(LoopRepeat, Infinity); this.actions.set(key, action) }
@@ -121,6 +125,18 @@ export class Person {
     if (!this.ride?.sick) this.shift.set(0, 0, 0)
     if (this.ride) this.sitIn(this.ride)
     else if (this.mount) this.straddle(this.mount)
+    else if (this.camera) this.aimCamera()
+  }
+
+  private camera: Object3D | null = null
+  /** Holds a camera up to the eyes. */
+  carry(thing: Object3D) { this.camera = thing; thing.position.set(0, 1.63, -0.3); this.object.add(thing) }
+  private aimCamera() {
+    const b = this.bones, { object } = this
+    for (const n of ['L_UpperArm', 'L_Forearm', 'L_Hand', 'R_UpperArm', 'R_Forearm', 'R_Hand']) this.still.push([b[n], b[n].quaternion.clone()])
+    object.updateMatrixWorld(true)
+    this.camera!.position.y = object.worldToLocal(b.Head.getWorldPosition(new Vector3())).y + 0.07
+    for (const [n, s] of [['L', -1], ['R', 1]] as const) reach(b[`${n}_UpperArm`], b[`${n}_Forearm`], b[`${n}_Hand`], object.localToWorld(new Vector3(s * 0.1, this.camera!.position.y - 0.05, -0.24)), new Vector3(s * 0.7, -1, 0).applyQuaternion(object.quaternion))
   }
 
   /** Something to wear or carry, on one of the bones. It is placed in metres from the bone, seen from the front. */
@@ -155,7 +171,7 @@ export class Person {
   }
 
   /** Fits the pose of a chair to a car: leaning back, legs in the footwell, hands on the wheel. */
-  private sitIn({ cabin, driving, steer, look, sick }: NonNullable<Person['ride']>) {
+  private sitIn({ cabin, driving, steer, look, sick, doze = 0, call = 0 }: NonNullable<Person['ride']>) {
     const b = this.bones, { object } = this, 
       // Heights and distances as the model sees them
       high = (y: number) => HIP + (y - cabin.hip[0]) / SEATED, ankle = high(cabin.floor + 0.1)
@@ -166,7 +182,22 @@ export class Person {
     turn(b.Spine, new Quaternion().setFromAxisAngle(right, (cabin.lean - 0.12) * upright))
     turn(b.Neck, new Quaternion().setFromAxisAngle(right, -(cabin.lean - 0.12) * 0.8 * upright))
     turn(b.Head, new Quaternion().setFromAxisAngle(up, look * upright))
+    if (doze) {
+      // The chin sinks, the head rolls to the window, and now and then it jerks up again
+      const t = performance.now() / 1000, breath = Math.sin(t * 1.9), jerk = Math.max(0, Math.sin(t * 0.83) - 0.93) * 9, side = Math.sign(cabin.x), ahead = new Vector3(0, 0, -1).applyQuaternion(object.quaternion)
+      turn(b.Spine, new Quaternion().setFromAxisAngle(ahead, -side * 0.1 * doze))
+      turn(b.Neck, new Quaternion().setFromAxisAngle(right, -(0.42 + breath * 0.05) * doze * (1 - jerk * 0.5)))
+      turn(b.Head, new Quaternion().setFromAxisAngle(ahead, -side * 0.42 * doze))
+      turn(b.Head, new Quaternion().setFromAxisAngle(right, -(0.3 + breath * 0.04) * doze * (1 - jerk)))
+    }
     if (sick) this.leanOut(cabin, sick, right, up, at, high)
+    if (call > 0.01) {
+      // The phone between the two of them, on speaker
+      const s = -Math.sign(cabin.x), n = s > 0 ? 'L' : 'R', hand = b[`${n}_Hand`], to = at(-s * 0.13, high(cabin.hip[0] + 0.5), -0.36)
+      reach(b[`${n}_UpperArm`], b[`${n}_Forearm`], hand, hand.getWorldPosition(new Vector3()).lerp(to, call), dir(-s * 0.5, -1, 0.2))
+      hand.getWorldPosition(this.palm).addScaledVector(dir(0, 0.07, -0.05), 1)
+      turn(b.Head, new Quaternion().setFromAxisAngle(right, -0.25 * call))
+    }
     // Knees slightly bent, however high the seat is
     const drop = HIP - ankle, ahead = Math.sqrt(Math.max(0.1, 0.73 ** 2 - drop * drop))
     for (const [n, s] of [['L', -1], ['R', 1]] as const) {
@@ -209,7 +240,8 @@ export class Person {
   private sync(k: number) {
     const o = this.object, floor = this.y ?? floorAt(this.x, this.z)
     o.position.set(this.x, o.position.y + (floor - o.position.y) * k, this.z).add(this.shift)
-    o.rotation.y = this.yaw
+    if (this.tilt) o.rotation.set(this.tilt[0], this.yaw, this.tilt[1], 'YXZ')
+    else o.rotation.set(0, this.yaw, 0)
   }
 }
 
@@ -264,8 +296,12 @@ export class People {
   readonly examiner: Person
   instructor: Person
   readonly driver: Person
+  /** Everybody runs. */
+  panic = false
   /** How busy the pavements are. */
   private active: number
+  /** The street belongs to a story now. */
+  away = false
 
   constructor(private readonly assets: Assets, walkers: number) {
     for (const [role, scene] of assets.people) this.dress(role, scene)
@@ -295,6 +331,9 @@ export class People {
     })
   }
 
+  /** Knows this movement. */
+  can(clip: string) { return this.assets.clips.has(`${clip}_m`) }
+  learn(moves: Assets['clips']) { for (const [k, v] of moves) this.assets.clips.set(k, v) }
   has(role: Role) { return this.assets.people.has(role) }
   /** Someone whose model took longer to load. Walkers change into them once they are out of sight. */
   arrive(role: Role, scene: Group) {
@@ -382,7 +421,7 @@ export class People {
   update(dt: number, time: number, x: number, z: number, cars: { x: number; z: number; v: number }[], obstacles: Obstacle[], seen: (x: number, z: number) => boolean) {
     for (let i = 0; i < this.walkers.length; i++) {
       const w = this.walkers[i]
-      if (i >= this.active) { w.who.object.visible = false; continue }
+      if (i >= this.active || this.away) { w.who.object.visible = false; continue }
       if (Math.hypot(w.who.x - x, w.who.z - z) > LEAVE || w.from === w.to) this.settle(w, x, z, 45, seen)
       this.walk(w, dt, time, cars)
       w.who.object.visible = true
@@ -400,6 +439,7 @@ export class People {
 
   private walk(w: Walker, dt: number, time: number, cars: { x: number; z: number; v: number }[]) {
     const { who } = w, a = this.paths[w.from], b = this.paths[w.to]
+    if (this.panic) w.rest = 0
     if (w.rest > 0) { w.rest -= dt; return }
     const crossing = w.kind !== 'pavement'
     if (w.waiting) {
@@ -413,7 +453,7 @@ export class People {
     }
     const [sx, sz] = crossing ? [0, 0] : this.aside(w)
     // People hurry a little on a crosswalk. Everyone stops for a car that comes too close, also at a driveway
-    const pace = crossing ? 1.65 : w.pace
+    const pace = this.panic ? 3.4 + w.pace * 0.5 : crossing ? 1.65 : w.pace
     if (cars.some((c) => { const dx = c.x - who.x, dz = c.z - who.z, d = Math.hypot(dx, dz); return d < 5.5 && (c.v > 3 || (c.v > 0.4 && dx * -Math.sin(who.yaw) + dz * -Math.cos(who.yaw) > 0)) })) { who.play('idle'); return }
     if (who.step(dt, b.x + sx, b.z + sz, pace) > 0.3) return
     const ways = b.ways.filter((v) => v.to !== w.from && !(crossing && v.kind !== 'pavement') && !(v.kind === 'open' && this.rand() < 0.6))
@@ -424,19 +464,24 @@ export class People {
   /** People close to a point, for the car and for whoever is on foot. */
   near(x: number, z: number, r = 6): Person[] {
     const out: Person[] = []
-    for (const p of [...this.walkers.slice(0, this.active).map((w) => w.who), ...this.actors, ...this.staff]) if (Math.abs(p.x - x) < r && Math.abs(p.z - z) < r) out.push(p)
+    for (const p of [...this.walkers.slice(0, this.away ? 0 : this.active).map((w) => w.who), ...this.actors, ...this.staff]) if (Math.abs(p.x - x) < r && Math.abs(p.z - z) < r) out.push(p)
     return out
   }
 
   /** Puts someone in a seat of the visitor's car: behind the wheel, or on the other side. */
-  seat(p: Person, car: { x: number; z: number; yaw: number }, cabin: Cabin, driving: boolean, steer: number, look: number, sick?: Nausea) {
+  seat(p: Person, car: { x: number; z: number; yaw: number; y?: number; pitch?: number; roll?: number }, cabin: Cabin, driving: boolean, steer: number, look: number, sick?: Nausea, doze = 0, call = 0) {
     const c = Math.cos(car.yaw), s = Math.sin(car.yaw), right = driving ? cabin.x : -cabin.x, back = cabin.hip[1]
-    p.y = cabin.hip[0] - HIP * SEATED
-    p.ride = { cabin, driving, steer, look, sick }
+    p.y = cabin.hip[0] - HIP * SEATED + (car.y ?? 0)
+    p.tilt = car.pitch || car.roll ? [car.pitch ?? 0, car.roll ?? 0] : null
+    p.ride = { cabin, driving, steer, look, sick, doze, call }
     if (!sick) p.shift.set(0, 0, 0)
     p.object.visible = true
     p.play('sit')
-    p.place(car.x + right * c + back * s, car.z - right * s + back * c, car.yaw)
+    if (p.tilt) {
+      const at = new Vector3(right, cabin.hip[0] - HIP * SEATED, back).applyEuler(new Euler(p.tilt[0], car.yaw, p.tilt[1], 'YXZ'))
+      p.y = at.y + (car.y ?? 0)
+      p.place(car.x + at.x, car.z + at.z, car.yaw)
+    } else p.place(car.x + right * c + back * s, car.z - right * s + back * c, car.yaw)
   }
 }
 

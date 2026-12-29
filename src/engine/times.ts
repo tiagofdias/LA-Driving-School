@@ -5,9 +5,9 @@ import { JumpFx } from './jump'
 import type { People, Person } from './people'
 import { MPH, placeFrom, type Pose } from './physics'
 
-export type Where = 'past' | 'now' | 'future'
+export type Where = 'past' | 'now' | 'future' | 'moon'
 /** What the last sign in the tunnel calls a time, and the color of its light. */
-const PLACE: Record<Where, [name: string, tint: string]> = { past: ['OLD WEST', '#ffa13d'], now: ['TODAY', '#ffd9a0'], future: ['TOMORROW', '#ff3fa4'] }
+const PLACE: Record<Where, [name: string, tint: string]> = { past: ['OLD WEST', '#ffa13d'], now: ['TODAY', '#ffd9a0'], future: ['TOMORROW', '#ff3fa4'], moon: ['THE MOON', '#ffffff'] }
 
 /** Where cars come back to in the city of today: the main avenue, with all of it ahead. */
 const HOME: Pose = { x: 5.35, z: -22, yaw: 0 }
@@ -97,7 +97,13 @@ export class Times {
     this.armed = false
     this.trip = { phase: 'run', t: 0, from: { ...car }, at: { ...car }, v: speed, to, end: 0, ready: false, asked: false }
     this.fx.letter(this.era?.year ?? new Date().getFullYear(), to === 'past' ? PAST : to === 'future' ? FUTURE : new Date().getFullYear(), PLACE[to][0], [PLACE[this.where][1], PLACE[to][1]])
-    if (to !== 'now') void this.load(to).catch(() => {})
+    if (to !== 'now') void this.load(to as 'past' | 'future').catch(() => {})
+  }
+  /** Any other world, without the film. */
+  visit(era: Era | null, start: Pose) {
+    this.era = era
+    this.host.swap(era, start)
+    this.host.emit({ era: this.where })
   }
   /** Back to today at once, without the film. */
   home() {
@@ -142,7 +148,7 @@ export class Times {
           j.ready = true
         }
         if (j.to === 'now') enter(null)
-        else void this.load(j.to).then(enter, () => { fx.letter(new Date().getFullYear(), new Date().getFullYear(), PLACE.now[0], [PLACE.now[1], PLACE.now[1]]); enter(null) })
+        else void this.load(j.to as 'past' | 'future').then(enter, () => { fx.letter(new Date().getFullYear(), new Date().getFullYear(), PLACE.now[0], [PLACE.now[1], PLACE.now[1]]); enter(null) })
       }
       if (fx.pass(j.t, j.ready)) { fx.out(); fx.bang(1.3); fx.streak(j.from, time, j.v * 0.42); Object.assign(j, { phase: 'land', t: 0, end: 0 }) }
     } else {

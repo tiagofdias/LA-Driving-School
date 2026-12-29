@@ -39,7 +39,12 @@ export function world<T extends Material>(material: T, key: string, patch: Patch
         #ifdef USE_INSTANCING
           wp = instanceMatrix * wp;
         #endif
-        vW = (modelMatrix * wp).xyz;`)
+        vW = (modelMatrix * wp).xyz;
+        // In an earthquake everything sways, the more the higher it is
+        if (uQuake > 0.0) {
+          float sway = uQuake * 0.95 * max(vW.y, 0.0) / (max(vW.y, 0.0) + 13.0);
+          gl_Position = projectionMatrix * viewMatrix * vec4(vW + sway * vec3(sin(uTime * 6.3 + vW.z * 0.05), 0.0, 0.7 * cos(uTime * 5.1 + vW.x * 0.06)), 1.0);
+        }`)
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${COMMON}\n${LAMPS}\nvarying vec3 vW;\n${patch.both ?? ''}\n${patch.head ?? ''}`)
       .replace('#include <map_fragment>', `#include <map_fragment>\n${patch.albedo ?? ''}`)

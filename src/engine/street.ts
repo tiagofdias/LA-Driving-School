@@ -234,12 +234,12 @@ function palms(rand: Rand, frond: Texture, solids: Rect[]) {
   crown.setIndex(index)
   const bark = world(new MeshStandardMaterial({ roughness: 0.95 }), 'palm-bark', {
     vertex: SWAY,
-    albedo: 'float ring = texture2D(tNoise, vec2(vW.x + vW.z, vW.y * 3.0) * 0.21).r; diffuseColor.rgb = vec3(0.27, 0.21, 0.16) * (0.55 + 0.7 * ring) * (0.8 + 0.2 * step(0.5, fract(vW.y * 4.0)));',
+    albedo: 'float ring = texture2D(tNoise, vec2(vW.x + vW.z, vW.y * 3.0) * 0.21).r; diffuseColor.rgb = vec3(0.235, 0.21, 0.18) * (0.45 + 0.8 * ring) * (0.86 + 0.14 * smoothstep(0.3, 0.6, fract(vW.y * 4.0 + ring * 0.7))) * (0.75 + 0.5 * texture2D(tNoise, vec2(vW.x - vW.z, vW.y * 0.2) * 1.7).g);',
   })
-  const leaves = world(new MeshStandardMaterial({ map: frond, alphaTest: 0.42, roughness: 0.6, side: DoubleSide }), 'frond', {
+  const leaves = world(new MeshStandardMaterial({ map: frond, alphaTest: 0.42, roughness: 0.85, side: DoubleSide }), 'frond', {
     both: 'varying float vDry;', vertexHead: 'attribute float aDry;',
     vertex: `vDry = aDry; ${SWAY} transformed.y += sin(uTime * 2.0 + position.x * 2.0 + instanceMatrix[3].z) * 0.05 * length(position.xz) * (1.0 - aDry);`,
-    albedo: 'diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.85, 0.95, 0.75), vec3(0.3, 0.2, 0.11) * (0.5 + diffuseColor.g), vDry);',
+    albedo: 'diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.66, 0.66, 0.46), vec3(0.24, 0.17, 0.1) * (0.5 + diffuseColor.g), vDry);',
     light: THROUGH,
   })
   const list: Matrix4[] = []
@@ -321,34 +321,40 @@ function gantry(title: string, detail: string, arrow = false) {
   return g
 }
 
-const POSTERS = [
-  { sky: ['#ffb35c', '#e8505f'], ink: '#2b1038' },
-  { sky: ['#f7c948', '#f08a24'], ink: '#231436' },
-  { sky: ['#0f8f7c', '#0a4f5e'], ink: '#f3fff9' },
-  { sky: ['#f4f1ea', '#f9b8a0'], ink: '#3a1639' },
-]
-
+/** Two photos of the open road, one above the other. They arrive after the city does. */
+const road = new Image()
 function billboard(review: Review, index: number) {
-  const [w, h] = [1600, 800], look = POSTERS[index % POSTERS.length]
-  const map = canvas(w, h, (c) => {
-    const g = c.createLinearGradient(0, 0, 0, h)
-    g.addColorStop(0, look.sky[0])
-    g.addColorStop(1, look.sky[1])
+  const [w, h] = [1600, 800]
+  const draw = (c: CanvasRenderingContext2D) => {
+    c.fillStyle = '#2f3a42'
+    c.fillRect(0, 0, w, h)
+    if (road.naturalWidth) c.drawImage(road, 0, (index % 2) * 800, 1600, 800, 0, 0, w, h)
+    const g = c.createLinearGradient(0, 0, w, 0)
+    for (const [k, a] of [[0, 0.72], [0.55, 0.45], [1, 0]]) g.addColorStop(k, `rgba(12,16,20,${a})`)
     c.fillStyle = g
     c.fillRect(0, 0, w, h)
-    c.fillStyle = 'rgba(20,10,40,.16)'
-    c.beginPath(); c.moveTo(w * 0.72, h * 0.62); c.lineTo(w * 0.76, h * 0.62); c.lineTo(w * 1.25, h); c.lineTo(w * 0.5, h); c.fill()
-    c.fillStyle = look.ink
-    let size = 118
+    c.fillStyle = '#f6f2e8'
+    let size = 104
     let lines: string[]
     do {
-      c.font = `800 ${size}px ${FONT}`
-      lines = wrapText(c, review.quote, w - 140)
+      c.font = `700 ${size}px ${FONT}`
+      lines = wrapText(c, review.quote, w * 0.72)
       size -= 4
-    } while (lines.length * size * 1.04 > h - 260)
-    lines.forEach((l, i) => c.fillText(l, 70, 70 + size + i * size * 1.06))
-    fitText(c, review.author, 70, h - 70, w * 0.4, 50, 600)
-  })
+    } while (lines.length * size * 1.06 > h - 250)
+    lines.forEach((l, i) => c.fillText(l, 80, 60 + size + i * size * 1.08))
+    fitText(c, review.author, 80, h - 70, w * 0.4, 46, 500)
+    // The sheets it was pasted up in, and the sun and rain since
+    c.fillStyle = 'rgba(0,0,0,.13)'
+    for (let x = 200; x < w; x += 200) c.fillRect(x, 0, 2, h)
+    c.fillRect(0, h / 2, w, 2)
+    const old = c.createLinearGradient(0, 0, 0, h)
+    old.addColorStop(0, 'rgba(225,215,195,.16)'); old.addColorStop(1, 'rgba(70,60,50,.12)')
+    c.fillStyle = old
+    c.fillRect(0, 0, w, h)
+  }
+  const map = canvas(w, h, draw)
+  road.addEventListener('load', () => { draw((map.image as HTMLCanvasElement).getContext('2d')!); map.needsUpdate = true }, { once: true })
+  road.src ||= `${import.meta.env.BASE_URL}textures/road.webp`
   const [W, H, Y] = [11, 5.5, 6.2], g = new Group(), b = new Builder(), steel = '#575c61', finish = { rough: 0.55, metal: 0.6 }
   b.box(-W / 2 - 0.15, W / 2 + 0.15, Y - 0.15, Y + H + 0.15, -0.12, 0.12, '#33373b', finish)
   for (const x of [-W / 3, 0, W / 3]) { b.rod(x, 0, -0.5, 0.16, Y + H * 0.7, steel, finish, 8); b.beam([x, 4.2, -2.6], [x, Y + H * 0.6, -0.5], 0.08, steel, finish) }

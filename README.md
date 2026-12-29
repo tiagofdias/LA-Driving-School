@@ -4,9 +4,9 @@ A driving school's website as a small city you drive through. You start behind t
 
 ![The opening scene](docs/screenshots/hero.jpg)
 
-| Someone always wants to cross | The night exam |
+| **Downtown** | **At night** |
 | --- | --- |
-| ![Waiting at a crosswalk](docs/screenshots/exam.jpg) | ![A police car passes](docs/screenshots/night.jpg) |
+| ![Downtown in the afternoon](docs/screenshots/street.jpg) | ![The same streets at night](docs/screenshots/night.jpg) |
 | **Maneuvers** | **The map** |
 | ![Reversing into a garage](docs/screenshots/maneuver.jpg) | ![The full map with a marked way](docs/screenshots/map.jpg) |
 | **LA Customs** | **Inside the school** |
@@ -59,7 +59,7 @@ React renders the interface. Everything 3D is plain three.js in `src/engine`, lo
 - `traffic.ts` and `people.ts` are everyone else on the road and on the pavement.
 - `exam.ts` marks the exam, `route.ts` draws its way and `events.ts` holds what can happen on it. `drills.ts` has the maneuvers.
 - `stage.ts` puts the scene together from `ground.ts`, `buildings.ts`, `street.ts`, `backdrop.ts`, `landmarks.ts`, `downtown.ts`, `signs.ts`, `places.ts`, `props.ts` and `sky.ts`. Buildings, trees, lamps, furniture, cars and cones are instanced.
-- `materials.ts` gives every material the same air and street light. `palette.ts` holds the times of day.
+- `materials.ts` gives every material the same air and street light. `film.ts` is how the camera turns light into color. `palette.ts` holds the times of day.
 - Shadows close to the car are drawn all the time. Those of the rest of the city are drawn once for every position of the sun (`drawCity` in `stage.ts`). Windows sink into the flat wall with distance, so nothing pops in.
 - `engine.ts` ties it together. It loads and compiles everything before the first frame, so nothing has to be prepared while driving. The buildings start with small pictures (`facade-*-small.webp`) and get the sharp ones a moment later. It also lowers the resolution if frames take too long, and takes that back if it did not help.
 
@@ -75,7 +75,9 @@ The scripts that made the files are in `scripts`, and each one explains how to r
 | Traffic | `build-traffic.mjs` | Simplified from the garage |
 | People | `build-people.mjs` | [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), MIT |
 | Trees | `build-trees.mjs` | [EZ-Tree](https://github.com/dgreenheck/ez-tree), MIT |
-| Facades | `build-facades.py` | Modelled and baked in Blender by the script, with rooms, shop windows and wall materials from [ambientCG](https://ambientcg.com), CC0 |
+| Facades | `build-facades.py` | Modelled and baked in Blender by the script, with wall materials and tower photos from [ambientCG](https://ambientcg.com) and photos of real rooms behind the glass from [Poly Haven](https://polyhaven.com/hdris), CC0 |
+| Shop signs, faded wall paint | `build-signs.mjs` | Lettered by the script with fonts from [Fontsource](https://fontsource.org), OFL |
+| Billboard photos | `build-road.py` | Panoramas from [Poly Haven](https://polyhaven.com/hdris), CC0 |
 | Cornices and other relief | `build-relief.mjs` | Cut from the same facades |
 | The buildings of the city and the skyline | `build-downtown.py` | [Downtown Los Angeles](https://sketchfab.com/3d-models/downtown-los-angeles-4b1be5196c0d44e39cf86aebcaf099d8) by ztrztr, CC BY 4.0. Moved onto our streets by the script. Windows, shops and moldings are ours |
 | Furniture, tools, street furniture | `build-props.mjs` | [Poly Haven](https://polyhaven.com/models), CC0 |

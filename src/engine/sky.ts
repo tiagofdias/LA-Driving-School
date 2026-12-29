@@ -50,6 +50,16 @@ export function createSky() {
         // Below the horizon: the city's own ground, which lights walls and car sills from underneath
         c = mix(c, uGround * (0.45 + 0.1 * uSunPower), smoothstep(0.0, -0.06, d.y));
 
+        // Down in the street half of the sky is houses, and they are not blue
+        if (uRound > 0.5) {
+          float turn = atan(d.x, d.z) * 9.0, plot = floor(turn), open = smoothstep(0.03, 0.2, abs(d.x)) * smoothstep(0.03, 0.2, abs(d.z));
+          float roof = (0.24 + 0.34 * hash(vec2(plot, 4.0))) * (0.25 + 0.75 * open);
+          vec3 light = uSun * uSunPower * 0.32 * max(-dot(normalize(d.xz + 1e-4), uSunDir.xz), 0.0) + uMid * 0.36 + uGround * 0.3;
+          float pane = step(0.45, fract(turn * 3.0)) * step(0.4, fract(d.y * 22.0));
+          vec3 house = mix(vec3(0.62, 0.53, 0.43), vec3(0.42, 0.28, 0.2), step(0.6, hash(vec2(plot, 6.0)))) * light * (1.0 - 0.65 * pane) + pane * uNight * vec3(0.5, 0.32, 0.15) * step(0.5, hash(vec2(floor(turn * 3.0), floor(d.y * 22.0))));
+          c = mix(c, house, smoothstep(roof + 0.01, roof - 0.01, d.y) * step(0.0, d.y));
+        }
+
         c = mix(c, vec3(0.012, 0.05, 0.053) * exp(-h * 5.0) * smoothstep(0.0, 0.3, h) + 0.02, uStudio);
         gl_FragColor = vec4(c, 1.0);
         ${END}

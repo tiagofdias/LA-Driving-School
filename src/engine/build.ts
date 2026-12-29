@@ -1,6 +1,6 @@
 import {
   BoxGeometry, BufferAttribute, CanvasTexture, Color, CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SRGBColorSpace, Vector3,
-  type BufferGeometry, type Material,
+  type BufferGeometry, type Material, type Texture,
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { KERB } from './ground'
@@ -116,6 +116,6 @@ export function fitText(c: CanvasRenderingContext2D, text: string, x: number, y:
 }
 
 /** A printed surface outdoors. `lit` is how brightly it shines once the lamps are on. */
-export const printed = (map: CanvasTexture, lit: number) => world(new MeshStandardMaterial({ map, roughness: 0.55 }), `printed${lit}`, {
+export const printed = (map: Texture, lit: number) => world(new MeshStandardMaterial({ map, roughness: 0.55 }), `printed${lit}`, {
   light: `totalEmissiveRadiance += diffuseColor.rgb * ${lit.toFixed(2)} * uNight;`,
 })

@@ -1,4 +1,4 @@
-import { ACESFilmicToneMapping, Color, Frustum, type Group, MathUtils, Matrix4, PCFShadowMap, PerspectiveCamera, Sphere, Vector3, WebGLRenderer, type Light, type Mesh, type Object3D, type Texture } from 'three'
+import { Color, CustomToneMapping, Frustum, type Group, MathUtils, Matrix4, PCFShadowMap, PerspectiveCamera, Sphere, Vector3, WebGLRenderer, type Light, type Mesh, type Object3D, type Texture } from 'three'
 import type { Review } from '../content'
 import { FLEET, STOCK, type Build, type VehicleId } from '../fleet'
 import { CAST, loadAssets, loadPerson, loadProps } from './assets'
@@ -14,6 +14,7 @@ import { BAY_FLOOR, BLOCK_X, BLOCK_Z, CUSTOMS, findRoute, inside, LIMIT, nearest
 import { LOOKS } from './palette'
 import { People, type Person } from './people'
 import { CAR, corners, Drive, MPH, placeFrom, walkClear, type Impact, type Pose } from './physics'
+import './film'
 import { sharpenFacades, type Facades } from './buildings'
 import { BIKES, SEAT, SPOTS, type SpotId } from './places'
 import { lotAt, turnIn } from './route'
@@ -172,7 +173,7 @@ export class Engine {
   constructor(private readonly options: EngineOptions) {
     const { canvas } = options
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', alpha: false })
-    this.renderer.toneMapping = ACESFilmicToneMapping
+    this.renderer.toneMapping = CustomToneMapping
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = PCFShadowMap
     this.renderer.shadowMap.autoUpdate = false

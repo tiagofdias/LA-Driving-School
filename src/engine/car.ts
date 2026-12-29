@@ -6,6 +6,7 @@ import { STOCK, type Build, type Vehicle } from '../fleet'
 import { gltf } from './assets'
 import { world } from './materials'
 import { HOLES, plateTextures } from './plate'
+import fits from './fit.json'
 
 const FULL = 3
 /** Scissor doors: the open pose comes from the model's own animation. */
@@ -54,7 +55,16 @@ function studentSign() {
   return { sign, face }
 }
 
+/**
+ * Where the sign, the wing, the plate and the name on the tail go. Finding that means shooting dozens of rays at every
+ * triangle of the car, so the answers are kept in fit.json. With ?debug=check they are measured again, and `car.fit` has them:
+ * after a change to a model, copy them from there.
+ */
+export interface Fit { sign: number; deck: number; plate: [z: number, lean: number]; name: number }
+const FITS = fits as unknown as Record<string, Fit | undefined>, MEASURE = new URLSearchParams(location.search).get('debug') === 'check'
+
 export class Car {
+  readonly fit: Fit
   readonly group = new Group()
   readonly spec: Vehicle
   private readonly parts: Record<string, Object3D> = {}
@@ -120,8 +130,8 @@ export class Car {
     this.wheelRadius = this.wheels[0]?.position.y || 0.34
 
     this.sign = studentSign()
-    if (spec.signZ) this.signAt = (new Raycaster(new Vector3(0, 3, spec.signZ), new Vector3(0, -1, 0)).intersectObject(scene, true)[0]?.point.y ?? spec.roof) - 0.01
-    else this.signAt = spec.roof - 0.03
+    this.fit = (!MEASURE && FITS[spec.id]) || this.measure()
+    this.signAt = this.fit.sign
     this.sign.sign.position.set(0, this.signAt, spec.signZ ?? spec.roofZ)
     this.sign.sign.visible = !spec.bike
     this.group.add(this.sign.sign)
@@ -145,15 +155,22 @@ export class Car {
     if (!spec.bike) for (const [x, y, z] of [spec.head, spec.tail]) lamp([x + 0.1, y, z], '#ff9a10', this.signals)
   }
 
+  private get plateY() { return this.spec.plateY ?? Math.max(0.36, this.spec.tail[1] - 0.27) }
+  private measure(): Fit {
+    const { spec, model } = this, { tail } = spec, short = (n: number) => Math.round(n * 1e4) / 1e4
+    const fall = (z: number) => new Raycaster(new Vector3(0, 3, z), new Vector3(0, -1, 0)).intersectObject(model, true)[0]?.point.y
+    const sign = spec.signZ ? (fall(spec.signZ) ?? spec.roof) - 0.01 : spec.roof - 0.03
+    if (spec.bike) return { sign: short(sign), deck: 0, plate: [0, 0], name: 0 }
+    const hit = (y: number, x = 0) => new Raycaster(new Vector3(x, y, 5), new Vector3(0, 0, -1)).intersectObject(model, true)[0]?.point.z ?? tail[2]
+    // The plate leans with the tail, and stands far enough out that no badge or edge of the body cuts through it
+    const y = this.plateY, spots = [-0.16, -0.08, 0, 0.08, 0.16].flatMap((x) => [-0.08, -0.04, 0, 0.04, 0.08].map((h) => ({ h, z: hit(y + h, x) })))
+    const row = (h: number) => Math.max(...spots.filter((p) => p.h === h).map((p) => p.z)), lean = Math.max(-0.35, Math.min(0.35, (row(0.08) - row(-0.08)) / 0.16))
+    return { sign: short(sign), deck: short(fall(tail[2] - 0.42) ?? tail[1] + 0.15), plate: [short(Math.max(...spots.map((p) => p.z - p.h * lean)) + 0.02), short(lean)], name: short(hit(0.7)) }
+  }
+
   /** A rear wing and a number plate, fitted to whatever shape the tail has. */
   private extras() {
-    const { tail } = this.spec, body = this.parts.body
-    const hit = (y: number, x = 0) => {
-      const ray = new Raycaster(new Vector3(x, y, 5), new Vector3(0, 0, -1))
-      return ray.intersectObject(this.model, true)[0]?.point.z ?? tail[2]
-    }
-    const down = new Raycaster(new Vector3(0, 3, tail[2] - 0.42), new Vector3(0, -1, 0)).intersectObject(this.model, true)[0]
-    const deck = down?.point.y ?? tail[1] + 0.15
+    const { tail } = this.spec, body = this.parts.body, { deck, plate: [away, lean], name } = this.fit
     const dark = new MeshPhysicalMaterial({ color: '#0d0e11', roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.1 })
     const blade = new Mesh(new BoxGeometry(1.72, 0.035, 0.34).rotateX(0.13).translate(0, 0.34, 0), dark)
     this.wing.add(blade)
@@ -163,15 +180,12 @@ export class Car {
     }
     this.wing.position.set(0, deck, tail[2] - 0.42)
     this.wing.visible = false
-    // The plate leans with the tail, and stands far enough out that no badge or edge of the body cuts through it
-    const y = this.spec.plateY ?? Math.max(0.36, tail[1] - 0.27), spots = [-0.16, -0.08, 0, 0.08, 0.16].flatMap((x) => [-0.08, -0.04, 0, 0.04, 0.08].map((h) => ({ h, z: hit(y + h, x) })))
-    const row = (h: number) => Math.max(...spots.filter((p) => p.h === h).map((p) => p.z)), lean = Math.max(-0.35, Math.min(0.35, (row(0.08) - row(-0.08)) / 0.16))
-    this.plate.position.set(0, y, Math.max(...spots.map((p) => p.z - p.h * lean)) + 0.02)
+    this.plate.position.set(0, this.plateY, away)
     this.plate.rotation.x = Math.atan(lean)
     this.plate.add(new Mesh(new BoxGeometry(0.3, 0.145, 0.016).translate(0, 0, -0.0095), dark))
     const steel = new MeshStandardMaterial({ color: '#b9bdc2', roughness: 0.3, metalness: 0.9 })
     for (const [px, py] of HOLES) this.plate.add(new Mesh(new CylinderGeometry(0.0052, 0.006, 0.003, 14).rotateX(Math.PI / 2).translate((px / 1024 - 0.5) * 0.31, (0.5 - py / 512) * 0.155, 0.0015), steel))
-    if (this.spec.id === 'centenario') this.rename(hit(0.7), body)
+    if (this.spec.id === 'centenario') this.rename(name, body)
     // Both ride with the body when the suspension changes
     body.updateWorldMatrix(true, false)
     body.attach(this.wing)

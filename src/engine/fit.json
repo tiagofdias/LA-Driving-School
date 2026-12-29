@@ -1,0 +1,22 @@
+{
+  "centenario": {"sign":1.1,"deck":0.8568,"plate":[2.3891,-0.35],"name":2.3917},
+  "mclaren": {"sign":1.16,"deck":0.8071,"plate":[2.2764,0.1883],"name":2.1565},
+  "aventador": {"sign":0.9082,"deck":0.8874,"plate":[2.396,-0.35],"name":2.281},
+  "ghost": {"sign":1.47,"deck":1.0982,"plate":[2.6529,0.2318],"name":2.6148},
+  "porsche": {"sign":1.24,"deck":0.9806,"plate":[2.2398,-0.1455],"name":2.2043},
+  "california": {"sign":1.27,"deck":1.0501,"plate":[2.2389,0.1322],"name":2.2289},
+  "gt3r": {"sign":1.15,"deck":0.8989,"plate":[2.2227,-0.0795],"name":2.0894},
+  "sls": {"sign":1.25,"deck":1.0204,"plate":[2.3097,0.35],"name":2.2513},
+  "mustang": {"sign":0.8769,"deck":0.8866,"plate":[2.2658,0.35],"name":2.2665},
+  "muscle": {"sign":1.33,"deck":0.9779,"plate":[2.2752,0.35],"name":2.3855},
+  "s800": {"sign":0.8079,"deck":0.8246,"plate":[1.6578,0.35],"name":1.6081},
+  "c10": {"sign":1.71,"deck":0.6417,"plate":[2.3648,0.35],"name":2.2587},
+  "vito": {"sign":1.76,"deck":1.7834,"plate":[2.4727,0.016],"name":-0.2344},
+  "soviet": {"sign":1.55,"deck":1.1154,"plate":[1.72,0.35],"name":1.6087},
+  "hover": {"sign":1.48,"deck":1.012,"plate":[2.2589,-0.35],"name":2.2515},
+  "packard": {"sign":1.21,"deck":0.6212,"plate":[2.0391,-0.35],"name":1.6095},
+  "delorean": {"sign":1.14,"deck":1.139,"plate":[2.0777,-0.0869],"name":2.0845},
+  "daytona": {"sign":1.21,"deck":0.9167,"plate":[2.7858,0.35],"name":2.6872},
+  "avenger": {"sign":1.37,"deck":0,"plate":[0,0],"name":0},
+  "cb500x": {"sign":1.37,"deck":0,"plate":[0,0],"name":0}
+}

@@ -1,4 +1,4 @@
-import { Color, CustomToneMapping, Frustum, type BufferGeometry, type Group, type InstancedMesh, type Material, MathUtils, Matrix4, PCFShadowMap, PerspectiveCamera, Sphere, Vector3, WebGLRenderer, type Light, type Mesh, type Object3D, type Texture } from 'three'
+import { Color, CustomToneMapping, Frustum, type BufferGeometry, type Group, type InstancedMesh, type Material, MathUtils, Matrix4, PCFShadowMap, PerspectiveCamera, Sphere, Vector3, WebGLRenderer, type Light, type Mesh, type Object3D, type Sprite, type Texture } from 'three'
 import type { Review } from '../content'
 import { FLEET, STOCK, type Build, type VehicleId } from '../fleet'
 import { CAST, loadAssets, loadPerson, loadProps } from './assets'
@@ -23,6 +23,7 @@ import type { Era } from './era'
 import { nausea, SICK, Sick, type Nausea } from './sick'
 import { Stage } from './stage'
 import { Times, type Where } from './times'
+import { Meter } from './meter'
 import { Traffic } from './traffic'
 
 /** The way the street runs that a car stands on, in the direction the car faces. */
@@ -89,10 +90,12 @@ const KEYS: Record<string, Key> = {
 const EYE = 1.64
 /** Sharpness steps for devices that cannot keep up, as a share of what the screen could show. */
 const SHARP = [1, 0.85, 0.72, 0.6, 0.5]
-/** The most pixels drawn per frame, somewhat more than 1080p, and the most per point of the page. */
-const PIXELS = 2_600_000, DENSE = 1.6
+/** The most pixels drawn per frame, about 1440p, and the most per point of the page. */
+const PIXELS = 3_700_000, DENSE = 1.6
 /** Where the last visit left the sharpness, so that nobody starts with a slow picture again. */
-const KEPT = 'la-sharpness'
+const KEPT = 'la-sharpness-2'
+/** Milliseconds per frame that may go into preparing what comes next. */
+const SPARE = 4
 const { damp, clamp, lerp } = MathUtils
 interface RenderItem { id: number; object: Object3D; geometry: BufferGeometry; material: Material; groupOrder: number; renderOrder: number; z: number }
 const turnTo = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a))
@@ -187,6 +190,10 @@ export class Engine {
   private level = 0
   private readonly locked?: number
   private samples: number[] = []
+  private readonly meter: Meter
+  /** Things that are being loaded, and until when that may still slow the picture down. */
+  private busy = 0
+  private calmAt = 0
   private readonly resizeObserver: ResizeObserver
   private disposed = false
 
@@ -205,6 +212,9 @@ export class Engine {
       try { this.level = clamp(Number(localStorage.getItem(KEPT) ?? this.level) || 0, 0, SHARP.length - 1) } catch { /* starts as usual */ }
     }
     this.renderer.setOpaqueSort(this.nearFirst)
+    // Asking whether a shader was built right makes the processor wait for the graphics card
+    this.renderer.debug.checkShaderErrors = query.get('debug') === 'check'
+    this.meter = new Meter(this.renderer.getContext() as WebGL2RenderingContext)
 
     this.resizeObserver = new ResizeObserver(() => this.resize())
     this.resizeObserver.observe(canvas)
@@ -246,7 +256,7 @@ export class Engine {
     this.emit({ loading: false })
     this.frame = requestAnimationFrame(this.tick)
     events.ready()
-    void this.finish(coarse).catch((error) => console.warn('Part of the city is missing.', error))
+    void this.working(this.finish(coarse)).catch((error) => console.warn('Part of the city is missing.', error))
   }
 
   /** The rest of the city, in small steps between frames: more people, the motorcycles, and the cars LA Customs can bring out. */
@@ -263,7 +273,8 @@ export class Engine {
     await this.renderer.compileAsync(group, this.camera, this.stage.scene)
     await this.frameEnd()
     if (this.disposed) return
-    this.sketch(group)
+    await this.draw(group)
+    if (this.disposed) return
     this.stage.props.group.add(group)
     for (const role of CAST) {
       if (people.has(role)) continue
@@ -284,8 +295,12 @@ export class Engine {
       this.bikes.push(bike.group)
     }
     this.stocked = true
-    for (const v of FLEET.slice(0, 5)) if (!this.disposed) await this.prepare(v.id)
     void this.stock()
+  }
+  /** Counts something that loads. Slow frames in the meantime say nothing about the device. */
+  private async working<T>(job: Promise<T>): Promise<T> {
+    this.busy++
+    try { return await job } finally { this.busy--; this.calmAt = performance.now() + 1500 }
   }
   private stocked = false
   /** The rest of the garage is only fetched for those who come to LA Customs, one car after the other. */
@@ -333,20 +348,20 @@ export class Engine {
   private prepare(id: VehicleId) {
     let job = this.prepared.get(id)
     if (!job) {
-      job = this.load(id).then(async (car) => {
+      job = this.working(this.load(id).then(async (car) => {
         if (car === this.car) return car
         car.setBuild(this.ui.build)
         await this.upload(car.group)
         await this.renderer.compileAsync(car.group, this.camera, this.stage.scene)
         // Painted rims use another shader than the ones it came with
         for (const rims of ['#ffffff', STOCK.rims, this.ui.build.rims]) {
-          await this.frameEnd()
           if (this.disposed) break
           car.setBuild({ ...this.ui.build, rims })
-          this.sketch(car.group)
+          await this.draw(car.group)
         }
+        car.setBuild(this.ui.build)
         return car
-      }).catch(() => { this.prepared.delete(id); return null })
+      })).catch(() => { this.prepared.delete(id); return null })
       this.prepared.set(id, job)
     }
     return job
@@ -356,15 +371,26 @@ export class Engine {
     await this.upload(thing)
     if (this.disposed) return
     await this.renderer.compileAsync(thing, this.camera, this.stage.scene)
+    if (big) return this.draw(thing)
+    await this.frameEnd()
+    if (!this.disposed) this.sketch(thing)
+  }
+  /** Draws every part once in a corner, as many per frame as there is time for. Parts seen before in the same dress are skipped. */
+  private readonly drawn = new WeakMap<Object3D, unknown>()
+  private async draw(thing: Object3D) {
     const parts: Object3D[] = []
-    if (big) thing.traverse((o) => { if ((o as Mesh).isMesh) parts.push(o) })
-    else parts.push(thing)
+    thing.traverse((o) => { if (((o as Mesh).isMesh || (o as Sprite).isSprite) && this.drawn.get(o) !== (o as Mesh).material) parts.push(o) })
+    let start = -1e9
     for (const o of parts) {
-      await this.frameEnd()
+      if (performance.now() - start > SPARE) { await this.frameEnd(); start = performance.now() }
       if (this.disposed) return
-      const { parent } = o, at = parent?.children.indexOf(o) ?? -1
+      // Its children have their own turn
+      const { parent, children } = o, at = parent?.children.indexOf(o) ?? -1
+      o.children = []
       this.sketch(o)
-      if (parent) { parent.add(o); parent.children.splice(at, 0, parent.children.pop()!) }
+      o.children = children
+      this.drawn.set(o, (o as Mesh).material)
+      if (parent) { o.parent = parent; parent.children.splice(at, 0, o) }
     }
   }
   private sketch(group: Object3D) {
@@ -873,7 +899,9 @@ export class Engine {
   private watch(ms: number) {
     // The workshop says nothing about how the street will run
     if (this.locked !== undefined || ms > 1500) return
-    if (this.ui.mode === 'customs' || this.studio > 0.01) { this.samples = []; this.took = 0; return }
+    // While something loads, slow frames say nothing about how the game will run
+    if (this.busy || performance.now() < this.calmAt) return this.forget()
+    if (this.ui.mode === 'customs' || this.studio > 0.01) return this.forget()
     this.rest--
     this.samples.push(ms)
     // Very slow devices do not have to suffer through 40 frames first
@@ -881,13 +909,21 @@ export class Engine {
     this.took += ms
     if (n < 40 && (n < 12 || this.took < 1500)) return
     this.took = 0
-    const median = this.samples.sort((a, b) => a - b)[n >> 1], { wait } = this
+    const median = this.samples.sort((a, b) => a - b)[n >> 1], { wait } = this, gpu = this.meter.take()
     this.samples = []
     if (this.slower) {
       // A screen that shows 50 pictures a second, or a busy processor, gains nothing from a blurry city
       const vain = median > this.slower * 0.93
       this.slower = 0
       if (vain) { this.rest = wait.less; wait.less *= 2; this.sharpen(this.before); return }
+    }
+    if (gpu !== null) {
+      // The graphics card says how long it really needs, so nothing has to be tried out
+      const at = (level: number) => gpu * (SHARP[level] / SHARP[this.level]) ** 2
+      this.samples = []
+      if (median > 19.5 && gpu > 12.5) { let l = this.level; while (l < SHARP.length - 1 && at(l) > 12.5) l++; if (l !== this.level) this.sharpen(l) }
+      else if (this.level > 0 && at(this.level - 1) < 10.5) this.sharpen(this.level - 1)
+      return
     }
     if (median > 19.5) {
       // Too slow right after more sharpness: that was too much, and the next try has to wait longer
@@ -902,10 +938,13 @@ export class Engine {
       if (this.level > 0 && this.smooth > wait.more) { this.sharpen(this.level - 1); this.smooth = -1 }
     }
   }
+  /** Times from another place or another sharpness say nothing about this one. */
+  private forget() { this.samples = []; this.took = 0; this.meter.take() }
   private sharpen(level: number) {
     this.level = clamp(level, 0, SHARP.length - 1)
     try { localStorage.setItem(KEPT, String(this.level)) } catch { /* only for this visit then */ }
     this.applyLevel()
+    this.forget()
   }
   /**
    * What is near is drawn first, so that what it covers costs nothing. Things at a similar distance stay
@@ -946,7 +985,9 @@ export class Engine {
     this.present(Math.min(dt, 0.1))
     // Shadows move slowly enough to be drawn every other frame
     this.renderer.shadowMap.needsUpdate = this.stage.shadows && (this.odd = !this.odd)
+    this.meter.begin()
     this.renderer.render(this.stage.scene, this.camera)
+    this.meter.end()
   }
 
   private odd = false

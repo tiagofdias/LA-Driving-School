@@ -26,6 +26,8 @@ const PEOPLE = {
   w5: ['Adults/Female_Adult_06', 0.4], w6: ['Adults/Female_Adult_08', 0.4], w7: ['Adults/Female_Adult_13', 0.4], w8: ['Adults/Female_Adult_17', 0.4], w9: ['Adults/Female_Adult_12', 0.4], w10: ['Professions/Business_Female_02', 0.4],
   m8: ['Adults/Male_Adult_04', 0.4], m9: ['Adults/Male_Adult_10', 0.4], m10: ['Adults/Male_Adult_17', 0.4], m11: ['Adults/Male_Adult_18', 0.4], m12: ['Professions/Delivery_Male_01', 0.4], m13: ['Adults/Male_Adult_01', 0.4],
   guard: ['Professions/Security_Male_01', 0.4], medic: ['Professions/Medical_Female_01', 0.4],
+  // For the Old West. Their hats are made in the engine.
+  c2: ['Adults/Male_Adult_14', 0.4], c3: ['Professions/Business_Male_04', 0.4], c5: ['Professions/Wood_Male_01', 0.4], c6: ['Adults/Male_Adult_02', 0.4],
 }
 const CLIPS = {
   idle_m: 'static/m_idle_neutral_01', idle_f: 'static/f_idle_neutral_01', look_m: 'static/m_idle_look_around_01',

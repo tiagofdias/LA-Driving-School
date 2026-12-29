@@ -50,6 +50,8 @@ export class Person {
   standIn = false
   /** Set for people in a car. */
   ride: { cabin: Cabin; driving: boolean; steer: number; look: number; sick?: Nausea } | null = null
+  /** Set for people on a horse: how high the saddle is, and how much they lean into it. */
+  mount: { saddle: number; lean: number } | null = null
   /** Where the mouth of someone leaning out of a window is, and which way it points. */
   readonly mouth = new Vector3()
   readonly facing = new Vector3()
@@ -114,10 +116,42 @@ export class Person {
     for (const [b, q] of this.still) b.quaternion.copy(q)
     this.still.length = 0
     this.mixer.update(dt)
-    this.sync(this.ride ? 1 : Math.min(1, dt * 12))
+    this.sync(this.ride || this.mount ? 1 : Math.min(1, dt * 12))
     this.object.scale.setScalar(this.ride ? SEATED : 1)
     if (!this.ride?.sick) this.shift.set(0, 0, 0)
     if (this.ride) this.sitIn(this.ride)
+    else if (this.mount) this.straddle(this.mount)
+  }
+
+  /** Something to wear or carry, on one of the bones. It is placed in metres from the bone, seen from the front. */
+  wear(bone: string, thing: Object3D, up: number, ahead: number) {
+    const b = this.bones[bone], { object } = this, was = object.position.clone(), yaw = object.rotation.y
+    object.position.set(0, 0, 0)
+    object.rotation.y = 0
+    object.updateMatrixWorld(true)
+    thing.position.copy(b.getWorldPosition(A)).add(B.set(0, up, -ahead))
+    thing.updateMatrixWorld(true)
+    b.attach(thing)
+    object.position.copy(was)
+    object.rotation.y = yaw
+  }
+
+  /** Legs on both sides of a horse, hands at the reins. */
+  private straddle({ saddle, lean }: NonNullable<Person['mount']>) {
+    const b = this.bones, { object } = this
+    for (const n of ['Spine', 'Neck', 'L_UpperArm', 'L_Forearm', 'L_Hand', 'R_UpperArm', 'R_Forearm', 'R_Hand', 'L_Thigh', 'L_Calf', 'L_Foot', 'R_Thigh', 'R_Calf', 'R_Foot']) if (b[n]) this.still.push([b[n], b[n].quaternion.clone()])
+    object.position.y = saddle - HIP
+    object.updateMatrixWorld(true)
+    const at = (x: number, y: number, z: number) => object.localToWorld(new Vector3(x, HIP + y, z)), dir = (x: number, y: number, z: number) => new Vector3(x, y, z).applyQuaternion(object.quaternion), right = dir(1, 0, 0)
+    turn(b.Spine, new Quaternion().setFromAxisAngle(right, -lean))
+    turn(b.Neck, new Quaternion().setFromAxisAngle(right, lean * 0.7))
+    for (const [n, s] of [['L', -1], ['R', 1]] as const) {
+      const foot = b[`${n}_Foot`].getWorldQuaternion(new Quaternion())
+      reach(b[`${n}_Thigh`], b[`${n}_Calf`], b[`${n}_Foot`], at(s * 0.37, -0.68, -0.06), dir(s * 0.7, 0.1, -1))
+      // Toes forward and a little up, in the stirrup
+      turn(b[`${n}_Foot`], foot.multiply(b[`${n}_Foot`].getWorldQuaternion(new Quaternion()).invert()))
+      reach(b[`${n}_UpperArm`], b[`${n}_Forearm`], b[`${n}_Hand`], at(s * 0.07, 0.24, -0.36 - lean * 0.3), dir(s * 0.6, -1, 0.5))
+    }
   }
 
   /** Fits the pose of a chair to a car: leaning back, legs in the footwell, hands on the wheel. */
@@ -286,6 +320,19 @@ export class People {
     post('m4', 50.6, -300.6, -Math.PI * 0.3, 'phone')
   }
 
+  private readonly riders: Person[] = []
+  /** People who only sit in the visitor's car. */
+  join(...who: Person[]) { for (const p of who) { this.riders.push(p); this.group.add(p.object) } }
+  /** Moves only those in the car, while the rest of the city is far away. */
+  ride(dt: number) { for (const p of [this.examiner, this.instructor, this.driver, ...this.riders]) if (p.object.visible) p.update(dt) }
+  /** Hides or shows everyone else. */
+  setCity(on: boolean) { for (const o of this.group.children) if (!this.riders.some((p) => p.object === o)) o.visible = on && o.visible }
+  /** Someone for another time. They do not belong to the city's crowd. */
+  guest(role: Role, scene: Object3D) {
+    if (!this.assets.people.has(role)) { this.dress(role, scene); this.assets.people.set(role, scene as Group) }
+    return new Person(role, this.assets.people.get(role)!, this.assets.clips)
+  }
+
   private hire(role: Role) {
     // Until their own model is there, others stand in
     const { people } = this.assets, model = people.get(role), p = new Person(role, model ?? people.get(FEMALE.test(role) ? 'w1' : 'm1')!, this.assets.clips)
@@ -348,7 +395,7 @@ export class People {
       p.object.visible = near
       if (near) p.update(dt)
     }
-    for (const p of [this.examiner, this.instructor, this.driver]) if (p.object.visible) p.update(dt)
+    this.ride(dt)
   }
 
   private walk(w: Walker, dt: number, time: number, cars: { x: number; z: number; v: number }[]) {

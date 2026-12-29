@@ -55,7 +55,7 @@ export function Hud({ scene, ui, say, map, onMap }: { scene: Scene; ui: Ui; say:
       <div className="dash">
         {driving && (
           <div className="gauges">
-            <div className="limit" aria-hidden="true"><span>Speed limit</span><b>35</b></div>
+            {ui.era === 'now' ? <div className="limit" aria-hidden="true"><span>Speed limit</span><b>35</b></div> : <div className="limit home"><span>To get back</span><b>88</b></div>}
             {arrow(1, 'left', 'M11 3 2 12l9 9v-5.500h11v-7H11z')}
             <p className="speed" aria-hidden="true"><span ref={speed}>0</span> mph</p>
             {arrow(-1, 'right', 'm13 3 9 9-9 9v-5.500H2v-7h11z')}
@@ -63,7 +63,7 @@ export function Hud({ scene, ui, say, map, onMap }: { scene: Scene; ui: Ui; say:
         )}
         <div className="tools">
           <button type="button" className="tool" aria-pressed={audible} onClick={toggleSound}>Sound {audible ? 'on' : 'off'}</button>
-          {!lesson && <button type="button" className="tool" onClick={() => run((g) => g.nextLook())} aria-label={`Light: ${LOOK[ui.look]}. Change it.`}>{LOOK[ui.look]}</button>}
+          {!lesson && ui.era === 'now' && <button type="button" className="tool" onClick={() => run((g) => g.nextLook())} aria-label={`Light: ${LOOK[ui.look]}. Change it.`}>{LOOK[ui.look]}</button>}
           {driving && <button type="button" className="tool" onClick={() => run((g) => g.cycleView())}>Camera<kbd>C</kbd></button>}
           {driving && <button type="button" className="tool" onClick={() => run((g) => g.recover())}>{ui.drill.id ? 'Start over' : 'Reset'}<kbd>R</kbd></button>}
         </div>

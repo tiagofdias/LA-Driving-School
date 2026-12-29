@@ -26,7 +26,9 @@ export interface Assets {
 /** Everyone who can turn up in the city. */
 export const CAST = ['examiner', 'instructor', 'desk', 'mechanic', 'worker', 'w1', 'w2', 'w3', 'w4', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7',
   'w5', 'm8', 'w6', 'm9', 'w7', 'm10', 'w8', 'm11', 'w9', 'm12', 'w10', 'm13', 'guard', 'medic'] as const
-export type Role = (typeof CAST)[number]
+/** Those who only turn up with the time machine. */
+export type Traveler = 'marty' | 'doc' | 'c2' | 'c3' | 'c5' | 'c6'
+export type Role = (typeof CAST)[number] | Traveler
 
 export const loadPerson = async (base: string, role: Role) => (await gltf.loadAsync(`${base}models/people/${role}.glb`)).scene
 

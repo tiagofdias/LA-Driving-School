@@ -197,7 +197,8 @@ const THROUGH = /* glsl */ `
   reflectedLight.directDiffuse += diffuseColor.rgb * uSun * uSunPower * (0.03 + 0.1 * behind);`
 const SWAY = 'float far = max(transformed.y - 3.0, 0.0); transformed.xz += sin(uTime * vec2(0.9, 0.7) + instanceMatrix[3].z + transformed.y * 0.15) * far * far * 0.0009;'
 
-function palms(rand: Rand, frond: Texture, solids: Rect[]) {
+/** Palm trees at the given places. */
+export function palmTrees(rand: Rand, frond: Texture, list: Matrix4[]) {
   const H = 12
   const trunk = new CylinderGeometry(0.13, 0.21, H, 9, 9)
   {
@@ -242,6 +243,9 @@ function palms(rand: Rand, frond: Texture, solids: Rect[]) {
     albedo: 'diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.66, 0.66, 0.46), vec3(0.24, 0.17, 0.1) * (0.5 + diffuseColor.g), vDry);',
     light: THROUGH,
   })
+  return scattered(list, (cell) => [instanced(trunk, bark, cell), instanced(crown, leaves, cell)])
+}
+function palms(rand: Rand, frond: Texture, solids: Rect[]) {
   const list: Matrix4[] = []
   alongStreets(13.333, 6.7, 11.1, (x, z, _, avenue, line) => {
     if (!isClear(x, z) || !(avenue && line === 0) && rand() < 0.62) return
@@ -250,7 +254,7 @@ function palms(rand: Rand, frond: Texture, solids: Rect[]) {
     solids.push({ x0: x - 0.22, x1: x + 0.22, z0: z - 0.22, z1: z + 0.22 })
   })
   for (const [x, z] of [[14, -80.4], [47.5, -89], [47.5, -131.5], [-76.5, -60.5], [-13, -115], [-13, -95]]) list.push(place(x, KERB, z, rand() * 6, 1, 0.8 + rand() * 0.3, 1))
-  return scattered(list, (cell) => [instanced(trunk, bark, cell), instanced(crown, leaves, cell)])
+  return palmTrees(rand, frond, list)
 }
 
 /** Puts the largest triangles first, then lets the shadow draw only that share of them. */

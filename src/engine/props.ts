@@ -7,6 +7,8 @@ export type PropName =
   | 'chest' | 'press' | 'vice' | 'compressor' | 'welder' | 'toolbox' | 'ladder' | 'cart' | 'shelves' | 'tyre' | 'rim' | 'barrel' | 'jerrycan' | 'crate' | 'can' | 'box' | 'crane' | 'camera'
   | 'wetfloor' | 'desk' | 'chair' | 'armchair' | 'lounge' | 'table' | 'coffee' | 'display' | 'laptop' | 'screen' | 'lamp' | 'plant' | 'monstera' | 'succulent' | 'boombox' | 'rat' | 'covered'
   | 'phone' | 'utility' | 'cabinet' | 'trash' | 'aircon'
+  // The Old West
+  | 'bucket' | 'rocker' | 'bench' | 'lantern' | 'rock' | 'boulder' | 'stone' | 'bush' | 'scrub' | 'grass' | 'rooibos' | 'log'
 
 interface Spot { at: Matrix4; x: number; z: number; room: number }
 interface Kind { meshes: InstancedMesh[]; own: Matrix4[]; spots: Spot[] }

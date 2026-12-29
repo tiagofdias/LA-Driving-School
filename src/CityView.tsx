@@ -60,7 +60,7 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
   }, [report, onResults])
 
   // M opens and closes the map
-  const canMap = !intro && !examining && !drill?.id && (mode === 'drive' || mode === 'walk') && !report
+  const canMap = ui?.era === 'now' && !intro && !examining && !drill?.id && (mode === 'drive' || mode === 'walk') && !report
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.code !== 'KeyM' || e.repeat || e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest?.('input')) return

@@ -57,6 +57,12 @@ export function createSky() {
           vec3 light = uSun * uSunPower * 0.32 * max(-dot(normalize(d.xz + 1e-4), uSunDir.xz), 0.0) + uMid * 0.36 + uGround * 0.3;
           float pane = step(0.45, fract(turn * 3.0)) * step(0.4, fract(d.y * 22.0));
           vec3 house = mix(vec3(0.62, 0.53, 0.43), vec3(0.42, 0.28, 0.2), step(0.6, hash(vec2(plot, 6.0)))) * light * (1.0 - 0.65 * pane) + pane * uNight * vec3(0.5, 0.32, 0.15) * step(0.5, hash(vec2(floor(turn * 3.0), floor(d.y * 22.0))));
+          // In 2085 they are taller and full of neon
+          if (uRound > 1.5) {
+            roof = (0.45 + 0.5 * hash(vec2(plot, 4.0))) * (0.12 + 0.88 * open);
+            vec3 sign = mix(mix(vec3(1.0, 0.1, 0.5), vec3(0.1, 0.75, 1.0), step(0.0, d.x)), vec3(1.0, 0.6, 0.2), step(0.72, hash(vec2(plot, 9.0))));
+            house = uMid * 0.5 + pane * vec3(0.35, 0.4, 0.55) * step(0.6, hash(vec2(floor(turn * 3.0), floor(d.y * 22.0)))) + sign * (smoothstep(0.1, 0.03, abs(fract(turn) - 0.5)) * 1.6 + smoothstep(0.14, 0.02, d.y) * 1.3);
+          }
           c = mix(c, house, smoothstep(roof + 0.01, roof - 0.01, d.y) * step(0.0, d.y));
         }
 

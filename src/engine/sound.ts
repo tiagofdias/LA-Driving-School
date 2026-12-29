@@ -16,6 +16,11 @@ export class EngineSound {
   private readonly throat = this.ctx.createOscillator()
   private readonly growl = this.ctx.createGain()
   private readonly splash = this.ctx.createGain()
+  /** The time machine: a hum that climbs, and a roll of thunder. */
+  private readonly hum = this.ctx.createOscillator()
+  private readonly beat = this.ctx.createOscillator()
+  private readonly power = this.ctx.createGain()
+  private flash = 0
   private tick = false
 
   constructor() {
@@ -59,6 +64,9 @@ export class EngineSound {
     this.growl.gain.value = 0
     this.throat.connect(mouth).connect(this.growl).connect(this.out)
     this.throat.start()
+    this.power.gain.value = 0
+    for (const o of [this.hum, this.beat]) { o.type = 'triangle'; o.connect(this.power); o.start() }
+    this.power.connect(this.out)
     this.wail.type = 'square'
     const soft = this.ctx.createBiquadFilter()
     soft.type = 'lowpass'
@@ -68,7 +76,7 @@ export class EngineSound {
     this.wail.start()
   }
 
-  update({ mph, throttle, slip, hit, walking, blink, siren, sick }: Telemetry) {
+  update({ mph, throttle, slip, hit, walking, blink, siren, sick, charge, bang }: Telemetry) {
     const t = this.ctx.currentTime
     // Six gears: the note climbs, drops and climbs again.
     const gear = Math.min(5, Math.floor(mph / 17)), climb = (mph - gear * 17) / 17
@@ -82,6 +90,11 @@ export class EngineSound {
     this.throat.frequency.setTargetAtTime(72 + sick * 46 + Math.random() * 26, t, 0.03)
     this.growl.gain.setTargetAtTime(sick * sick * 0.5, t, 0.06)
     this.splash.gain.setTargetAtTime(sick * (0.1 + Math.random() * 0.14), t, 0.03)
+    this.hum.frequency.setTargetAtTime(90 + charge * 330, t, 0.1)
+    this.beat.frequency.setTargetAtTime(97 + charge * 338, t, 0.1)
+    this.power.gain.setTargetAtTime(charge * charge * 0.07, t, 0.08)
+    if (bang > this.flash + 0.4) this.thud(1, 2.6)
+    this.flash = bang
     if (hit > 1) this.thud(Math.min(1, hit / 9))
     // A siren rises and falls. The turn signal clicks twice per blink.
     this.wail.frequency.setTargetAtTime(820 + 340 * Math.sin(t * 2.4), t, 0.05)
@@ -102,15 +115,17 @@ export class EngineSound {
     source.start(t, Math.random() * 0.5, 0.04)
   }
 
-  private thud(force: number) {
+  private thud(force: number, length = 0.28) {
     const t = this.ctx.currentTime, source = this.ctx.createBufferSource(), low = this.ctx.createBiquadFilter(), g = this.ctx.createGain()
     source.buffer = this.noise
     low.type = 'lowpass'
     low.frequency.value = 180 + force * 500
     g.gain.setValueAtTime(0.25 + force * 0.6, t)
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.28)
+    g.gain.exponentialRampToValueAtTime(0.001, t + length)
     source.connect(low).connect(g).connect(this.out)
-    source.start(t, Math.random() * 0.5, 0.3)
+    source.loop = true
+    source.start(t, Math.random() * 0.5)
+    source.stop(t + length + 0.02)
   }
 
   stop() {

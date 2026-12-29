@@ -64,6 +64,15 @@ vec3 lampLight(vec3 p, vec3 n) {
   if (p.x > 46.0 && p.x < 66.0 && p.z > -126.0 && p.z < -94.0) return vec3(1.0, 0.93, 0.84) * (0.55 + 0.45 * n.y + 0.12 * n.x);
   if (p.x > 30.0 && p.x < 54.0 && p.z > -305.0 && p.z < -285.0) return vec3(0.88, 0.95, 1.0) * (0.45 + 0.5 * n.y + 0.1 * n.z);
   if (uNight < 0.02) return vec3(0.0);
+  // The boulevard of 2085: white strips over the road, and neon from both sides
+  if (p.x < -2000.0) {
+    float x = p.x + 3000.0, z = 36.0 * floor(p.z / 36.0 + 0.5);
+    vec3 neon = vec3(0.75, 0.9, 1.0) * (lampAt(vec3(-9.0 - x, 9.5 - p.y, z - p.z), n) + lampAt(vec3(9.0 - x, 9.5 - p.y, z - p.z), n)) * 0.55;
+    float hue = texture2D(tNoise, vec2(p.z * 0.0043, 0.2)).r, low = exp(-abs(p.y) * 0.045);
+    neon += mix(vec3(1.0, 0.1, 0.55), vec3(1.0, 0.45, 0.12), smoothstep(0.42, 0.6, hue)) * (0.3 + 0.7 * max(-n.x, 0.0)) * low * 0.2 * exp(-max(x + 19.0, 0.0) * 0.05);
+    neon += mix(vec3(0.1, 0.75, 1.0), vec3(0.45, 0.25, 1.0), smoothstep(0.42, 0.6, hue)) * (0.3 + 0.7 * max(n.x, 0.0)) * low * 0.2 * exp(-max(19.0 - x, 0.0) * 0.05);
+    return neon * uNight;
+  }
   float dx = p.x - 160.0 * clamp(floor(p.x / 160.0 + 0.5), -1.0, 1.0);
   float dz = p.z - 200.0 * clamp(floor(p.z / 200.0 + 0.5), -3.0, 0.0);
   float near = 0.0;

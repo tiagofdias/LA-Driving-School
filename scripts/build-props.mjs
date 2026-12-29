@@ -1,7 +1,9 @@
 /**
  * Packs furniture, tools and street objects from Poly Haven (all CC0) into one small file.
  *
- *   node scripts/build-props.mjs <folder with one Poly Haven glTF (1K) per subfolder>
+ *   node scripts/build-props.mjs <folder with one Poly Haven glTF (1K) per subfolder> [west]
+ *
+ * With `west` it packs what stands around in the Old West instead.
  *
  * Every object leaves as one node with its name, in metres, standing on y = 0 and centred on x and z.
  */
@@ -13,9 +15,14 @@ import { quantize, reorder, weld } from '@gltf-transform/functions'
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer'
 import sharp from 'sharp'
 
-const SRC = process.argv[2]
+const SRC = process.argv[2], FILE = process.argv[3] ?? 'props'
 /** name: [folder, height in metres, triangles, texture size, parts to leave out] */
-const PROPS = {
+const PROPS = FILE === 'west' ? {
+  barrel: ['wine_barrel_01', 0.9, 900, 512], bucket: ['wooden_bucket_01', 0.36, 500, 256], crate: ['wooden_crate_01', 0.42, 500, 256], box: ['wooden_crate_02', 0.5, 700, 256],
+  rocker: ['Rockingchair_01', 1.05, 1600, 256], bench: ['painted_wooden_bench', 0.89, 630, 256], lantern: ['Lantern_01', 0.34, 700, 256],
+  rock: ['namaqualand_boulder_02', 1.1, 520, 512], boulder: ['namaqualand_boulder_04', 2.2, 640, 512], stone: ['namaqualand_boulder_05', 0.5, 180, 256],
+  bush: ['shrub_02', 1.15, 1100, 512, /_[b-d]$/], scrub: ['shrub_04', 0.42, 600, 256], grass: ['shrub_03', 0.5, 420, 256, /_[b-d]$/], rooibos: ['wild_rooibos_bush', 0.75, 1100, 512, /_[b-e]$/], log: ['dead_tree_trunk_02', 0.8, 600, 512],
+} : {
   chest: ['metal_tool_chest', 0.86, 2600, 512], press: ['drill_press_01', 0.8, 3200, 512], vice: ['bench_vice_01', 0.26, 1500, 256], compressor: ['old_military_compressor', 1.18, 4200, 512],
   welder: ['portable_welding_cart', 1.4, 3200, 512], toolbox: ['metal_toolbox', 0.3, 1400, 256], ladder: ['ladder_sectioned_01', 2.6, 1600, 256], cart: ['tool_cart', 0.96, 2600, 512],
   shelves: ['steel_frame_shelves_01', 2.1, 700, 512], tyre: ['old_tyre', 0.66, 700, 256], rim: ['rusted_wheel_rim_01', 0.44, 900, 256], barrel: ['barrel_03', 0.93, 600, 512],
@@ -59,7 +66,7 @@ for (const [name, [folder, height, target, px, without]] of Object.entries(PROPS
   const mesh = doc.createMesh(name)
   let used = 0
   for (const [mat, g] of groups) {
-    const P = Float32Array.from(g.P, (x, i) => (x - off[i % 3]) * s), N = new Float32Array(g.N), U = new Float32Array(g.U), leaves = /leaves/.test(mat.getName())
+    const P = Float32Array.from(g.P, (x, i) => (x - off[i % 3]) * s), N = new Float32Array(g.N), U = new Float32Array(g.U), leaves = /leaves|shrub|bush/.test(mat.getName())
     let I = new Uint32Array(g.I)
     const want = Math.floor((I.length / 3) * Math.min(1, target / all)) * 3
     if (want < I.length) {
@@ -89,5 +96,5 @@ await doc.transform(weld(), reorder({ encoder: MeshoptEncoder }), quantize({ qua
 doc.createExtension(EXTTextureWebP).setRequired(true)
 doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE })
 const bin = await io.writeBinary(doc)
-writeFileSync('public/models/props.glb', bin)
-console.log('props.glb', (bin.length / 1e6).toFixed(2), 'MB', Math.round(total), 'triangles')
+writeFileSync(`public/models/${FILE}.glb`, bin)
+console.log(`${FILE}.glb`, (bin.length / 1e6).toFixed(2), 'MB', Math.round(total), 'triangles')

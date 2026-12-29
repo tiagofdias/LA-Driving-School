@@ -80,7 +80,7 @@ export class Eggs {
     this.typed.length = 0
   }
 
-  update(dt: number, time: number, car: Pose, mph: number, /** The wheel is held to one side. */ circling: boolean, foot: { x: number; z: number } | null, free: boolean) {
+  update(dt: number, time: number, car: Pose, mph: number, /** The wheel is held to one side. */ circling: boolean, foot: { x: number; z: number } | null, free: boolean, /** The time machine has better things to do at 88. */ warp = true) {
     this.draw(time)
     this.trail(dt, time, car)
     const turned = Math.atan2(Math.sin(car.yaw - this.lastYaw), Math.cos(car.yaw - this.lastYaw))
@@ -98,7 +98,7 @@ export class Eggs {
     })
     if (foot) return
 
-    if (mph >= 88 && !this.warped) {
+    if (warp && mph >= 88 && !this.warped) {
       this.warped = true
       this.burn = 1.3
       this.show({ title: '88 miles per hour', text: 'It’s another time of day now. Where you’re going, you still need a license.' }, 'warp')

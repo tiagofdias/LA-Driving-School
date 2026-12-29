@@ -112,6 +112,12 @@ const MODELS = [
     paint: (mat) => mat === 'EXT_paint', drop: /^(rimsblur|kchain.*|INT_(decals|lights).*|hedlights_ON|EXT_badges_plate)$/,
     ratio: 0.45, error: 0.0015, texture: 512, tune: (mat) => (mat === 'paint' ? [0.85, 0.0004] : /^INT/.test(mat) ? [0.2, 0.006] : null),
   },
+  {
+    in: 'delorean.glb', out: 'delorean.glb', yaw: 0, length: 4.4,
+    wheel: (_, mat) => /^(tire_diff|tire_back|material)$/.test(mat), drop: /^(black|script_rt_dials_dukes|clotch|dmc12_radiator|stiching|stitching2|seatbelt|nodamage|bttf_interior|mirror|bulova_.*)$/,
+    ratio: 0.1, error: 0.006, texture: 512,
+    tune: (mat) => (/^(body|bodysteel)$/.test(mat) ? [0.25, 0.0012] : /^([Ii]nterior2?|stiching|stitching2|engine|seatbelt|bttf_dash_tfc)$/.test(mat) ? [0.05, 0.012] : /^bttf_(digits|flux1|grid)/.test(mat) ? [1, 0] : null),
+  },
   { in: 'honda_cb500x.glb', out: 'cb500x.glb', yaw: 1, length: 2.17, ratio: 0.12, error: 0.004, texture: 512 },
   { in: 'bajaj_avenger_cruise_200.glb', out: 'avenger.glb', yaw: 2, length: 2.22, ratio: 0.2, error: 0.012, texture: 512 },
 ]
@@ -321,6 +327,8 @@ for (const spec of MODELS) {
       material = paints.get(material)
     }
     // Saved as see-through, though only the windows are: cut those out and draw the rest once
+    // Which kind of metal shines how is one more picture per material that nobody can tell apart
+    material?.setExtension('KHR_materials_specular', null)
     if (spec.solid?.test(material?.getName())) material.setAlphaMode('MASK').setAlphaCutoff(0.5)
     const color = spec.colors?.[material?.getName()]
     if (color) material.setBaseColorTexture(null).setBaseColorFactor([...color, 1])

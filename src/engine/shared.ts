@@ -24,6 +24,8 @@ export const shared = {
   uRound: { value: 0 },
   /** x, z, yaw, headlight strength */
   uCar: { value: new Vector4() },
+  /** A lamp next to the camera for close-ups at night: x, y, z, strength. */
+  uFilm: { value: new Vector4() },
   /** Color and strength of the light under the car. */
   uGlow: { value: new Vector4() },
   tNoise: { value: empty },
@@ -39,7 +41,7 @@ uniform float uTime, uSunPower, uNight, uStudio, uRound, uHaze, uClouds, uWet;
 uniform vec3 uZenith, uMid, uHorizon, uSun, uFog, uGround, uSunDir;
 // Light that bounced off warm walls. It balances the blue of a clear sky, so other skies get none of it.
 vec3 warmed(vec3 tint) { return mix(vec3(1.0), tint, smoothstep(0.02, 0.22, uMid.b - uMid.r)); }
-uniform vec4 uCar, uGlow;
+uniform vec4 uCar, uGlow, uFilm;
 uniform sampler2D tNoise;
 const float LAMP_GAP = ${LAMP_GAP.toFixed(1)};
 
@@ -77,6 +79,7 @@ vec3 lampLight(vec3 p, vec3 n) {
     beam *= smoothstep(0.0, 3.0, ahead) * exp(-ahead * 0.045) * exp(-max(p.y - 0.5 - ahead * 0.05, 0.0) * 1.4);
     light += vec3(1.0, 0.95, 0.86) * beam * uCar.w * 1.5 * uNight;
   }
+  if (uFilm.w > 0.0) { vec3 to = uFilm.xyz - p; float d2 = dot(to, to); light += vec3(1.0, 0.88, 0.72) * uFilm.w * uNight * max(dot(n, to), 0.0) / sqrt(d2) / (0.6 + d2); }
   return light;
 }
 `

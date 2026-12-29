@@ -348,14 +348,17 @@ export function mob(at: number): Happening {
       const start = 7.2, end = start + SHOW
       // Nobody steps in front of a car that is not going to stop
       const danger = s.speed > 3 && left > -4 && left < 3 + s.speed * 0.7
-      if (danger) for (const p of cast.list) p.play('idle')
+      if (danger && clock < start) for (const p of cast.list) p.play('idle')
       else if (clock < start) {
         // One first, then all of them
         cast.list.forEach((p, i) => { if (clock > (i === 2 ? 0 : 1.6 + i * 0.12) && p.step(dt, ...spots[i], i === 2 ? 2 : 3) < 0.1) { p.play('idle'); p.face(dt, base.yaw + Math.PI) } })
       } else if (clock < end) {
         const name = clock < start + SHOW * 0.5 ? 'dance1_f' : clock < end - 2 ? 'dance2_m' : 'cheer'
         for (const p of cast.list) { p.face(dt, base.yaw + Math.PI); p.play(name) }
-      } else cast.list.forEach((p, i) => { if (p.step(dt, ...P((i % 5 > 2 || (i % 5 === 2 && i < 5) ? 1 : -1) * (12.2 + (i % 2) * 0.6), i * 0.7 - 3), 2.6) < 0.1) p.play('idle') })
+      } else cast.list.forEach((p, i) => {
+        const [r, a] = seenFrom(s.pose, p.x, p.z), wait = s.speed > 1.5 && a > -2.5 && a < 3 + s.speed * 0.8 && Math.abs(r) < 4.6 && Math.abs(r) > 1.3
+        if (wait || p.step(dt, ...P((i % 5 > 2 || (i % 5 === 2 && i < 5) ? 1 : -1) * (12.2 + (i % 2) * 0.6), 0.4 + i * 0.4), 2.9) < 0.1) p.play('idle')
+      })
       s.music(clock > start - 1.2 && clock < end - 1.6 ? 1 : 0)
       if (hit(3)) s.say('Why have they all stopped walking?', 3)
       if (hit(start + 1)) s.say('Oh no. It’s a flash mob. Wait until they’re done.', 4)

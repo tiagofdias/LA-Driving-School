@@ -10,9 +10,9 @@ const seconds = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60
 /** What the person in the passenger seat says. */
 export function Voice({ who, text }: { who: 'examiner' | 'instructor' | 'mom'; text: string }) {
   return (
-    <div className="voice">
+    <div className="voice" data-who={who}>
       <img src={`${import.meta.env.BASE_URL}people/${who}.webp`} alt="" width="160" height="160" />
-      <p role="status"><b>{{ examiner: 'Examiner', instructor: 'Instructor', mom: 'The examiner’s mom, on speaker' }[who]}</b>{text}</p>
+      <p role="status"><b>{{ examiner: 'Examiner', instructor: 'Instructor', mom: 'The examiner’s mom' }[who]}</b>{text}</p>
     </div>
   )
 }

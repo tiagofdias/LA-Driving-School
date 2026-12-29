@@ -226,7 +226,7 @@ export class Exam {
     })
     this.queue.sort((a, b) => a.at - b.at)
     // A nap needs two stretches in a row with nothing else on them
-    if (wish ? wish.includes('nap') : rand() < 0.6) {
+    if (wish ? wish.includes('nap') : rand() < 0.4) {
       const i = free.find((k) => free.includes(k + 1))
       if (i !== undefined) {
         this.nap = { at: legs[i].from + (i ? 8 : 78), to: Math.min(legs[i + 1].to - 58, this.route.path.length - 134), phase: 'wait', clock: 0, stir: 0 }
@@ -246,7 +246,7 @@ export class Exam {
     }
     for (const name of shuffled((wish ?? Object.keys(others)).filter((n) => others[n])).sort((a, b) => +this.met.has(a) - +this.met.has(b))) take((i) => {
       // The police car needs a straight street behind the visitor, and they need time to get back into their lane
-      const at = name === 'siren' ? room(i, 0, 78, 40) : room(i, 40, name === 'works' ? 52 : name === 'star' || name === 'sofa' ? 62 : 30), h = at !== null ? others[name](at, i) : null
+      const at = name === 'siren' ? room(i, 0, 78, 40) : room(i, 40, name === 'works' ? 52 : name === 'star' || name === 'sofa' ? 50 : 30), h = at !== null ? others[name](at, i) : null
       if (h) add(h)
       return !!h
     })

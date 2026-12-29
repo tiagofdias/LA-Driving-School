@@ -55,7 +55,7 @@ export function Hud({ scene, ui, say, map, onMap }: { scene: Scene; ui: Ui; say:
       <div className="dash">
         {driving && (
           <div className="gauges">
-            {ui.era === 'now' ? <div className="limit" aria-hidden="true"><span>Speed limit</span><b>35</b></div> : <div className="limit home"><span>To get back</span><b>88</b></div>}
+            {ui.era === 'moon' ? <div className="limit home"><span>Your weight</span><b>1/6</b></div> : ui.era === 'now' ? <div className="limit" aria-hidden="true"><span>Speed limit</span><b>35</b></div> : <div className="limit home"><span>To get back</span><b>88</b></div>}
             {arrow(1, 'left', 'M11 3 2 12l9 9v-5.500h11v-7H11z')}
             <p className="speed" aria-hidden="true"><span ref={speed}>0</span> mph</p>
             {arrow(-1, 'right', 'm13 3 9 9-9 9v-5.500H2v-7h11z')}

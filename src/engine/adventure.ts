@@ -48,6 +48,8 @@ export abstract class Adventure {
   /** Things in the way at any other time. */
   solid: P2[][] = []
 
+  /** How high the ground is, for the camera. */
+  floor?: (x: number, z: number) => number
   /** Shows what can be seen of it before it starts. */
   present?(free: boolean, x: number, z: number): void
   /** Looks out for its moment while somebody drives about. */

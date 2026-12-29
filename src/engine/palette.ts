@@ -36,6 +36,8 @@ export const LOOKS: Look[] = [
   // Only the time machine gets to these two
   { name: '1879', zenith: '#3d70ae', mid: '#9dbbd3', horizon: '#f2dab2', sun: '#ffdfae', fog: '#dcc09b', ground: '#8f6c47', sunPower: 5.4, sky: 0.95, elevation: 31, heading: 52, night: 0, exposure: 0.82, haze: 0.42, clouds: 0.36, wet: 0 },
   { name: '2085', zenith: '#070a20', mid: '#1b1746', horizon: '#6b2f70', sun: '#8ea2e8', fog: '#2c1d4e', ground: '#15141f', sunPower: 0.3, sky: 0.85, elevation: 40, heading: 40, night: 1, exposure: 1.2, haze: 0.55, clouds: 0.5, wet: 0.6 },
+  // And only a rocket to this one
+  { name: 'Moon', zenith: '#000001', mid: '#010102', horizon: '#020204', sun: '#fff8ea', fog: '#000000', ground: '#55534f', sunPower: 6.4, sky: 0.9, elevation: 27, heading: 74, night: 1, exposure: 0.8, haze: 0, clouds: -1, wet: 0 },
 ]
 /** How many of them belong to the city of today. */
 export const TODAY = 6

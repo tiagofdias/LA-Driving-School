@@ -28,6 +28,7 @@ import { Quake } from './quake'
 import { Snore } from './doze'
 import { Donut } from './donut'
 import type { Adventure, Host, Now } from './adventure'
+import { Moon } from './moon'
 import { Movie } from './movie'
 import { Ufo } from './ufo'
 import { Traffic } from './traffic'
@@ -42,7 +43,7 @@ const ARRIVE = 1.9, ENTER = 4.6, LEAVE = 2.4
 export type Mode = 'drive' | 'walk' | 'customs'
 export type View = 'chase' | 'hood' | 'inside'
 export type PlaceId = 'school' | 'customs' | 'yard' | 'exam'
-export type Action = 'out' | 'in' | 'yard' | 'parallel' | SpotId
+export type Action = 'moon' | 'out' | 'in' | 'yard' | 'parallel' | SpotId
 export type Key = 'gas' | 'brake' | 'left' | 'right' | 'hand' | 'run'
 
 export interface Telemetry {
@@ -139,6 +140,7 @@ export class Engine {
   private readonly snore = new Snore()
   private donut!: Donut
   private stories: Adventure[] = []
+  private moon!: Moon
   /** The one that is going on. */
   private story: Adventure | null = null
   /** How flat the visitor's car is, and how fast that changes. It springs back. */
@@ -258,7 +260,8 @@ export class Engine {
     this.traffic = new Traffic(assets.traffic)
     this.people = new People(assets, coarse ? 8 : 20)
     this.donut = new Donut(this.stage.scene.getObjectByName('donut')!, this.traffic)
-    this.stories = [new Ufo(), new Movie(this.people, this.traffic)]
+    this.moon = new Moon((thing) => this.working(this.show(thing, true)))
+    this.stories = [new Ufo(), new Movie(this.people, this.traffic), this.moon]
     this.exam = new Exam(this.traffic, this.people, this.cones)
     this.times = new Times(base, { assets, people: this.people, show: (thing, big) => this.show(thing, big), swap: (era, start) => this.changeTime(era, start), emit: (change) => this.emit(change), done: (speed) => this.arriveInTime(speed) })
     this.line = new GuideLine(this.stage.ground.guide)
@@ -649,6 +652,7 @@ export class Engine {
     const { mode, prompt } = this.ui
     if (this.ui.veil || this.clip || this.times.era || this.times.trip || this.quake.phase || this.story) return
     if (prompt) {
+      if (prompt.id === 'moon') { this.story = this.moon; return this.moon.begin(this.host) }
       if (prompt.id === 'out') return this.getOut()
       if (prompt.id === 'in') return this.getIn()
       if (prompt.id === 'parallel') return this.startDrill('parallel')
@@ -703,7 +707,7 @@ export class Engine {
   recover() {
     if (this.ui.mode !== 'drive' || this.ui.intro || this.exam.state.report || this.clip || this.ill !== null || this.times.trip || this.quake.phase) return
     const { era } = this.times
-    if (era) return this.behind(() => { const { x, z, yaw } = this.drive.pose; this.drive.place({ x: era.start.x, z: clamp(z, era.stop.z, era.start.z), yaw: Math.cos(yaw) > 0 || x === 0 ? 0 : Math.PI }); this.camYaw = this.drive.pose.yaw }, false, true)
+    if (era && !this.story) return this.behind(() => { const { x, z, yaw } = this.drive.pose; this.drive.place({ x: era.start.x, z: clamp(z, era.stop.z, era.start.z), yaw: Math.cos(yaw) > 0 || x === 0 ? 0 : Math.PI }); this.camYaw = this.drive.pose.yaw }, false, true)
     if (this.drill.state.id) return this.startDrill(this.drill.state.id)
     this.behind(() => {
       if (this.exam.yard) this.drive.place(this.exam.yard.start)
@@ -1254,6 +1258,7 @@ export class Engine {
     if (mode !== 'drive' || this.ui.intro || this.drill.state.id || this.exam.state.active || v > 3) return null
     if (inside(SCHOOL.lot, pose.x, pose.z) && pose.x > 13 && v < 1.2) return { id: 'out', text: 'Get out and walk in' }
     if (inside(YARD.lot, pose.x, pose.z)) return { id: 'yard', text: 'Practice a maneuver' }
+    if (v < 1 && Moon.here(pose)) return { id: 'moon', text: 'Take the Moon exam' }
     if (Math.cos(pose.yaw) > 0.7 && pose.x > 1 && pose.x < 9 && Math.abs(pose.z - PARK_Z) < 22) return { id: 'parallel', text: 'Practice parking here' }
     return null
   }
@@ -1522,6 +1527,7 @@ export class Engine {
     this.fov = fov
     cam.position.copy(this.eye)
     cam.position.y = Math.max(0.35, cam.position.y)
+    if (this.story?.floor && !shot) cam.position.y = Math.max(cam.position.y, this.story.floor(cam.position.x, cam.position.z) + 0.7)
     cam.lookAt(this.look)
     cam.fov = fov
     cam.aspect = aspect

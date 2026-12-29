@@ -237,7 +237,7 @@ export function palmTrees(rand: Rand, frond: Texture, list: Matrix4[]) {
     vertex: SWAY,
     albedo: 'float ring = texture2D(tNoise, vec2(vW.x + vW.z, vW.y * 3.0) * 0.21).r; diffuseColor.rgb = vec3(0.235, 0.21, 0.18) * (0.45 + 0.8 * ring) * (0.86 + 0.14 * smoothstep(0.3, 0.6, fract(vW.y * 4.0 + ring * 0.7))) * (0.75 + 0.5 * texture2D(tNoise, vec2(vW.x - vW.z, vW.y * 0.2) * 1.7).g);',
   })
-  const leaves = world(new MeshStandardMaterial({ map: frond, alphaTest: 0.42, roughness: 0.85, side: DoubleSide }), 'frond', {
+  const leaves = world(new MeshStandardMaterial({ map: frond, alphaTest: 0.42, alphaToCoverage: true, roughness: 0.85, side: DoubleSide }), 'frond', {
     both: 'varying float vDry;', vertexHead: 'attribute float aDry;',
     vertex: `vDry = aDry; ${SWAY} transformed.y += sin(uTime * 2.0 + position.x * 2.0 + instanceMatrix[3].z) * 0.05 * length(position.xz) * (1.0 - aDry);`,
     albedo: 'diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.66, 0.66, 0.46), vec3(0.24, 0.17, 0.1) * (0.5 + diffuseColor.g), vDry);',
@@ -284,7 +284,7 @@ function trees(rand: Rand, models: TreeModel[], solids: Rect[]) {
   for (const [i, x, z] of [[1, 56, -88], [0, 56, -132.5], [0, 63.5, -88], [1, -78, -150], [1, -78, -100], [0, -40, -151]]) lists[i].push(place(x, KERB, z, rand() * 6, 1))
   models.forEach((t, i) => {
     const bark = world(new MeshStandardMaterial({ map: t.barkMap, roughness: 0.95 }), 'bark', { vertex: SWAY })
-    const leaf = world(new MeshStandardMaterial({ map: t.leafMap, alphaTest: 0.4, roughness: 0.85, side: DoubleSide }), 'leaf', {
+    const leaf = world(new MeshStandardMaterial({ map: t.leafMap, alphaTest: 0.4, alphaToCoverage: true, roughness: 0.85, side: DoubleSide }), 'leaf', {
       both: 'varying float vKind;', vertex: `vKind = fract(instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.23); ${SWAY}`,
       // Jacarandas between the green ones. The inside of a crown is darker than its edge.
       albedo: `float lum = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));

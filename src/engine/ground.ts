@@ -16,6 +16,13 @@ float stripe(float x, float at, float w) { float aa = fwidth(x) + 0.004; return 
 float band(float x, float a, float b) { float aa = fwidth(x) + 0.004; return smoothstep(a - aa, a, x) * smoothstep(b + aa, b, x); }
 vec2 toLocal(vec2 p, vec3 car) { p -= car.xy; float c = cos(car.z), s = sin(car.z); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
 float box(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
+// How much of a pixel that is w wide lies between a and b, and how much of it a pattern of period 1 covers with a share of d.
+// Hard edges would blink while the car moves.
+float cover(float x, float a, float b, float w) { w = max(w, 0.004); return clamp((min(x + w * 0.5, b) - max(x - w * 0.5, a)) / w, 0.0, 1.0); }
+// Lines stay about a pixel wide in the distance, so that lanes can still be read there
+float line(float x, float half_, float w) { half_ = max(half_, min(w * 0.45, 0.22)); return cover(x, -half_, half_, w); }
+float sum(float t, float d) { return floor(t) * d + min(fract(t), d); }
+float dashes(float t, float d, float w) { w = clamp(w, 0.002, 40.0); return clamp((sum(t + w * 0.5, d) - sum(t - w * 0.5, d)) / w, 0.0, 1.0); }
 float area(vec2 p, vec4 r) { return step(r.x, p.x) * step(p.x, r.y) * step(r.z, p.y) * step(p.y, r.w); }
 /** Distances to the nearest avenue and street. */
 vec2 grid(vec2 p) { return vec2(p.x - 160.0 * clamp(floor(p.x / 160.0 + 0.5), -1.0, 1.0), p.y - 200.0 * clamp(floor(p.y / 200.0 + 0.5), -3.0, 0.0)); }`
@@ -44,22 +51,25 @@ function roadMaterial(ground: Ground, asphalt: Texture) {
       float rough = 0.9, metal = 0.0, indoor = 0.0, shade = 0.0, puddle = 0.0, school = 0.0; vec2 away;
       // Paint on one street. x runs across it, with the right side of travel positive; g runs along it.
       // c is the distance to the nearest crossing in the direction of travel, m the distance to the crossing for people halfway.
-      vec2 paint(float x, float g, float c, float m) {
-        float clear = step(15.9, abs(c)) * step(4.4, abs(m));
-        float dash = step(fract(g / 12.0), 0.3);
-        float white = (stripe(abs(x), 3.62, 0.055) * dash + stripe(abs(x), 7.1, 0.05)) * clear;
-        white = max(white, stripe(abs(mod(g - ${f(PARK_Z)}, 7.0) - 3.5), 0.0, 0.05) * step(7.1, abs(x)) * step(abs(x), 9.3) * step(24.0, abs(c)) * step(12.0, abs(m)));
-        float bars = step(fract(x / 1.2 + 0.25), 0.5) * step(abs(x), 9.1);
-        white = max(white, bars * max(band(abs(c), 11.0, 13.8), band(abs(m), 0.0, 1.6)));
-        white = max(white, band(abs(c), 14.9, 15.4) * step(0.3, x * -sign(c)) * step(abs(x), 7.1));
+      // wx and wg are the size of a pixel across the street and along it.
+      vec2 paint(float x, float g, float c, float m, float wx, float wg) {
+        float clear = cover(abs(c), 15.9, 999.0, wg) * cover(abs(m), 4.4, 999.0, wg);
+        float dash = dashes(g / 12.0, 0.3, wg / 12.0);
+        float white = (line(abs(x) - 3.62, 0.055, wx) * dash + line(abs(x) - 7.1, 0.05, wx)) * clear;
+        white = max(white, line(mod(g - ${f(PARK_Z)}, 7.0) - 3.5, 0.05, wg) * cover(abs(x), 7.1, 9.3, wx) * step(24.0, abs(c)) * step(12.0, abs(m)));
+        float bars = dashes(x / 1.2 + 0.25, 0.5, wx / 1.2) * cover(x, -9.1, 9.1, wx);
+        white = max(white, bars * max(cover(abs(c), 11.0, 13.8, wg), cover(m, -1.6, 1.6, wg)));
+        white = max(white, cover(abs(c), 14.9, 15.4, wg) * cover(x * -sign(c), 0.3, 7.1, wx));
         // Shark teeth where cars give way to people
         float tooth = abs(fract(x / 0.9) - 0.5) * 2.0, reach = (abs(m) - 3.2) / 0.7;
-        white = max(white, step(0.0, reach) * step(reach, 1.0 - tooth) * step(0.3, x * -sign(m)) * step(abs(x), 7.1));
+        float soft = wg / 0.7 + wx / 0.45, teeth = smoothstep(-soft * 0.5, soft * 0.5, 1.0 - tooth - reach);
+        white = max(white, mix(teeth, 0.5, smoothstep(0.6, 1.6, soft)) * cover(reach, 0.0, 1.0, wg / 0.7) * cover(x * -sign(m), 0.3, 7.1, wx));
         // Double yellow in the middle
-        return vec2(white, stripe(abs(x), 0.14, 0.05) * clear);
+        return vec2(white, line(abs(x) - 0.14, 0.05, wx) * clear);
       }`,
     albedo: /* glsl */ `
       vec2 p = vW.xz; away = grid(p);
+      float px = length(vec2(dFdx(p.x), dFdy(p.x))), pz = length(vec2(dFdx(p.y), dFdy(p.y)));
       float dx = away.x, dz = away.y;
       float ns = step(abs(dx), 9.7) * step(p.y, 9.7) * step(-609.7, p.y), ew = step(abs(dz), 9.7) * step(abs(p.x), 169.7);
       float dist = length(cameraPosition - vW), detail = exp(-dist * 0.03);
@@ -71,7 +81,7 @@ function roadMaterial(ground: Ground, asphalt: Texture) {
       // Bleached by the sun: lighter and warmer than new asphalt
       a = (a * 1.25 + 0.012) * vec3(1.03, 1.0, 0.95) * (0.72 + 0.6 * n1.b);
       // Tar in old cracks, oil in the middle of each lane, tyres on either side of it
-      float crack = smoothstep(0.006, 0.002, abs(n1.r - 0.5)) * smoothstep(0.52, 0.66, n1.b);
+      float thin = fwidth(n1.r), crack = smoothstep(0.006 + thin, 0.002, abs(n1.r - 0.5)) * 0.004 / (0.004 + thin) * smoothstep(0.52, 0.66, n1.b);
       a *= 1.0 - 0.28 * crack;
       float acrossRoad = ns > 0.5 ? abs(dx) : abs(dz);
       float lane = min(abs(acrossRoad - 1.85), abs(acrossRoad - 5.35));
@@ -80,15 +90,17 @@ function roadMaterial(ground: Ground, asphalt: Texture) {
       a *= 1.0 - 0.45 * inStreet * smoothstep(0.8, 0.0, 9.7 - acrossRoad);
 
       vec2 marks = vec2(0.0);
-      if (ns > 0.5 && ew < 0.5) marks = paint(dx, p.y, -dz, -(p.y + 60.0 - 200.0 * floor((p.y + 60.0) / 200.0 + 0.5)));
-      if (ew > 0.5 && ns < 0.5) marks = paint(dz, p.x, dx, p.x - 80.0 * sign(p.x));
+      if (ns > 0.5 && ew < 0.5) marks = paint(dx, p.y, -dz, -(p.y + 60.0 - 200.0 * floor((p.y + 60.0) / 200.0 + 0.5)), px, pz);
+      if (ew > 0.5 && ns < 0.5) marks = paint(dz, p.x, dx, p.x - 80.0 * sign(p.x), pz, px);
       float lot = ${inRect({ ...SCHOOL.lot, x0: 9.7, x1: 46 })};
       float gap = abs(p.y - ${f(SCHOOL.door.z)});
-      marks.x = max(marks.x, lot * stripe(abs(mod(p.y - ${f(SCHOOL.door.z)} + 1.5, 3.2) - 1.6), 0.0, 0.05) * step(34.2, p.x) * step(p.x, 39.8) * step(2.4, gap) * step(gap, 23.0));
-      marks.x = max(marks.x, lot * step(fract(p.x / 1.1), 0.5) * step(gap, 1.7) * step(34.0, p.x));
+      marks.x = max(marks.x, lot * line(mod(p.y - ${f(SCHOOL.door.z)} + 1.5, 3.2) - 1.6, 0.05, pz) * cover(p.x, 34.2, 39.8, px) * step(2.4, gap) * step(gap, 23.0));
+      marks.x = max(marks.x, lot * dashes(p.x / 1.1, 0.5, px / 1.1) * cover(gap, -1.7, 1.7, pz) * step(34.0, p.x));
       float edge = box(p - vec2(${f((YARD.lot.x0 + YARD.lot.x1) / 2)}, ${f((YARD.lot.z0 + YARD.lot.z1) / 2)}), vec2(${f((YARD.lot.x1 - YARD.lot.x0) / 2 - 1)}, ${f((YARD.lot.z1 - YARD.lot.z0) / 2 - 1)}), 2.0);
-      marks.x = max(marks.x, stripe(edge, 0.0, 0.05));
-      float worn = smoothstep(0.24, 0.5, a.r * 1.6 + n2.r * 0.45 + n1.g * 0.12);
+      marks.x = max(marks.x, line(edge, 0.05, max(px, pz)));
+      // The eye sees a half painted pixel as brighter than half
+      marks = pow(marks, vec2(1.7));
+      float left = a.r * 1.6 + n2.r * 0.45 + n1.g * 0.12, blur = min(fwidth(left), 0.3), worn = smoothstep(0.24 - blur, 0.5 + blur, left);
       diffuseColor.rgb = mix(a, vec3(0.62, 0.62, 0.58) * (0.8 + 0.4 * n2.r), marks.x * worn);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.36, 0.04) * (0.8 + 0.4 * n2.r), marks.y * worn);
       rough = 0.94 - 0.2 * marks.x - 0.1 * n2.r;
@@ -111,7 +123,7 @@ function roadMaterial(ground: Ground, asphalt: Texture) {
         vec3 resin = vec3(0.036, 0.038, 0.042) * (0.7 + 0.6 * n2.b);
         vec3 tape = vec3(0.8, 0.5, 0.03);
         resin = mix(resin, tape, stripe(box(p - vec2(${f(CUSTOMS.spot.x)}, ${f(CUSTOMS.spot.z)}), vec2(3.6, 1.9), 0.3), 0.0, 0.05));
-        resin = mix(resin, tape, step(fract((p.x + p.y) * 1.4), 0.5) * step(abs(p.x - 30.9), 0.35) * step(abs(p.y - ${f(CUSTOMS.door.z)}), 3.9));
+        resin = mix(resin, tape, dashes((p.x + p.y) * 1.4, 0.5, (px + pz) * 1.4) * step(abs(p.x - 30.9), 0.35) * step(abs(p.y - ${f(CUSTOMS.door.z)}), 3.9));
         diffuseColor.rgb = resin;
         rough = 0.09 + 0.12 * n2.r;
       }

@@ -168,8 +168,8 @@ export class Car {
   /** A rear wing and a number plate, fitted to whatever shape the tail has. */
   private extras() {
     const { tail } = this.spec, body = this.parts.body
-    const hit = (y: number) => {
-      const ray = new Raycaster(new Vector3(0, y, 5), new Vector3(0, 0, -1))
+    const hit = (y: number, x = 0) => {
+      const ray = new Raycaster(new Vector3(x, y, 5), new Vector3(0, 0, -1))
       return ray.intersectObject(this.model, true)[0]?.point.z ?? tail[2]
     }
     const down = new Raycaster(new Vector3(0, 3, tail[2] - 0.42), new Vector3(0, -1, 0)).intersectObject(this.model, true)[0]
@@ -183,12 +183,38 @@ export class Car {
     }
     this.wing.position.set(0, deck, tail[2] - 0.42)
     this.wing.visible = false
-    const y = Math.max(0.36, tail[1] - 0.27)
-    this.plate.position.set(0, y, hit(y) + 0.012)
+    // The plate leans with the tail, and stands far enough out that no badge or edge of the body cuts through it
+    const y = this.spec.plateY ?? Math.max(0.36, tail[1] - 0.27), spots = [-0.16, -0.08, 0, 0.08, 0.16].flatMap((x) => [-0.08, -0.04, 0, 0.04, 0.08].map((h) => ({ h, z: hit(y + h, x) })))
+    const row = (h: number) => Math.max(...spots.filter((p) => p.h === h).map((p) => p.z)), lean = Math.max(-0.35, Math.min(0.35, (row(0.08) - row(-0.08)) / 0.16))
+    this.plate.position.set(0, y, Math.max(...spots.map((p) => p.z - p.h * lean)) + 0.02)
+    this.plate.rotation.x = Math.atan(lean)
+    this.plate.add(new Mesh(new BoxGeometry(0.33, 0.175, 0.016).translate(0, 0, -0.0095), dark))
+    if (this.spec.id === 'centenario') this.rename(hit(0.7), body)
     // Both ride with the body when the suspension changes
     body.updateWorldMatrix(true, false)
     body.attach(this.wing)
     body.attach(this.plate)
+  }
+
+  /** The name on the tail came as a blurred picture, half sunk into the body. These are the same letters, readable and on top of it. */
+  private rename(z: number, body: Object3D) {
+    this.model.updateWorldMatrix(true, true)
+    this.model.traverse((o) => {
+      if (!(o instanceof Mesh) || o.material.name !== 'material_0' || !o.geometry.index) return
+      const p = o.geometry.getAttribute('position'), v = new Vector3(), old = o.geometry.index.array, keep: number[] = []
+      for (let i = 0; i < old.length; i += 3) if (![0, 1, 2].every((k) => this.model.worldToLocal(o.localToWorld(v.fromBufferAttribute(p, old[i + k]))).z > 2.2)) keep.push(old[i], old[i + 1], old[i + 2])
+      o.geometry = o.geometry.clone().setIndex(keep)
+    })
+    const c = document.createElement('canvas'), g = c.getContext('2d')!
+    c.width = 1024; c.height = 96
+    g.font = '800 84px "Overpass Variable", sans-serif'; g.textAlign = 'center'; g.fillStyle = '#fff'; g.letterSpacing = '26px'
+    g.fillText('CENTENARIO', 525, 78)
+    const map = new CanvasTexture(c)
+    map.anisotropy = 8
+    const badge = new Mesh(new PlaneGeometry(0.42, 0.0394), new MeshStandardMaterial({ color: '#17181b', alphaMap: map, transparent: true, depthWrite: false, roughness: 0.3, metalness: 0.6, polygonOffset: true, polygonOffsetFactor: -2 }))
+    badge.position.set(0, 0.7, z + 0.006)
+    body.updateWorldMatrix(true, false)
+    body.attach(badge)
   }
 
   private prepare(source: MeshStandardMaterial): Material {

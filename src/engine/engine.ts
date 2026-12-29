@@ -107,12 +107,15 @@ const KEYS: Record<string, Key> = {
   Space: 'hand', ShiftLeft: 'run', ShiftRight: 'run',
 }
 const EYE = 1.64
-/** Sharpness steps for devices that cannot keep up, as a share of what the screen could show. */
-const SHARP = [1, 0.85, 0.72, 0.6, 0.5]
+/**
+ * Sharpness steps, as a share of what the screen could show. A fast graphics card draws more than that, which calms edges
+ * and fine patterns while the car moves. Devices that cannot keep up draw less.
+ */
+const SHARP = [1.4, 1.2, 1, 0.85, 0.72, 0.6, 0.5], USUAL = 2, NO_SHADOWS = SHARP.length - 1
 /** The most pixels drawn per frame, about 1440p, and the most per point of the page. */
 const PIXELS = 3_700_000, DENSE = 1.6
 /** Where the last visit left the sharpness, so that nobody starts with a slow picture again. */
-const KEPT = 'la-sharpness-2'
+const KEPT = 'la-sharpness-3'
 /** Milliseconds per frame that may go into preparing what comes next. */
 const SPARE = 4
 const { damp, clamp, lerp } = MathUtils
@@ -220,7 +223,7 @@ export class Engine {
   private blend = 1
   private readonly offset = { x: 0, y: 0 }
 
-  private level = 0
+  private level = USUAL
   private readonly locked?: number
   private samples: number[] = []
   private readonly meter: Meter
@@ -238,9 +241,9 @@ export class Engine {
     this.renderer.shadowMap.type = PCFShadowMap
     this.renderer.shadowMap.autoUpdate = false
     const query = new URLSearchParams(location.search), wanted = query.get('quality')
-    if (wanted !== null) this.level = this.locked = Number(wanted)
+    if (wanted !== null) this.level = this.locked = clamp((Number(wanted) || 0) + USUAL, 0, SHARP.length - 1)
     else {
-      if (window.matchMedia('(pointer: coarse)').matches) this.level = 1
+      if (window.matchMedia('(pointer: coarse)').matches) this.level = USUAL + 1
       // Private windows may refuse
       try { this.level = clamp(Number(localStorage.getItem(KEPT) ?? this.level) || 0, 0, SHARP.length - 1) } catch { /* starts as usual */ }
     }
@@ -283,7 +286,7 @@ export class Engine {
     this.car = car
     this.beginExam(true)
     events.progress(0.88)
-    this.stage.setShadows(this.level < 4, false)
+    this.stage.setShadows(this.level < NO_SHADOWS, false)
     await this.warm(scene)
     if (this.disposed) return
     events.progress(1)
@@ -1030,10 +1033,14 @@ export class Engine {
     this.applyLevel()
   }
   private applyLevel() {
-    // Very large windows get a cap on the number of pixels, not only on their density
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, DENSE, Math.sqrt(PIXELS / (this.width * this.height))) * (SHARP[this.level] ?? 0.5))
+    this.renderer.setPixelRatio(this.density(this.level))
     this.renderer.setSize(this.width, this.height, false)
-    this.stage?.setShadows(this.level < 4, this.ready)
+    this.stage?.setShadows(this.level < NO_SHADOWS, this.ready)
+  }
+  /** Pixels drawn per point of the page. Very large windows get a cap on the number of pixels, not only on their density. */
+  private density(level: number) {
+    const most = Math.sqrt(PIXELS / (this.width * this.height)), usual = Math.min(window.devicePixelRatio, DENSE, most)
+    return Math.min(usual * SHARP[level], Math.max(usual, Math.min(most, DENSE)))
   }
   /** The frame time that made the picture less sharp, until it is clear whether that helped. */
   private slower = 0
@@ -1068,10 +1075,11 @@ export class Engine {
     }
     if (gpu !== null) {
       // The graphics card says how long it really needs, so nothing has to be tried out
-      const at = (level: number) => gpu * (SHARP[level] / SHARP[this.level]) ** 2
+      const at = (level: number) => gpu * (this.density(level) / this.density(this.level)) ** 2
       this.samples = []
       if (median > 19.5 && gpu > 12.5) { let l = this.level; while (l < SHARP.length - 1 && at(l) > 12.5) l++; if (l !== this.level) this.sharpen(l) }
-      else if (this.level > 0 && at(this.level - 1) < 10.5) this.sharpen(this.level - 1)
+      // More than the screen can show only comes from time that is really left over
+      else if (this.level > 0 && this.density(this.level - 1) > this.density(this.level) && at(this.level - 1) < (this.level > USUAL ? 10.5 : Math.min(7, median * 0.6))) this.sharpen(this.level - 1)
       return
     }
     if (median > 19.5) {
@@ -1084,7 +1092,7 @@ export class Engine {
       this.sharpen(this.level + (median > 32 ? 2 : 1))
     } else {
       this.smooth = Math.max(0, this.smooth) + 40
-      if (this.level > 0 && this.smooth > wait.more) { this.sharpen(this.level - 1); this.smooth = -1 }
+      if (this.level > USUAL && this.smooth > wait.more) { this.sharpen(this.level - 1); this.smooth = -1 }
     }
   }
   /** Times from another place or another sharpness say nothing about this one. */

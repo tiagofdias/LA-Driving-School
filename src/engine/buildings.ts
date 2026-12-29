@@ -131,7 +131,7 @@ export function facadeMaterial([color, shape]: Facades, air = 1, deep = false) {
     head: /* glsl */ `
       uniform highp sampler2DArray tColor, tShape;
       const vec2 CELLS[24] = vec2[24](${CELLS});
-      vec4 facade; vec4 relief; vec3 fn, right, eyeW, behind; float pane, photo, front, cloth, own, spot;
+      vec4 facade; vec4 relief; vec3 fn, right, eyeW, behind; float pane, photo, front, cloth, own, spot, pixel, fine;
       /** What a window sees: the other side of the street, and the sky above its roofs. */
       vec3 mirrored(vec3 r) {
         vec3 sky = mix(uHorizon, uMid, smoothstep(0.0, 0.3, r.y)); sky = mix(sky, uZenith, smoothstep(0.25, 0.9, r.y));
@@ -139,19 +139,22 @@ export function facadeMaterial([color, shape]: Facades, air = 1, deep = false) {
         float go = 27.0 / max(dot(r, fn), 0.02);
         vec3 hit = vW + r * go;
         float along = dot(hit, right), plot = floor(along / 17.0), high = 9.0 + 34.0 * hash(vec2(plot, 3.0)), k = 1.0 - smoothstep(60.0, 260.0, go);
-        if (hit.y > high) return sky;
+        // As soft as the reflection of a pixel is wide
+        float wide = (distance(vW, cameraPosition) + go) * pixel, roof = smoothstep(-wide, wide, hit.y - high);
+        if (roof > 0.99) return sky;
         if (hit.y < 0.0) return uGround * (0.16 + 0.05 * uSunPower);
         bool low = hit.y < 4.2;
         float other = low ? 16.0 + floor(hash(vec2(plot, 8.0)) * 4.0) : floor(hash(vec2(plot, 5.0)) * 8.0);
-        vec4 c = textureLod(tColor, vec3(low ? vec2(along / 5.0, -hit.y / 4.2) : vec2(along / 3.0, -(hit.y - 4.2) / 3.3), other), 2.5 + go * 0.02);
+        vec4 c = textureLod(tColor, vec3(low ? vec2(along / 5.0, -hit.y / 4.2) : vec2(along / 3.0, -(hit.y - 4.2) / 3.3), other), max(2.5 + go * 0.02, log2(max(wide, 0.001) * 170.0)));
         vec3 light = uSun * uSunPower * 0.3 * max(-dot(fn, uSunDir), 0.0) * step(0.0, uSunDir.y) + uMid * 0.34 + uGround * 0.2;
         vec3 paint = mix(vec3(0.75, 0.68, 0.58), vec3(0.42, 0.26, 0.2), step(0.5, hash(vec2(plot, 6.0))));
         vec3 wall = mix(c.rgb * paint * light, sky * 0.16, c.a) + c.a * uNight * vec3(0.5, 0.33, 0.16) * step(0.5, hash(floor(hit.y / 3.3) + vec2(floor(along / 3.0), 2.0)));
-        return mix(uFog * 0.7, wall, k);
+        return mix(mix(uFog * 0.7, wall, k), sky, roof);
       }`,
     // aFace is (tiles across, tiles up from the pavement, layer, building number). A fraction on the layer picks the room behind a shop window.
     albedo: /* glsl */ `
       vec2 fuv = vec2(vF.x, -vF.y), gx = dFdx(fuv), gy = dFdy(fuv);
+      float ang = length(dFdx(normalize(vW - cameraPosition))) + length(dFdy(normalize(vW - cameraPosition)));
       float layer = floor(vF.z + 0.5), id = floor(vF.w + 0.5), turned = 0.0;
       if (layer > 7.5 && layer < 9.5) {
         // Side walls repeat the same three floors, so every stretch starts on another one and may be the other way round
@@ -162,14 +165,20 @@ export function facadeMaterial([color, shape]: Facades, air = 1, deep = false) {
       relief = texture(tShape, vec3(fuv, layer));
       relief.r = mix(relief.r, 1.0 - relief.r, turned);
       facade = texture(tColor, vec3(fuv, layer));
-      pane = smoothstep(0.75, 1.0, facade.a);
+      pixel = ang;
+      // Where a window is hardly wider than a pixel, all of them get the same average
+      vec2 wide = (abs(gx) + abs(gy)) * CELLS[int(layer)];
+      fine = smoothstep(0.7, 0.25, max(wide.x, wide.y));
       photo = step(9.5, layer) * step(layer, 15.5); front = step(15.5, layer);
+      // Alpha is how much of the pixel is glass. Anything steeper would give every window frame a jagged edge that blinks.
+      // Squared, because the eye sees a half lit pixel as far brighter than half.
+      pane = photo > 0.5 ? smoothstep(0.5, 1.0, facade.a) : facade.a * facade.a;
       if (vSide < 0.6) pane = 0.0;
       fn = normalize(vNw); right = vec3(fn.z, 0.0, -fn.x); eyeW = normalize(vW - cameraPosition);
       own = hash(floor(vF.xy * (photo > 0.5 ? CELLS[int(layer)] : vec2(1.0))) + floor(vF.w * 100.0 + 0.5) * 0.071);
       spot = 1.0;
       behind = vec3(0.0); cloth = 0.0;
-      if (pane > 0.01 && photo < 0.5) {
+      if (pane > 0.02 && photo < 0.5) {
         // A photo of a room, pushed back as deep as the room is. No two windows have the same one.
         vec2 at = fract(vF.xy), size = front > 0.5 ? vec2(5.0, 4.2) : vec2(3.0, 3.3);
         float which = front > 0.5 ? floor(fract(vF.z + 0.01) / 0.03) : 8.0 + floor(own * 3.99);
@@ -180,12 +189,12 @@ export function facadeMaterial([color, shape]: Facades, air = 1, deep = false) {
         float t = min(min(wallAt.x, wallAt.y), 0.75 / into.z);
         vec2 p = vec2(0.5, 0.4) + (at + into.xy * t - vec2(0.5, 0.4)) * 1.5 / (1.5 + t * into.z);
         if (fract(own * 31.0) > 0.5 && front < 0.5) p.x = 1.0 - p.x;
-        behind = textureGrad(tColor, vec3(p.x, 1.0 - p.y, 24.0 + which), gx * 0.8, gy * 0.8).rgb;
+        behind = textureGrad(tColor, vec3(p.x, 1.0 - p.y, 24.0 + which), gx, gy).rgb;
         if (front < 0.5) {
           // Blinds stop at any height, curtains are drawn to the side
           float how = fract(own * 57.0), edge = fract(own * 13.0), side = abs(fract(at.x * CELLS[int(layer)].x) - 0.5) * 2.0;
           bool curtain = layer == 1.0 || layer == 5.0 || layer == 6.0;
-          cloth = curtain ? (how < 0.3 ? 1.0 : how < 0.8 ? step(0.1 + edge * 0.35, side) : 0.0) : (how < 0.22 ? 1.0 : how < 0.72 ? step(0.25 + edge * 0.45, at.y) : 0.0);
+          cloth = curtain ? (how < 0.3 ? 1.0 : how < 0.8 ? smoothstep(-wide.x - 0.001, wide.x + 0.001, side - 0.1 - edge * 0.35) : 0.0) : (how < 0.22 ? 1.0 : how < 0.72 ? smoothstep(-wide.y - 0.001, wide.y + 0.001, (at.y - 0.25 - edge * 0.45) * CELLS[int(layer)].y) : 0.0);
           spot = 0.4 + 0.6 * fract(own * 7.0);
         }
       }
@@ -207,16 +216,16 @@ export function facadeMaterial([color, shape]: Facades, air = 1, deep = false) {
       vec2 bend = (relief.rg * 2.0 - 1.0) * (1.0 - pane);
       // Old glass is never quite flat, and no two panes stand quite the same
       vec2 lean = vec2(hash(floor(vF.xy * CELLS[int(layer)] * vec2(1.0, 2.0)) + id), hash(floor(vF.xy * CELLS[int(layer)] * vec2(1.0, 2.0)) + id + 5.0)) - 0.5;
-      bend += pane * ((texture2D(tNoise, vW.xy * 0.05 + vW.z * 0.05 + vF.w).rg - 0.5) * 0.03 + lean * 0.022);
+      bend += pane * ((texture2D(tNoise, vW.xy * 0.05 + vW.z * 0.05 + vF.w).rg - 0.5) * 0.03 + lean * 0.022 * fine);
       if (vSide > 0.6) N = normalize(fn * sqrt(max(0.05, 1.0 - dot(bend, bend))) + right * bend.x + vec3(0.0, bend.y, 0.0));
       normal = normalize((viewMatrix * vec4(N, 0.0)).xyz);`,
     light: /* glsl */ `
       reflectedLight.indirectDiffuse *= 0.5 + 0.5 * smoothstep(0.0, 9.0, vW.y);
-      if (pane > 0.01) {
+      if (pane > 0.02) {
         float facing = max(-dot(eyeW, N), 0.0), dark = smoothstep(0.02, 0.5, uNight);
         float shine = (photo > 0.5 ? 0.24 : 0.1) + 0.76 * pow(1.0 - facing, 4.0);
         vec3 lamp = mix(vec3(1.0, 0.62, 0.3), vec3(0.75, 0.86, 1.0), step(0.86, fract(own * 17.0))) * (0.25 + 0.75 * fract(own * 7.0));
-        float on = front > 0.5 ? 1.0 : step(0.56, own);
+        float on = front > 0.5 ? 1.0 : mix(0.44, step(0.56, own), fine);
         vec3 inside;
         if (photo > 0.5) inside = facade.rgb * (0.5 + 0.4 * vT) * 0.35 * (1.0 - dark) + (facade.rgb * 0.8 + 0.12) * lamp * 0.85 * on * (0.55 + 0.45 * fract(vF.y * CELLS[int(layer)].y)) * dark;
         // By day a room is far darker than the street. At night it is the other way round.

@@ -33,7 +33,12 @@ export const LOOKS: Look[] = [
   { name: 'Night', zenith: '#05091c', mid: '#0d1838', horizon: '#3a3560', sun: '#7f95d8', fog: '#171d3a', ground: '#0d0f18', sunPower: 0.28, sky: 0.8, elevation: 42, heading: 30, night: 1, exposure: 1.25, haze: 0.7, clouds: 0.3, wet: 0.35 },
   { name: 'Rain', zenith: '#5c6a7a', mid: '#8794a1', horizon: '#b4bcc2', sun: '#dfe6ee', fog: '#98a4ae', ground: '#3f4348', sunPower: 0.5, sky: 0.95, elevation: 50, heading: -80, night: 0.42, exposure: 0.9, haze: 1.5, clouds: 1, wet: 1 },
   { name: 'Morning', zenith: '#5585bd', mid: '#a9c6db', horizon: '#ffe2bd', sun: '#ffe0b0', fog: '#dcd9d2', ground: '#6e675f', sunPower: 4.4, sky: 1.05, elevation: 22, heading: 62, night: 0, exposure: 0.84, haze: 0.6, clouds: 0.35, wet: 0.2 },
+  // Only the time machine gets to these two
+  { name: '1879', zenith: '#3d70ae', mid: '#9dbbd3', horizon: '#f2dab2', sun: '#ffdfae', fog: '#dcc09b', ground: '#8f6c47', sunPower: 5.4, sky: 0.95, elevation: 31, heading: 52, night: 0, exposure: 0.82, haze: 0.42, clouds: 0.36, wet: 0 },
+  { name: '2085', zenith: '#070a20', mid: '#1b1746', horizon: '#6b2f70', sun: '#8ea2e8', fog: '#2c1d4e', ground: '#15141f', sunPower: 0.3, sky: 0.85, elevation: 40, heading: 40, night: 1, exposure: 1.2, haze: 0.55, clouds: 0.5, wet: 0.6 },
 ]
+/** How many of them belong to the city of today. */
+export const TODAY = 6
 
 const COLORS = ['zenith', 'mid', 'horizon', 'sun', 'fog', 'ground'] as const
 const NUMBERS = ['sunPower', 'sky', 'night', 'exposure', 'haze', 'clouds', 'wet'] as const

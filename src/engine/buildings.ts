@@ -36,8 +36,8 @@ async function sheet(url: string) {
   const file = new Blob([await (await fetch(url)).arrayBuffer()], { type: 'image/webp' })
   return createImageBitmap(file, RAW)
 }
-function layers(data: Uint8Array | null, n: number, color: boolean) {
-  const t = new DataArrayTexture(data, n, n, TILES)
+function layers(data: Uint8Array | null, n: number, color: boolean, count = TILES) {
+  const t = new DataArrayTexture(data, n, n, count)
   t.wrapS = t.wrapT = RepeatWrapping
   t.minFilter = LinearMipmapLinearFilter
   t.magFilter = LinearFilter
@@ -47,9 +47,9 @@ function layers(data: Uint8Array | null, n: number, color: boolean) {
   t.needsUpdate = true
   return t
 }
-/** A quarter of the full picture, enough for the first look down the street. */
-async function draft(url: string, color: boolean) {
-  const image = await sheet(url), n = image.width / ACROSS, size = n * n * 4, data = new Uint8Array(size * TILES)
+/** Opens a sheet of `across` x `across` tiles as an array texture. */
+export async function draft(url: string, color: boolean, across = ACROSS) {
+  const image = await sheet(url), count = across * across, n = image.width / across, size = n * n * 4, data = new Uint8Array(size * count)
   // Reading pixels back through WebGL keeps the hidden color under transparent ones, which a 2D canvas would lose
   const gl = document.createElement('canvas').getContext('webgl2')!, tex = gl.createTexture(), fbo = gl.createFramebuffer()
   gl.bindTexture(gl.TEXTURE_2D, tex)
@@ -57,10 +57,10 @@ async function draft(url: string, color: boolean) {
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image)
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0)
-  for (let i = 0; i < TILES; i++) gl.readPixels((i % ACROSS) * n, Math.floor(i / ACROSS) * n, n, n, gl.RGBA, gl.UNSIGNED_BYTE, data.subarray(i * size, (i + 1) * size))
+  for (let i = 0; i < count; i++) gl.readPixels((i % across) * n, Math.floor(i / across) * n, n, n, gl.RGBA, gl.UNSIGNED_BYTE, data.subarray(i * size, (i + 1) * size))
   gl.getExtension('WEBGL_lose_context')?.loseContext()
   image.close()
-  return { value: layers(data, n, color) }
+  return { value: layers(data, n, color, count) }
 }
 /** Swaps the drafts for the full pictures while the visitor is already driving. One tile per frame goes straight to the graphics card. */
 export async function sharpenFacades(base: string, [color, shape]: Facades, renderer: WebGLRenderer, pause: () => Promise<boolean>) {
@@ -108,6 +108,7 @@ async function shapes(url: string) {
     return g
   })
 }
+/** The small sheets are a quarter of the full picture, enough for the first look down the street. */
 export const loadFacades = async (base: string) => Promise.all([draft(`${base}textures/facade-color-small.webp`, true), draft(`${base}textures/facade-shape-small.webp`, false), shapes(`${base}models/relief.bin`)])
 export type Facades = Awaited<ReturnType<typeof loadFacades>>
 

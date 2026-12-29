@@ -1,4 +1,4 @@
-export type VehicleId = 'centenario' | 'mclaren' | 'aventador' | 'porsche' | 'ghost' | 'california' | 'gt3r' | 'sls' | 'mustang' | 'muscle' | 's800' | 'c10' | 'vito' | 'soviet' | 'hover' | 'packard' | 'daytona' | 'avenger' | 'cb500x'
+export type VehicleId = 'centenario' | 'mclaren' | 'aventador' | 'porsche' | 'ghost' | 'california' | 'gt3r' | 'sls' | 'mustang' | 'muscle' | 's800' | 'c10' | 'vito' | 'soviet' | 'hover' | 'packard' | 'delorean' | 'daytona' | 'avenger' | 'cb500x'
 
 export interface Cabin {
   /** Metres from the middle of the car to the driver. Negative is the left. */
@@ -35,6 +35,8 @@ export interface Vehicle {
   slide?: number
   /** Height of the number plate, where the usual place is taken by something else. */
   plateY?: number
+  /** Goes to another time at 88 miles per hour. */
+  time?: boolean
   /** How high it floats. It has no wheels. */
   float?: number
   /** Height of the roof, where the student driver sign sits. */
@@ -144,6 +146,12 @@ export const FLEET: Vehicle[] = [
     dark: { x: -0.3, hip: [0.5, 0.1], lean: 0.2, floor: 0.35, wheel: [0.9, -0.35], sill: [1.0, 0.6] },
     roof: 1.24, roofZ: 0.1, head: [0.5, 0.62, -1.95], tail: [1.25, 0.48, 1.3],
     credit: { author: 'JaDe.Dfr', url: 'https://sketchfab.com/3d-models/50s-futuristic-car-packard-hawk-9dd1ce4811f94faabfc3981001eebce3', licence: 'CC BY 4.0' },
+  },
+  {
+    id: 'delorean', name: 'DeLorean Time Machine', licence: 'Class C', file: 'delorean.glb', paintable: false, time: true,
+    cabin: { x: -0.36, hip: [0.31, 0.3], lean: 0.36, floor: 0.27, wheel: [0.72, -0.18], sill: [0.88, 0.88] },
+    plateY: 0.8, roof: 1.17, roofZ: 0.1, head: [0.62, 0.56, -2.05], tail: [0.55, 0.81, 2.02],
+    credit: { author: 'Zorg_Sinister', url: 'https://sketchfab.com/3d-models/gta-v-mod-delorean-dmc-12-time-machine-d656f61a00da48ae9fa28d6ce083d827', licence: 'CC BY 4.0' },
   },
   {
     id: 'daytona', name: 'Dodge Charger Daytona', licence: 'Class C', file: 'daytona.glb', paintable: false,

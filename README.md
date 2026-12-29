@@ -17,6 +17,7 @@ A driving school's website as a small city you drive through. You start behind t
 | The driving school | Park, get out and walk in. Prices, lessons and common questions hang on the walls, and the desk takes bookings. |
 | The written test | Sit down at a desk in the school for a knowledge test like the one at the DMV: 36 questions for adults, 46 for those under 18, on signs, right-of-way, speed, parking and alcohol. `written.ts` has the questions, and each names the page of the California Driver's Handbook it follows. |
 | LA Customs | A short film takes the car in and out. Change the car, paint, finish, rims, ride height, neon, wing and plate. |
+| Other times | One car in LA Customs does more than drive. At 88 mph it leaves for 1879 or 2085, through a tunnel where freeway signs count the years. Another 88 mph brings it home. |
 
 The menu jumps straight to any of these. "Read it as a page" shows the same content as a normal page, which is also what people get if they ask for reduced motion or have no WebGL.
 
@@ -53,6 +54,7 @@ React renders the interface. Everything 3D is plain three.js in `src/engine`, lo
 - `traffic.ts` and `people.ts` are everyone else on the road and on the pavement.
 - `exam.ts` marks the exam, `route.ts` draws its way and `events.ts` holds what can happen on it. `drills.ts` has the maneuvers.
 - `stage.ts` puts the scene together from `ground.ts`, `buildings.ts`, `street.ts`, `backdrop.ts`, `landmarks.ts`, `downtown.ts`, `signs.ts`, `places.ts`, `props.ts` and `sky.ts`. Buildings, trees, lamps, furniture, cars and cones are instanced.
+- `times.ts` runs the trip to another time and `jump.ts` draws its light, tunnel and signs. `west.ts` (with `timber.ts` and `horses.ts`) and `future.ts` are the two worlds, loaded when somebody picks the car. `era.ts` says what a world has to offer.
 - `materials.ts` gives every material the same air and street light. `film.ts` is how the camera turns light into color. `palette.ts` holds the times of day.
 - Shadows close to the car are drawn all the time. Those of the rest of the city are drawn once for every position of the sun (`drawCity` in `stage.ts`). Windows sink into the flat wall with distance, so nothing pops in.
 - `engine.ts` ties it together. It loads and compiles everything before the first frame, so nothing has to be prepared while driving. The buildings start with small pictures (`facade-*-small.webp`) and get the sharp ones a moment later. It also lowers the resolution if frames take too long, and takes that back if it did not help.
@@ -68,6 +70,9 @@ The scripts that made the files are in `scripts`, and each one explains how to r
 | The garage | `build-models.mjs` | Sketchfab, authors and licences in `src/fleet.ts` |
 | Traffic | `build-traffic.mjs` | Simplified from the garage |
 | People | `build-people.mjs` | [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), MIT |
+| Marty and Doc | `build-travelers.mjs` | [Marty](https://sketchfab.com/3d-models/fortnite-marty-mcfly-1985-2ebb26ef9a054c3ca2ebf9328055bb9a) and [Doc](https://sketchfab.com/3d-models/fortnite-doc-brown-599ec378b0f8413b8e9b8edc8aca26c7) by Zorg_Sinister, listed as CC BY 4.0. They look copied from a game, so the uploader may not have had the right to share them |
+| Horses | `build-horses.mjs` | Bodies from [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), MIT. Movement from "Bay Horse" by [vinish.dev](https://vinish.dev/free-3d-models/), CC BY 4.0 |
+| Wood, sand and rock of the Old West | `build-west.py` | CC0 textures, named in the script |
 | Trees | `build-trees.mjs` | [EZ-Tree](https://github.com/dgreenheck/ez-tree), MIT |
 | Facades | `build-facades.py` | Modelled and baked in Blender by the script, with wall materials and tower photos from [ambientCG](https://ambientcg.com) and photos of real rooms behind the glass from [Poly Haven](https://polyhaven.com/hdris), CC0 |
 | Shop signs, faded wall paint | `build-signs.mjs` | Lettered by the script with fonts from [Fontsource](https://fontsource.org), OFL |
@@ -79,6 +84,6 @@ The scripts that made the files are in `scripts`, and each one explains how to r
 
 ## Vehicles
 
-`scripts/build-models.mjs` turns the original Sketchfab downloads into the files in `public/models` (19 MB; visitors load only the car they drive, four more in the background, and the rest inside LA Customs). It straightens and separates the wheels and doors, merges parts by material, simplifies the heavy meshes, and compresses geometry and textures. The originals are in git history; the script's header explains how to get them back. The eleven cars from the Ferrari California to the Packard Hawk were supplied for this project and are not in git: download them from the links in `src/fleet.ts`.
+`scripts/build-models.mjs` turns the original Sketchfab downloads into the files in `public/models` (24 MB; visitors load only the car they drive, four more in the background, and the rest inside LA Customs). It straightens and separates the wheels and doors, merges parts by material, simplifies the heavy meshes, and compresses geometry and textures. The originals are in git history; the script's header explains how to get them back. The DeLorean and the eleven cars from the Ferrari California to the Packard Hawk were supplied for this project and are not in git: download them from the links in `src/fleet.ts`.
 
-Model authors and licences are listed in `src/fleet.ts` and in the page footer. The Porsche 911 and the hovercar are CC BY-SA, so `public/models/porsche.glb` and `public/models/hover.glb` stay under that licence too. The Ferrari California, the Porsche GT3 R, the SLS and the S800 are listed as CC BY, but their parts look copied from games, so the uploader may not have had the right to share them. Two more need care before any commercial use: the Dodge Charger Daytona is CC BY-NC-ND (non-commercial, no edits), and the Bajaj Avenger uses the Sketchfab Standard licence.
+Model authors and licences are listed in `src/fleet.ts` and in the page footer. The Porsche 911 and the hovercar are CC BY-SA, so `public/models/porsche.glb` and `public/models/hover.glb` stay under that licence too. The Ferrari California, the Porsche GT3 R, the SLS, the S800 and the DeLorean are listed as CC BY, but their parts look copied from games, so the uploader may not have had the right to share them. Two more need care before any commercial use: the Dodge Charger Daytona is CC BY-NC-ND (non-commercial, no edits), and the Bajaj Avenger uses the Sketchfab Standard licence.

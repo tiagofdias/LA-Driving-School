@@ -13,6 +13,8 @@
     "props": "node scripts/build-props.mjs",
     "relief": "node scripts/build-relief.mjs",
     "people": "node scripts/build-people.mjs",
+    "travelers": "node scripts/build-travelers.mjs",
+    "horses": "node scripts/build-horses.mjs",
     "traffic": "node scripts/build-traffic.mjs",
     "trees": "node scripts/build-trees.mjs",
     "predeploy": "npm run build",
@@ -20,6 +22,7 @@
   },
   "dependencies": {
     "@fontsource-variable/overpass": "^6.0.1",
+    "@fontsource/rye": "^6.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.188.0"

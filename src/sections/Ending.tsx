@@ -9,6 +9,8 @@ const CreditList = () => (
       <li><a href="https://github.com/microsoft/Microsoft-Rocketbox">Microsoft Rocketbox</a>, the people and how they move, MIT license</li>
       <li><a href="https://github.com/dgreenheck/ez-tree">EZ-Tree</a> by Daniel Greenheck, the street trees, MIT license</li>
       <li><a href="https://polyhaven.com/models">Poly Haven</a>, the furniture, tools and street furniture, CC0</li>
+      <li><a href="https://sketchfab.com/3d-models/fortnite-marty-mcfly-1985-2ebb26ef9a054c3ca2ebf9328055bb9a">Marty</a> and <a href="https://sketchfab.com/3d-models/fortnite-doc-brown-599ec378b0f8413b8e9b8edc8aca26c7">Doc</a> by Zorg_Sinister, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, simplified</li>
+      <li>"Bay Horse" by <a href="https://vinish.dev/free-3d-models/">vinish.dev</a>, how the horses move, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></li>
       <li><a href="https://ambientcg.com">ambientCG</a>, walls, rooms and shop windows, CC0</li>
     </ul>
     <p>All models were simplified and compressed for the web.</p>

@@ -61,6 +61,7 @@ export class Car {
   private readonly wheels: Object3D[] = []
   private readonly paint: MeshPhysicalMaterial[] = []
   private readonly red: MeshStandardMaterial[] = []
+  private readonly coils: MeshStandardMaterial[] = []
   private readonly white: MeshStandardMaterial[] = []
   private readonly tails: Sprite[] = []
   private readonly heads: Sprite[] = []
@@ -235,6 +236,7 @@ export class Car {
       // These came with windows too dark to see who is driving
       const clear = { c10: /^Glass$/, porsche: /^window$/, ghost: /^windshield_shad/ }[this.spec.id as string]
       if (clear?.test(m.name)) { m.transparent = true; m.opacity = this.spec.id === 'porsche' ? 0.72 : 0.45 }
+      if (this.spec.time && /^(bttf_coils|bttf_flux1|bttf_fluxes|script_rt_bttf_flux)$/.test(m.name)) { m.emissive = new Color('#5fb0ff'); m.emissiveIntensity = 0; this.coils.push(m) }
       if (m.transparent || m.opacity < 1) { m.depthWrite = false; if (/^(Glass|GLS_AR|material_31)$/.test(m.name)) this.glass.push({ m, opacity: m.opacity }) }
     }
     m.envMapIntensity = 1
@@ -336,6 +338,8 @@ export class Car {
 
   /** Lets more or less through the windows of a car with people in it. */
   tint(share: number) { if (this.spec.seat) for (const g of this.glass) g.m.opacity = g.opacity * share }
+  /** The parts of the time machine that light up. */
+  setCharge(k: number) { for (const m of this.coils) m.emissiveIntensity = 0.02 + k * 7 }
   showSign(on: boolean) { this.sign.sign.visible = on && this.signOn && !this.spec.bike }
 
   update(input: { travel: number; steer: number; lights: number; flare: number; brake: number; time: number; blink?: number }) {

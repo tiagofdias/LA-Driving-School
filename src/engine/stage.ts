@@ -1,6 +1,7 @@
 import { Color, DirectionalLight, Group, Mesh, MeshBasicMaterial, Object3D, OrthographicCamera, PlaneGeometry, PMREMGenerator, Scene, Vector3, type WebGLRenderer, type WebGLRenderTarget } from 'three'
 import type { Review } from '../content'
 import type { Assets } from './assets'
+import type { Era } from './era'
 import { Backdrop } from './backdrop'
 import { createBuildings, type Relief } from './buildings'
 import { FILM } from './film'
@@ -16,7 +17,7 @@ import { Street } from './street'
 
 const SHADOW = { size: 2048, half: 46, away: 170 }
 /** What the shadows of the whole city have to cover, up to the roofs that people look at. */
-const CITY = { x: 205, north: -645, south: 45, top: 70 }
+const CITY = { x0: -205, x1: 205, z0: -645, z1: 45, top: 70 }
 
 /** The city with nobody in it: ground, buildings, street, sky, and the light that falls on them. */
 export class Stage {
@@ -30,6 +31,9 @@ export class Stage {
   look = 0
   private readonly street: Street
   private readonly city: Object3D[]
+  private readonly sky = createSky()
+  /** The other time that the visitor is in, if any. */
+  era: Era | null = null
   private readonly backdrop: Backdrop
   private readonly relief: Relief
   private readonly sun = new DirectionalLight('#fff', 1)
@@ -55,8 +59,8 @@ export class Stage {
     this.solids.push(...this.places.solids)
     const { group: buildings, relief } = createBuildings(assets.facades, this.solids, assets.downtown, assets.signs)
     this.relief = relief
-    this.city = [createSky(), this.backdrop.group, buildings, this.street.group, landmarks(this.solids)]
-    this.scene.add(...this.city, this.places.group, this.props.group, this.ground.group, this.sun, this.sun.target)
+    this.city = [this.backdrop.group, buildings, this.street.group, landmarks(this.solids)]
+    this.scene.add(this.sky, ...this.city, this.places.group, this.props.group, this.ground.group, this.sun, this.sun.target)
 
     const s = this.sun.shadow
     this.sun.castShadow = true
@@ -100,7 +104,18 @@ export class Stage {
     shared.uCityOn.value.y = on ? 0 : 1
   }
   /** Nothing of the city can be seen from the workshop while its door is down. */
-  setCity(on: boolean) { for (const o of this.city) o.visible = on }
+  setCity(on: boolean) {
+    for (const o of this.city) o.visible = on && !this.era
+    this.sky.visible = on
+    for (const o of [this.places.group, this.props.group, this.ground.group]) o.visible = !this.era
+  }
+  /** Moves everything to another time, or back to today with null. */
+  setEra(era: Era | null) {
+    if (this.era) this.scene.remove(this.era.group)
+    this.era = era
+    if (era) this.scene.add(era.group)
+    this.stale = true
+  }
 
   renameSign() { this.backdrop.rename() }
 
@@ -115,10 +130,10 @@ export class Stage {
 
   /** Shadows of the whole city, from where the sun stands now. */
   private drawCity() {
-    const { sun, whole, renderer, scene } = this, close = sun.shadow, cam = whole.camera, d = this.light.sunDir
+    const { sun, whole, renderer, scene, era } = this, box = era?.box ?? CITY, close = sun.shadow, cam = whole.camera, d = this.light.sunDir
     const side = new Vector3(0, 1, 0).cross(d).normalize(), up = new Vector3().crossVectors(d, side)
-    const middle = new Vector3(0, 0, (CITY.north + CITY.south) / 2), p = new Vector3(), reach = [0, 0, 0]
-    for (const x of [-CITY.x, CITY.x]) for (const y of [0, CITY.top]) for (const z of [CITY.north, CITY.south]) {
+    const middle = new Vector3((box.x0 + box.x1) / 2, 0, (box.z0 + box.z1) / 2), p = new Vector3(), reach = [0, 0, 0]
+    for (const x of [box.x0, box.x1]) for (const y of [0, box.top]) for (const z of [box.z0, box.z1]) {
       p.set(x, y, z).sub(middle);
       [side, up, d].forEach((axis, i) => { reach[i] = Math.max(reach[i], Math.abs(p.dot(axis))) })
     }
@@ -127,13 +142,15 @@ export class Stage {
     cam.updateProjectionMatrix()
     sun.target.position.copy(middle)
     sun.position.copy(middle).addScaledVector(d, away)
-    const still = new Set<Object3D>([...this.city, this.places.group, sun, sun.target]), shown = scene.children.map((o) => o.visible)
+    const still = new Set<Object3D>([...(era ? [era.group] : [...this.city, this.places.group]), sun, sun.target]), shown = scene.children.map((o) => o.visible), rest = era?.group.children ?? [], also = rest.map((o) => o.visible)
     for (const o of scene.children) o.visible = still.has(o)
+    for (const o of rest) o.visible = o === era!.still
     sun.shadow = whole
     renderer.shadowMap.needsUpdate = true
     renderer.render(scene, this.nowhere)
     sun.shadow = close
     scene.children.forEach((o, i) => { o.visible = shown[i] })
+    rest.forEach((o, i) => { o.visible = also[i] })
     shared.tCity.value = whole.map!.depthTexture
     shared.uCity.value.copy(whole.matrix)
     shared.uCityOn.value.x = 1
@@ -142,7 +159,7 @@ export class Stage {
   private capture(studio: boolean) {
     this.tubes.visible = studio
     shared.uStudio.value = studio ? 1 : 0
-    shared.uRound.value = studio ? 0 : 1
+    shared.uRound.value = studio || this.era?.id === 'past' ? 0 : this.era ? 2 : 1
     const target = this.pmrem.fromScene(this.envScene, 0.012, 0.1, 100)
     shared.uStudio.value = shared.uRound.value = 0
     return target
@@ -189,6 +206,7 @@ export class Stage {
     this.sun.target.position.copy(this.focus)
     this.sun.position.copy(this.focus).addScaledVector(d, SHADOW.away)
 
+    if (this.era) return
     this.backdrop.update(eye.x, eye.z)
     this.relief.update(eye, view)
     this.props.update(eye)

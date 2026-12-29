@@ -15,6 +15,7 @@ export class Tyres {
   private puff = 0
   private last: [number, number][] | null = null
   private wait = 0
+  private readonly dust = { value: 0 }
 
   constructor() {
     this.marks = new BufferGeometry()
@@ -33,15 +34,16 @@ export class Tyres {
     this.fade = new InstancedBufferAttribute(new Float32Array(PUFFS * 4), 4)
     quad.setAttribute('aPuff', this.fade)
     this.smoke = new InstancedMesh(quad, new ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: shared,
+      transparent: true, depthWrite: false, uniforms: { ...shared, uDust: this.dust },
       vertexShader: /* glsl */ `
         attribute vec4 aPuff; varying vec2 vUv; varying float vAge; varying vec3 vW;
         void main() { vUv = uv - 0.5; vAge = aPuff.w; vW = aPuff.xyz; vec4 v = viewMatrix * vec4(aPuff.xyz, 1.0); v.xy += position.xy * (0.7 + aPuff.w * 2.4); gl_Position = aPuff.w >= 1.0 ? vec4(2.0) : projectionMatrix * v; }`,
       fragmentShader: /* glsl */ `
-        ${COMMON} varying vec2 vUv; varying float vAge; varying vec3 vW;
+        ${COMMON} varying vec2 vUv; varying float vAge; varying vec3 vW; uniform float uDust;
         void main() {
           float r = length(vUv) * 2.0, n = texture2D(tNoise, vUv * 0.35 + vW.xz * 0.2 + vAge * 0.05).r;
           vec3 c = mix(uMid, uHorizon, 0.5) * 0.6 + uSun * uSunPower * 0.12 + vec3(1.0, 0.75, 0.5) * uNight * 0.12;
+          c = mix(c, vec3(0.62, 0.42, 0.26) * (0.35 + 0.14 * uSunPower), uDust);
           gl_FragColor = vec4(haze(c, vW), smoothstep(1.0, 0.1, r + n * 0.35) * (1.0 - vAge) * smoothstep(0.0, 0.08, vAge) * 0.42);
           ${END}
         }`,
@@ -52,10 +54,12 @@ export class Tyres {
     this.group.add(rubber, this.smoke)
   }
 
-  update(dt: number, pose: Pose, slip: number) {
+  /** `dust` is for ground without asphalt: smoke, but no rubber. */
+  update(dt: number, pose: Pose, slip: number, dust = false) {
     const [, , r, l] = corners(pose, 0.82, 0, 1.45)
+    this.dust.value = dust ? 1 : 0
     if (slip > 0.15) {
-      if (this.last) {
+      if (this.last && !dust) {
         const p = this.marks.getAttribute('position') as BufferAttribute, w = 0.11
         const cx = Math.cos(pose.yaw) * w, cz = -Math.sin(pose.yaw) * w
         ;[l, r].forEach(([x, z], i) => {

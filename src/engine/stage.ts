@@ -117,6 +117,8 @@ export class Stage {
     this.stale = true
   }
 
+  /** Something big has moved, so the shadows of the city have to be drawn again. */
+  redraw() { this.stale = true }
   renameSign() { this.backdrop.rename() }
 
   setLook(i: number, now = false) {

@@ -127,7 +127,6 @@ function donuts(solids: Rect[]) {
   b.box(x0 - 1.1, x1 + 1.1, 2.9, H, z0 - 1.1, z1 + 1.1, '#cfc3a8'); b.box(x0 - 1.14, x1 + 1.14, 2.94, 3.02, z0 - 1.14, z1 + 1.14, '#7d3527')
   for (const s of [-1.6, 1.6]) b.beam([cx + s, H, cz], [cx + s * 1.5, H + 2.2, cz], 0.2, '#8d9298')
   const ring = new Builder(), R = 3.9, r = 1.75, mid = H + 5.7
-  ring.at(cx, mid, cz, -Math.PI / 5)
   // Plywood and plaster over a steel frame, painted like dough, and out in the weather since 1953
   const dough = new TorusGeometry(R, r, 40, 120), p = dough.getAttribute('position')
   for (let i = 0; i < p.count; i++) {
@@ -141,7 +140,12 @@ function donuts(solids: Rect[]) {
   ring.add(line, '#c79a63', { rough: 0.8 })
   const inner = new TorusGeometry(R - r * 0.985, 0.1, 8, 90); inner.scale(1, 1, 3.2)
   ring.add(inner, '#b98a55', { rough: 0.8 })
-  g.add(b.mesh(), ring.mesh())
+  // On its own, because it may come off
+  const loose = ring.mesh()
+  loose.name = 'donut'
+  loose.position.set(cx, mid, cz)
+  loose.rotation.y = -Math.PI / 5
+  g.add(b.mesh(), loose)
   const sign = printed(canvas(1024, 150, (c) => { c.fillStyle = '#d6cbb0'; c.fillRect(0, 0, 1024, 150); c.fillStyle = '#8a2b1f'; c.textAlign = 'center'; fitText(c, 'Angel Donuts', 512, 116, 960, 122, 850) }), 1)
   for (const [x, z, yaw] of [[x0 - 1.12, cz, -Math.PI / 2], [cx, z1 + 1.12, 0]]) { const m = new Mesh(new PlaneGeometry(5.2, 0.76), sign); m.position.set(x, 3.32, z); m.rotation.y = yaw; g.add(m) }
   return g

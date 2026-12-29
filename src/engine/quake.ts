@@ -13,7 +13,7 @@ const GO: Pose = { x: -5.35, z: -548, yaw: Math.PI }
 const FILM = 6.4, FALL = 1.9, AFTER = 3.6
 const SLABS = 150, PUFFS = 70
 type Phase = 'film' | 'run' | 'caught' | 'won'
-interface Shot { eye: [number, number, number]; look: [number, number, number]; fov: number }
+export interface Shot { shake?: number; eye: [number, number, number]; look: [number, number, number]; fov: number }
 export type Outcome = 'go' | 'lost' | 'saved'
 
 const dummy = new Object3D()
@@ -232,7 +232,7 @@ export class Quake {
   }
 
   /** The camera, while there is a film. */
-  shot(car: Pose, tall: boolean): (Shot & { shake?: number }) | null {
+  shot(car: Pose, tall: boolean): Shot | null {
     const { t } = this
     if (this.phase === 'film') {
       // The sign on the hill, then the towers, then the street in front of the car

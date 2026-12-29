@@ -252,6 +252,8 @@ export class Traffic {
       c.s = (c.s + 8) % c.loop.path.length
     }
   }
+  /** Everyone has left the streets. They come back like those who made room. */
+  evacuate() { for (let i = this.cars.length; i--;) if (this.cars[i].loop?.closed) this.away.push(...this.cars.splice(i, 1)) }
   /** Back to an ordinary day: no events, all parked cars in their places. */
   reset() {
     this.works = null

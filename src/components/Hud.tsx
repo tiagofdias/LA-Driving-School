@@ -65,6 +65,7 @@ export function Hud({ scene, ui, say, map, onMap }: { scene: Scene; ui: Ui; say:
           <button type="button" className="tool" aria-pressed={audible} onClick={toggleSound}>Sound {audible ? 'on' : 'off'}</button>
           {!lesson && ui.era === 'now' && <button type="button" className="tool" onClick={() => run((g) => g.nextLook())} aria-label={`Light: ${LOOK[ui.look]}. Change it.`}>{LOOK[ui.look]}</button>}
           {driving && <button type="button" className="tool" onClick={() => run((g) => g.cycleView())}>Camera<kbd>C</kbd></button>}
+          {driving && <button type="button" className="tool" onClick={() => run((g) => g.horn())}>Horn<kbd>H</kbd></button>}
           {driving && <button type="button" className="tool" onClick={() => run((g) => g.recover())}>{ui.drill.id ? 'Start over' : 'Reset'}<kbd>R</kbd></button>}
         </div>
       </div>

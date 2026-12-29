@@ -49,7 +49,7 @@ export class Person {
   y: number | null = null
   standIn = false
   /** Set for people in a car. */
-  ride: { cabin: Cabin; driving: boolean; steer: number; look: number; sick?: Nausea } | null = null
+  ride: { cabin: Cabin; driving: boolean; steer: number; look: number; sick?: Nausea; doze?: number } | null = null
   /** Set for people on a horse: how high the saddle is, and how much they lean into it. */
   mount: { saddle: number; lean: number } | null = null
   /** Where the mouth of someone leaning out of a window is, and which way it points. */
@@ -155,7 +155,7 @@ export class Person {
   }
 
   /** Fits the pose of a chair to a car: leaning back, legs in the footwell, hands on the wheel. */
-  private sitIn({ cabin, driving, steer, look, sick }: NonNullable<Person['ride']>) {
+  private sitIn({ cabin, driving, steer, look, sick, doze = 0 }: NonNullable<Person['ride']>) {
     const b = this.bones, { object } = this, 
       // Heights and distances as the model sees them
       high = (y: number) => HIP + (y - cabin.hip[0]) / SEATED, ankle = high(cabin.floor + 0.1)
@@ -166,6 +166,14 @@ export class Person {
     turn(b.Spine, new Quaternion().setFromAxisAngle(right, (cabin.lean - 0.12) * upright))
     turn(b.Neck, new Quaternion().setFromAxisAngle(right, -(cabin.lean - 0.12) * 0.8 * upright))
     turn(b.Head, new Quaternion().setFromAxisAngle(up, look * upright))
+    if (doze) {
+      // The chin sinks, the head rolls to the window, and now and then it jerks up again
+      const t = performance.now() / 1000, breath = Math.sin(t * 1.9), jerk = Math.max(0, Math.sin(t * 0.83) - 0.93) * 9, side = Math.sign(cabin.x), ahead = new Vector3(0, 0, -1).applyQuaternion(object.quaternion)
+      turn(b.Spine, new Quaternion().setFromAxisAngle(ahead, -side * 0.1 * doze))
+      turn(b.Neck, new Quaternion().setFromAxisAngle(right, -(0.42 + breath * 0.05) * doze * (1 - jerk * 0.5)))
+      turn(b.Head, new Quaternion().setFromAxisAngle(ahead, -side * 0.42 * doze))
+      turn(b.Head, new Quaternion().setFromAxisAngle(right, -(0.3 + breath * 0.04) * doze * (1 - jerk)))
+    }
     if (sick) this.leanOut(cabin, sick, right, up, at, high)
     // Knees slightly bent, however high the seat is
     const drop = HIP - ankle, ahead = Math.sqrt(Math.max(0.1, 0.73 ** 2 - drop * drop))
@@ -264,6 +272,8 @@ export class People {
   readonly examiner: Person
   instructor: Person
   readonly driver: Person
+  /** Everybody runs. */
+  panic = false
   /** How busy the pavements are. */
   private active: number
 
@@ -400,6 +410,7 @@ export class People {
 
   private walk(w: Walker, dt: number, time: number, cars: { x: number; z: number; v: number }[]) {
     const { who } = w, a = this.paths[w.from], b = this.paths[w.to]
+    if (this.panic) w.rest = 0
     if (w.rest > 0) { w.rest -= dt; return }
     const crossing = w.kind !== 'pavement'
     if (w.waiting) {
@@ -413,7 +424,7 @@ export class People {
     }
     const [sx, sz] = crossing ? [0, 0] : this.aside(w)
     // People hurry a little on a crosswalk. Everyone stops for a car that comes too close, also at a driveway
-    const pace = crossing ? 1.65 : w.pace
+    const pace = this.panic ? 3.4 + w.pace * 0.5 : crossing ? 1.65 : w.pace
     if (cars.some((c) => { const dx = c.x - who.x, dz = c.z - who.z, d = Math.hypot(dx, dz); return d < 5.5 && (c.v > 3 || (c.v > 0.4 && dx * -Math.sin(who.yaw) + dz * -Math.cos(who.yaw) > 0)) })) { who.play('idle'); return }
     if (who.step(dt, b.x + sx, b.z + sz, pace) > 0.3) return
     const ways = b.ways.filter((v) => v.to !== w.from && !(crossing && v.kind !== 'pavement') && !(v.kind === 'open' && this.rand() < 0.6))
@@ -429,10 +440,10 @@ export class People {
   }
 
   /** Puts someone in a seat of the visitor's car: behind the wheel, or on the other side. */
-  seat(p: Person, car: { x: number; z: number; yaw: number }, cabin: Cabin, driving: boolean, steer: number, look: number, sick?: Nausea) {
+  seat(p: Person, car: { x: number; z: number; yaw: number }, cabin: Cabin, driving: boolean, steer: number, look: number, sick?: Nausea, doze = 0) {
     const c = Math.cos(car.yaw), s = Math.sin(car.yaw), right = driving ? cabin.x : -cabin.x, back = cabin.hip[1]
     p.y = cabin.hip[0] - HIP * SEATED
-    p.ride = { cabin, driving, steer, look, sick }
+    p.ride = { cabin, driving, steer, look, sick, doze }
     if (!sick) p.shift.set(0, 0, 0)
     p.object.visible = true
     p.play('sit')

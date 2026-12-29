@@ -128,6 +128,7 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
         {outside && examining && (
           <div className="exam-top">
             <Voice who="examiner" text={exam!.say} />
+            {exam!.asleep && <p className="exam-hush" role="status">Your examiner is asleep. Drive smoothly and brake in short taps.</p>}
             <Errors count={exam!.errors} allowed={exam!.allowed} />
             <button type="button" className="text-button exam-end" onClick={() => run((g) => g.stopExam())}>End the exam</button>
           </div>

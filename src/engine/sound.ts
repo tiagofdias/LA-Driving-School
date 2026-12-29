@@ -21,6 +21,9 @@ export class EngineSound {
   private readonly beat = this.ctx.createOscillator()
   private readonly power = this.ctx.createGain()
   private flash = 0
+  private readonly horns = this.ctx.createGain()
+  private readonly rumble = this.ctx.createGain()
+  private readonly nose = this.ctx.createGain()
   private tick = false
 
   constructor() {
@@ -55,6 +58,17 @@ export class EngineSound {
     hiss(980, 9, this.squeal)
     hiss(420, 0.6, this.wind)
     hiss(1250, 0.8, this.splash)
+    hiss(330, 3, this.nose)
+    // The ground: noise with everything taken out that is not deep
+    const roar = this.ctx.createBufferSource(), low = this.ctx.createBiquadFilter()
+    roar.buffer = this.noise; roar.loop = true; roar.playbackRate.value = 0.5
+    low.type = 'lowpass'; low.frequency.value = 95
+    this.rumble.gain.value = 0
+    roar.connect(low).connect(this.rumble).connect(this.out)
+    roar.start()
+    this.horns.gain.value = 0
+    for (const f of [415, 522]) { const o = this.ctx.createOscillator(), soft = this.ctx.createBiquadFilter(); o.type = 'sawtooth'; o.frequency.value = f; soft.type = 'lowpass'; soft.frequency.value = 2600; o.connect(soft).connect(this.horns); o.start() }
+    this.horns.connect(this.out)
     // A throat: a low, rough note through the shape of an open mouth
     const mouth = this.ctx.createBiquadFilter()
     mouth.type = 'bandpass'
@@ -76,7 +90,7 @@ export class EngineSound {
     this.wail.start()
   }
 
-  update({ mph, throttle, slip, hit, walking, blink, siren, sick, charge, bang }: Telemetry) {
+  update({ mph, throttle, slip, hit, walking, blink, siren, sick, charge, bang, horn, quake, snore }: Telemetry) {
     const t = this.ctx.currentTime
     // Six gears: the note climbs, drops and climbs again.
     const gear = Math.min(5, Math.floor(mph / 17)), climb = (mph - gear * 17) / 17
@@ -95,6 +109,9 @@ export class EngineSound {
     this.power.gain.setTargetAtTime(charge * charge * 0.07, t, 0.08)
     if (bang > this.flash + 0.4) this.thud(1, 2.6)
     this.flash = bang
+    this.horns.gain.setTargetAtTime(horn * 0.11, t, 0.012)
+    this.rumble.gain.setTargetAtTime(quake * (1.5 + Math.random() * 0.9), t, 0.08)
+    this.nose.gain.setTargetAtTime(snore * snore * (0.25 + Math.random() * 0.3), t, 0.03)
     if (hit > 1) this.thud(Math.min(1, hit / 9))
     // A siren rises and falls. The turn signal clicks twice per blink.
     this.wail.frequency.setTargetAtTime(820 + 340 * Math.sin(t * 2.4), t, 0.05)

@@ -36,6 +36,10 @@ const CLIPS = {
   wave_m: 'static/m_wave_01', wave_f: 'static/f_wave_01', phone_m: 'static/m_cell_phone_textmessage', phone_f: 'static/f_cell_phone_textmessage',
   walk_m: 'xy/m_walk_neutral_01', walk_f: 'xy/f_walk_neutral_01', run_m: 'xy/m_run_neutral_01',
 }
+/** Not needed at the start, so they come in a file of their own. */
+const MOVES = {
+  dance1_m: 'static/m_dancing_cool', dance1_f: 'static/f_dancing_cool', dance2_m: 'static/m_dancing_silly', dance2_f: 'static/f_dancing_silly', cheer_m: 'static/m_cheer_01', cheer_f: 'static/f_cheer_01',
+}
 const SIDE = (s) => ['Clavicle', 'UpperArm', 'Forearm', 'Hand', 'Thigh', 'Calf', 'Foot', 'Toe0'].map((n) => `Bip01_${s}_${n}`)
 const KEEP = ['Bip01', 'Bip01_Pelvis', 'Bip01_Spine', 'Bip01_Spine1', 'Bip01_Spine2', 'Bip01_Neck', 'Bip01_Head', ...SIDE('L'), ...SIDE('R')]
 
@@ -62,15 +66,15 @@ async function tga(file, size) {
 
 /* ------------------------------------------------------------------- clips */
 const poses = {}
-async function clips() {
+async function clips(list, file) {
   const doc = new Document(), buffer = doc.createBuffer(), nodes = {}
   const scene = doc.createScene('clips')
   for (const n of KEEP) { nodes[n] = doc.createNode(n); scene.addChild(nodes[n]) }
-  for (const [name, c] of Object.entries(CLIPS)) {
+  for (const [name, c] of Object.entries(list)) {
     const g = parse(clipFile(c)), clip = g.animations[0], mixer = new AnimationMixer(g), bones = {}
     g.traverse((o) => { bones[o.name] ??= o })
     mixer.clipAction(clip).play()
-    const loop = /walk|run/.test(name), length = Math.min(clip.duration, 9), n = Math.max(2, Math.round(length * (loop ? 30 : 12))) + 1
+    const loop = /walk|run/.test(name), length = Math.min(clip.duration, 9), n = Math.max(2, Math.round(length * (loop ? 30 : /dance|cheer/.test(name) ? 18 : 12))) + 1
     const times = new Float32Array(n), rot = Object.fromEntries(KEEP.map((k) => [k, []])), move = []
     for (let i = 0; i < n; i++) {
       times[i] = (i / (n - 1)) * length
@@ -105,8 +109,8 @@ async function clips() {
   }
   doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE })
   const out = await io.writeBinary(doc)
-  writeFileSync(`${OUT}/clips.glb`, out)
-  console.log('clips.glb', (out.length / 1e3).toFixed(0), 'kB')
+  writeFileSync(`${OUT}/${file}`, out)
+  console.log(file, (out.length / 1e3).toFixed(0), 'kB')
 }
 
 /* ------------------------------------------------------------------ people */
@@ -186,6 +190,7 @@ async function person(id, [dir, ratio]) {
   console.log(id.padEnd(11), `${prim.getIndices().getCount() / 3} triangles, ${(out.length / 1e3).toFixed(0)} kB (sheet ${(image.length / 1e3).toFixed(0)} kB)`)
 }
 
-await clips()
+await clips(CLIPS, 'clips.glb')
+await clips(MOVES, 'moves.glb')
 const only = process.argv[3]
 for (const [id, spec] of Object.entries(PEOPLE)) if (!only || id === only) await person(id, spec)

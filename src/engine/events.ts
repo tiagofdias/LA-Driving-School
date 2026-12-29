@@ -2,11 +2,13 @@ import { Color, Group, Mesh, MeshStandardMaterial, PlaneGeometry, SphereGeometry
 import type { Role } from './assets'
 import { Builder, canvas, fitText, pick, printed } from './build'
 import type { Cones } from './cones'
+import type { Dog } from './dog'
 import { broken, type P2 } from './map'
 import { world } from './materials'
 import type { People, Person } from './people'
 import { placeFrom, seenFrom, type Pose } from './physics'
 import { along, laneOf, type ExamRoute } from './route'
+import { surpriseProps } from './surprises'
 import { stopsOf, type Other, type Traffic } from './traffic'
 
 /** What an event may use, and what it can tell the examiner. */
@@ -23,7 +25,22 @@ export interface Scene {
   index: number
   time: number
   blink: number
-  say(text: string): void
+  /** The examiner has given the direction for the crossing at this place. */
+  told(at: number): boolean
+  /** The horn, since the last frame. */
+  honked: boolean
+  /** Things in the way that are not cars, for one frame. */
+  solid: { box: P2[]; name: string }[]
+  /** On the other seat: which side it is on, and where somebody on its lap is. */
+  side: number
+  lap(): Pose & { y: number }
+  dog: Dog | null
+  adopted: boolean
+  adopt(): void
+  phone(on: boolean, ring?: boolean): void
+  music(level: number): void
+  thump(force: number): void
+  say(text: string, hold?: number, who?: 'mom'): void
   fault(text: string, critical?: boolean): void
   praise(text: string): void
 }
@@ -307,4 +324,4 @@ export function blackout(at: number, row: number): Happening {
 }
 
 /** One of each prop, so the graphics card has seen them before they are needed. */
-export const allProps = () => { const g = new Group(); g.add(ball(), barriers()); return g }
+export const allProps = () => { const g = new Group(); g.add(ball(), barriers(), surpriseProps()); return g }

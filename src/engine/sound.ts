@@ -25,6 +25,11 @@ export class EngineSound {
   private readonly rumble = this.ctx.createGain()
   private readonly nose = this.ctx.createGain()
   private tick = false
+  private readonly bell = this.ctx.createGain()
+  private readonly bass = this.ctx.createOscillator()
+  private readonly band = this.ctx.createGain()
+  private beatAt = 0
+  private step = 0
 
   constructor() {
     this.out.connect(this.ctx.destination)
@@ -85,12 +90,21 @@ export class EngineSound {
     const soft = this.ctx.createBiquadFilter()
     soft.type = 'lowpass'
     soft.frequency.value = 1500
+    // A phone: two notes that take turns, and a bass line for people who dance
+    this.bell.gain.value = this.band.gain.value = 0
+    for (const f of [880, 1109]) { const o = this.ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f; o.connect(this.bell); o.start() }
+    this.bell.connect(this.out)
+    this.bass.type = 'sawtooth'
+    const warm = this.ctx.createBiquadFilter()
+    warm.type = 'lowpass'; warm.frequency.value = 620
+    this.bass.connect(warm).connect(this.band).connect(this.out)
+    this.bass.start()
     this.siren.gain.value = 0
     this.wail.connect(soft).connect(this.siren).connect(this.out)
     this.wail.start()
   }
 
-  update({ mph, throttle, slip, hit, walking, blink, siren, sick, charge, bang, horn, quake, snore }: Telemetry) {
+  update({ mph, throttle, slip, hit, walking, blink, siren, sick, charge, bang, horn, quake, snore, ring, music }: Telemetry) {
     const t = this.ctx.currentTime
     // Six gears: the note climbs, drops and climbs again.
     const gear = Math.min(5, Math.floor(mph / 17)), climb = (mph - gear * 17) / 17
@@ -112,6 +126,20 @@ export class EngineSound {
     this.horns.gain.setTargetAtTime(horn * 0.11, t, 0.012)
     this.rumble.gain.setTargetAtTime(quake * (1.5 + Math.random() * 0.9), t, 0.08)
     this.nose.gain.setTargetAtTime(snore * snore * (0.25 + Math.random() * 0.3), t, 0.03)
+    this.bell.gain.setTargetAtTime(ring && t % 1.9 < 0.9 && (t * 11) % 1 < 0.55 ? 0.05 : 0, t, 0.006)
+    // Eighth notes at 112 beats a minute, planned a little ahead
+    if (music && this.beatAt < t - 1) this.beatAt = t + 0.05
+    while (music && this.beatAt < t + 0.15) {
+      const at = this.beatAt, i = this.step++ % 16, note = [0, 0, 12, 0, 3, 3, 15, 3, 5, 5, 17, 5, 7, 7, 10, 12][i]
+      this.bass.frequency.setValueAtTime(55 * 2 ** (note / 12), at)
+      this.band.gain.setValueAtTime(0.13 * music, at)
+      this.band.gain.exponentialRampToValueAtTime(0.004, at + 0.23)
+      if (i % 2 === 0) this.thud(0.35, 0.14, at)
+      else this.click(6800, at)
+      if (i % 4 === 2) this.click(1900, at)
+      this.beatAt += 60 / 112 / 2
+    }
+    if (!music) this.band.gain.setTargetAtTime(0, t, 0.05)
     if (hit > 1) this.thud(Math.min(1, hit / 9))
     // A siren rises and falls. The turn signal clicks twice per blink.
     this.wail.frequency.setTargetAtTime(820 + 340 * Math.sin(t * 2.4), t, 0.05)
@@ -120,8 +148,8 @@ export class EngineSound {
     if (on !== this.tick) { this.tick = on; if (blink) this.click(on ? 2300 : 1700) }
   }
 
-  private click(pitch: number) {
-    const t = this.ctx.currentTime, source = this.ctx.createBufferSource(), band = this.ctx.createBiquadFilter(), g = this.ctx.createGain()
+  private click(pitch: number, t = this.ctx.currentTime) {
+    const source = this.ctx.createBufferSource(), band = this.ctx.createBiquadFilter(), g = this.ctx.createGain()
     source.buffer = this.noise
     band.type = 'bandpass'
     band.frequency.value = pitch
@@ -132,8 +160,8 @@ export class EngineSound {
     source.start(t, Math.random() * 0.5, 0.04)
   }
 
-  private thud(force: number, length = 0.28) {
-    const t = this.ctx.currentTime, source = this.ctx.createBufferSource(), low = this.ctx.createBiquadFilter(), g = this.ctx.createGain()
+  private thud(force: number, length = 0.28, t = this.ctx.currentTime) {
+    const source = this.ctx.createBufferSource(), low = this.ctx.createBiquadFilter(), g = this.ctx.createGain()
     source.buffer = this.noise
     low.type = 'lowpass'
     low.frequency.value = 180 + force * 500

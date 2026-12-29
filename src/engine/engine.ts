@@ -1,13 +1,15 @@
 import { Color, CustomToneMapping, Frustum, type BufferGeometry, type Group, type InstancedMesh, type Material, MathUtils, Matrix4, PCFShadowMap, PerspectiveCamera, Sphere, Vector3, WebGLRenderer, type Light, type Mesh, type Object3D, type Sprite, type Texture } from 'three'
 import type { Review } from '../content'
 import { FLEET, STOCK, type Build, type VehicleId } from '../fleet'
-import { CAST, loadAssets, loadPerson, loadProps } from './assets'
+import { CAST, loadAssets, loadMoves, loadPerson, loadProps } from './assets'
 import { Car } from './car'
 import { Cones } from './cones'
 import { Eggs, type Found, type Trick } from './eggs'
 import { DrillRun, DRILLS, fits, IDLE, type DrillId, type DrillState } from './drills'
 import { Tyres } from './effects'
+import { Dog, loadDog } from './dog'
 import { allProps } from './events'
+import { handset } from './surprises'
 import { Exam, QUIET, type ExamState } from './exam'
 import { GuideLine, SpaceMark } from './ground'
 import { BAY_FLOOR, BLOCK_X, BLOCK_Z, CUSTOMS, findRoute, inside, LIMIT, nearest, offset, onRoad, PARK_Z, REACH, SCHOOL, YARD, type P2, type Rect } from './map'
@@ -57,6 +59,9 @@ export interface Telemetry {
   horn: number
   quake: number
   snore: number
+  /** A phone that rings, and music on the street. */
+  ring: number
+  music: number
   /** 0 to 1, how close a siren is. */
   siren: number
   /** The way to the marked spot, and how far along it the car is. */
@@ -138,6 +143,9 @@ export class Engine {
   private readonly eggs = new Eggs((found, trick) => this.reveal(found, trick))
   private readonly quake = new Quake()
   private readonly snore = new Snore()
+  private dog: Dog | null = null
+  private readonly handset = handset()
+  private call = 0
   private donut!: Donut
   private stories: Adventure[] = []
   private moon!: Moon
@@ -268,7 +276,7 @@ export class Engine {
     this.mark = new SpaceMark(this.stage.ground)
     const { scene } = this.stage
     this.traffic.seen = (x, z) => { this.ball.center.set(x, 0.7, z); return this.frustum.intersectsSphere(this.ball) }
-    scene.add(this.traffic.group, this.people.group, this.tyres.group, this.cones.mesh, this.line.mesh, this.mark.group, this.exam.props, this.eggs.group, this.sick.group, this.quake.group, this.snore.group, this.donut.shade, this.times.fx.group, ...this.stories.map((s) => s.group))
+    scene.add(this.traffic.group, this.people.group, this.tyres.group, this.cones.mesh, this.line.mesh, this.mark.group, this.exam.props, this.eggs.group, this.sick.group, this.quake.group, this.snore.group, this.handset, this.donut.shade, this.times.fx.group, ...this.stories.map((s) => s.group))
     car.setBuild(this.ui.build)
     scene.add(car.group)
     this.car = car
@@ -303,6 +311,8 @@ export class Engine {
     await this.draw(group)
     if (this.disposed) return
     this.stage.props.group.add(group)
+    void loadMoves(base).then((m) => people.learn(m), () => {})
+    void loadDog(base).then(async (body) => { const dog = new Dog(body); await this.show(dog.object); if (this.disposed) return; this.people.group.add(dog.object); this.exam.dog = this.dog = dog }).catch(() => {})
     for (const role of CAST) {
       if (people.has(role)) continue
       const scene = await loadPerson(base, role)
@@ -1178,7 +1188,7 @@ export class Engine {
       const folk = Math.abs(d.speed) < 0.2 ? [] : this.folk.filter((p) => Math.abs(p.x - d.pose.x) < 5 && Math.abs(p.z - d.pose.z) < 5).map((p): P2[] => [[p.x - 0.25, p.z - 0.25], [p.x + 0.25, p.z - 0.25], [p.x + 0.25, p.z + 0.25], [p.x - 0.25, p.z + 0.25]])
       const v = d.speed
       // A key is either up or down. During the exam it presses the pedal only halfway, or 35 would be gone in two seconds.
-      const hit: Impact | null = this.story?.own ? null : d.step(dt, halt ? { throttle: Math.abs(d.speed) > 0.6 ? -Math.sign(d.speed) : 0, steer: 0, hand: true } : { throttle: throttle > 0 && this.exam.state.active && !this.careful ? 0.6 : throttle, steer, hand: h.has('hand') }, era?.ground ?? [], era?.close ?? [...this.traffic.boxes, ...this.stories.flatMap((s) => (s === this.story ? s.boxes : s.solid))], folk, this.careful && Math.abs(d.speed) < 3.2)
+      const hit: Impact | null = this.story?.own ? null : d.step(dt, halt ? { throttle: Math.abs(d.speed) > 0.6 ? -Math.sign(d.speed) : 0, steer: 0, hand: true } : { throttle: throttle > 0 && this.exam.state.active && !this.careful ? 0.6 : throttle, steer, hand: h.has('hand') }, era?.ground ?? [], era?.close ?? [...this.traffic.boxes, ...this.stories.flatMap((s) => (s === this.story ? s.boxes : s.solid)), ...this.exam.solid.map((o) => o.box)], folk, this.careful && Math.abs(d.speed) < 3.2)
       if (hit?.what === 'car') this.traffic.bump(d.pose)
       if (hit) { this.shake = Math.min(1, hit.speed / 6); this.hitNow = Math.max(this.hitNow, hit.speed) }
       this.coneHits = this.cones.update(dt, d.pose, v)
@@ -1186,6 +1196,7 @@ export class Engine {
       this.selfCancel()
       if (this.drill.step(dt, d.pose, Math.abs(d.speed) * MPH, throttle !== 0 || steer !== 0, this.coneHits + (hit ? 1 : 0))) this.emit({ drill: { ...this.drill.state } })
       if (!this.ui.intro && !this.ui.veil && !this.paused && this.exam.update(dt, this.time, d.pose, d.speed, { throttle, brake: h.has('brake'), blink: this.ui.blink }, d.onCurb, hit, this.coneHits)) this.emit({ exam: this.exam.state })
+      if (this.exam.thud) { this.hitNow = Math.max(this.hitNow, this.exam.thud); this.shake = Math.max(this.shake, this.exam.thud / 9); this.exam.thud = 0 }
       this.feelSick(dt)
       this.tremble(dt)
       this.runaway(dt, hit)
@@ -1306,7 +1317,7 @@ export class Engine {
       car.setDoors(this.doors)
       car.showSign(!car.spec.time || this.exam.state.active || !!this.drill.state.id)
       car.setCharge(times.charge)
-      car.setPane(this.nausea?.pane ?? 0)
+      car.setPane(Math.max(this.nausea?.pane ?? 0, this.exam.adopted ? 1 : 0))
       car.tint(this.ui.view === 'inside' && mode === 'drive' ? 0.12 : 0.72)
       car.lean(clamp(d.pull * 0.0019, -0.024, 0.02), clamp(-d.turning * 0.0024, -0.03, 0.03))
       car.update({ travel: this.travel, steer: d.steer, lights, flare: 1 - this.studio * 0.6, brake: braking ? 1 : 0, time: this.time, blink: this.ui.blink })
@@ -1320,6 +1331,7 @@ export class Engine {
     this.travel = 0
     times.fx.set(pose, times.charge, times.trip?.phase === 'run' ? clamp(times.trip.t / 1.6, 0, 1) : times.trip ? 0 : clamp((times.charge - 0.8) * 2, 0, 0.4), times.trip ? 0.7 : 1)
     this.seats(pose, mode)
+    this.companion(dt, pose)
     const { sleep } = this.exam, seat = car?.spec.cabin ?? car?.spec.dark, side = -Math.sign(seat?.x ?? -1), [zx, zz] = placeFrom(pose, side * 1.05, 0)
     this.snore.update(dt, sleep ? this.look.clone().set(zx, 1.25, zz) : null, sleep)
     shared.uTime.value = this.time
@@ -1345,12 +1357,29 @@ export class Engine {
     const police = this.traffic.cars.find((c) => c.siren)
     this.options.events.telemetry({
       mph, over: !away && mph > LIMIT + 4, charge: Math.max(times.charge, this.story?.hum ?? 0), bang: times.fx.flash, x: walking ? this.foot.x : pose.x, z: walking ? this.foot.z : pose.z, yaw: walking ? this.foot.yaw : pose.yaw,
-      throttle: this.held.has('gas') && mode === 'drive' && this.ill === null ? 1 : 0, sick: this.nausea?.flow ?? 0, horn: this.horned > 0 ? 1 : 0, quake: this.quake.force, snore: this.exam.sleep > 0.6 ? Math.max(0, Math.sin(this.time * 1.9)) : 0, slip: this.slip, hit: this.hitNow, walking, blink: this.ui.blink,
+      throttle: this.held.has('gas') && mode === 'drive' && this.ill === null ? 1 : 0, sick: this.nausea?.flow ?? 0, horn: this.horned > 0 ? 1 : 0, quake: this.quake.force, ring: this.exam.rings ? 1 : 0, music: this.exam.loud, snore: this.exam.sleep > 0.6 ? Math.max(0, Math.sin(this.time * 1.9)) : 0, slip: this.slip, hit: this.hitNow, walking, blink: this.ui.blink,
       siren: police ? clamp(1 - Math.hypot(police.pose.x - pose.x, police.pose.z - pose.z) / 110, 0, 1) : 0,
       route: this.ui.waypoint && this.route.length ? this.route : null, at: this.routeAt,
     })
     this.hitNow = 0
     if (times.between) this.hideWorld()
+  }
+
+  /** The dog on the examiner's lap, with its head in the wind, and the phone in the examiner's hand. */
+  private companion(dt: number, pose: Pose) {
+    const { exam, dog, handset } = this, spec = this.car?.spec, cabin = spec?.cabin ?? spec?.dark, side = -Math.sign(cabin?.x ?? -1)
+    this.call += ((exam.calling ? 1 : 0) - this.call) * Math.min(1, dt * 5)
+    handset.visible = this.call > 0.3 && !!cabin && this.people.examiner.object.visible && exam.state.active
+    if (handset.visible) { handset.position.copy(this.people.examiner.palm); handset.rotation.set(-0.7, pose.yaw + side * 0.5, 0, 'YXZ') }
+    exam.side = side
+    exam.lap = () => {
+      const [height, back] = cabin?.hip ?? [0.3, 0.1], [x, z] = placeFrom(pose, side * (Math.abs(cabin?.x ?? 0.35) + 0.07), 0.18 - back)
+      return { x, z, yaw: pose.yaw - side * 1.2, y: (cabin ? Math.max(height - 0.02, (cabin.sill[0] - 0.57)) : height) }
+    }
+    if (!dog) return
+    if (exam.adopted) { const at = exam.lap(); dog.place(at.x, at.z, at.yaw, at.y); dog.doing = 'lap'; dog.object.visible = !!cabin && this.ui.mode === 'drive' }
+    dog.wind = exam.adopted ? clamp(Math.abs(this.drive.speed) / 13, 0, 1) : 0
+    if (dog.object.visible) dog.update(dt)
   }
 
   /** Who sits in the car. Where the windows are too dark to look in, nobody is drawn. */
@@ -1363,7 +1392,7 @@ export class Engine {
     const steer = this.drive.steer
     // Now and then the one on the other seat looks over to the driver
     const glance = Math.max(0, Math.sin(this.time * 0.7) - 0.75) * 3 * Math.sign(cabin?.x ?? 0)
-    for (const p of [examiner, instructor]) { p.object.visible = p === examiner && this.exam.boarding; if (cabin && p === beside && !p.object.visible) this.people.seat(p, pose, cabin, false, 0, -glance, p === examiner ? nausea : undefined, p === examiner ? this.exam.sleep : 0) }
+    for (const p of [examiner, instructor]) { p.object.visible = p === examiner && this.exam.boarding; if (cabin && p === beside && !p.object.visible) this.people.seat(p, pose, cabin, false, 0, -glance, p === examiner ? nausea : undefined, p === examiner ? this.exam.sleep : 0, p === examiner ? this.call : 0) }
     this.people.driver.object.visible = false
     if (marty && doc) { marty.object.visible = doc.object.visible = false; if (cabin && beside === doc) this.people.seat(doc, pose, cabin, false, 0, -glance * 1.4) }
     // The driver cannot look away

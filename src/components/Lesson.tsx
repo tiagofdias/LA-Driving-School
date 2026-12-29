@@ -8,11 +8,11 @@ const MEDAL: Record<Medal, string> = { gold: 'Gold', silver: 'Silver', bronze: '
 const seconds = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
 
 /** What the person in the passenger seat says. */
-export function Voice({ who, text }: { who: 'examiner' | 'instructor'; text: string }) {
+export function Voice({ who, text }: { who: 'examiner' | 'instructor' | 'mom'; text: string }) {
   return (
     <div className="voice">
       <img src={`${import.meta.env.BASE_URL}people/${who}.webp`} alt="" width="160" height="160" />
-      <p role="status"><b>{who === 'examiner' ? 'Examiner' : 'Instructor'}</b>{text}</p>
+      <p role="status"><b>{{ examiner: 'Examiner', instructor: 'Instructor', mom: 'The examiner’s mom, on speaker' }[who]}</b>{text}</p>
     </div>
   )
 }

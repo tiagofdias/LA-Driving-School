@@ -1,4 +1,4 @@
-import { Color, CustomToneMapping, Frustum, type Group, MathUtils, Matrix4, PCFShadowMap, PerspectiveCamera, Sphere, Vector3, WebGLRenderer, type Light, type Mesh, type Object3D, type Texture } from 'three'
+import { Color, CustomToneMapping, Frustum, type BufferGeometry, type Group, type InstancedMesh, type Material, MathUtils, Matrix4, PCFShadowMap, PerspectiveCamera, Sphere, Vector3, WebGLRenderer, type Light, type Mesh, type Object3D, type Texture } from 'three'
 import type { Review } from '../content'
 import { FLEET, STOCK, type Build, type VehicleId } from '../fleet'
 import { CAST, loadAssets, loadPerson, loadProps } from './assets'
@@ -87,11 +87,14 @@ const KEYS: Record<string, Key> = {
   Space: 'hand', ShiftLeft: 'run', ShiftRight: 'run',
 }
 const EYE = 1.64
-/** Sharpness steps for devices that cannot keep up. */
-const SHARP = [1.6, 1.3, 1.05, 0.85, 0.7]
-/** The most pixels drawn per frame, about 1440p. */
-const PIXELS = 3_700_000
+/** Sharpness steps for devices that cannot keep up, as a share of what the screen could show. */
+const SHARP = [1, 0.85, 0.72, 0.6, 0.5]
+/** The most pixels drawn per frame, somewhat more than 1080p, and the most per point of the page. */
+const PIXELS = 2_600_000, DENSE = 1.6
+/** Where the last visit left the sharpness, so that nobody starts with a slow picture again. */
+const KEPT = 'la-sharpness'
 const { damp, clamp, lerp } = MathUtils
+interface RenderItem { id: number; object: Object3D; geometry: BufferGeometry; material: Material; groupOrder: number; renderOrder: number; z: number }
 const turnTo = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a))
 /** The car has stood still for this long when the film cuts to the window. */
 const BEAT = 0.55
@@ -196,7 +199,12 @@ export class Engine {
     this.renderer.shadowMap.autoUpdate = false
     const query = new URLSearchParams(location.search), wanted = query.get('quality')
     if (wanted !== null) this.level = this.locked = Number(wanted)
-    else if (window.matchMedia('(pointer: coarse)').matches) this.level = 1
+    else {
+      if (window.matchMedia('(pointer: coarse)').matches) this.level = 1
+      // Private windows may refuse
+      try { this.level = clamp(Number(localStorage.getItem(KEPT) ?? this.level) || 0, 0, SHARP.length - 1) } catch { /* starts as usual */ }
+    }
+    this.renderer.setOpaqueSort(this.nearFirst)
 
     this.resizeObserver = new ResizeObserver(() => this.resize())
     this.resizeObserver.observe(canvas)
@@ -848,27 +856,78 @@ export class Engine {
   }
   private applyLevel() {
     // Very large windows get a cap on the number of pixels, not only on their density
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, SHARP[this.level] ?? 0.7, Math.sqrt(PIXELS / (this.width * this.height))))
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, DENSE, Math.sqrt(PIXELS / (this.width * this.height))) * (SHARP[this.level] ?? 0.5))
     this.renderer.setSize(this.width, this.height, false)
     this.stage?.setShadows(this.level < 4, this.ready)
   }
   /** The frame time that made the picture less sharp, until it is clear whether that helped. */
   private slower = 0
-  private settled = false
+  private before = 0
+  /** Frames until less sharpness, or more, may be tried again. Each vain try doubles the wait. */
+  private rest = 0
+  private smooth = 0
+  /** Milliseconds that the samples took so far. */
+  private took = 0
+  private readonly wait = { less: 900, more: 1500 }
   /** Watches real frame times and gives up sharpness, never smoothness. */
   private watch(ms: number) {
     // The workshop says nothing about how the street will run
-    if (this.locked !== undefined || ms > 250) return
-    if (this.ui.mode === 'customs' || this.studio > 0.01) { this.samples = []; return }
+    if (this.locked !== undefined || ms > 1500) return
+    if (this.ui.mode === 'customs' || this.studio > 0.01) { this.samples = []; this.took = 0; return }
+    this.rest--
     this.samples.push(ms)
-    if (this.samples.length < 40) return
-    const median = this.samples.sort((a, b) => a - b)[20]
+    // Very slow devices do not have to suffer through 40 frames first
+    const n = this.samples.length
+    this.took += ms
+    if (n < 40 && (n < 12 || this.took < 1500)) return
+    this.took = 0
+    const median = this.samples.sort((a, b) => a - b)[n >> 1], { wait } = this
     this.samples = []
-    // A screen that shows 50 pictures a second, or a busy processor, gains nothing from a blurry city
-    if (this.slower && median > this.slower * 0.93) { this.level--; this.slower = 0; this.settled = true; this.applyLevel(); return }
-    this.slower = 0
-    if (!this.settled && median > 19.5 && this.level < SHARP.length - 1) { this.slower = median; this.level++; this.applyLevel() }
+    if (this.slower) {
+      // A screen that shows 50 pictures a second, or a busy processor, gains nothing from a blurry city
+      const vain = median > this.slower * 0.93
+      this.slower = 0
+      if (vain) { this.rest = wait.less; wait.less *= 2; this.sharpen(this.before); return }
+    }
+    if (median > 19.5) {
+      // Too slow right after more sharpness: that was too much, and the next try has to wait longer
+      if (this.smooth < 0) { wait.more *= 2; this.smooth = 0; this.sharpen(this.level + 1); return }
+      this.smooth = 0
+      if (this.rest > 0 || this.level === SHARP.length - 1) return
+      this.slower = median
+      this.before = this.level
+      this.sharpen(this.level + (median > 32 ? 2 : 1))
+    } else {
+      this.smooth = Math.max(0, this.smooth) + 40
+      if (this.level > 0 && this.smooth > wait.more) { this.sharpen(this.level - 1); this.smooth = -1 }
+    }
   }
+  private sharpen(level: number) {
+    this.level = clamp(level, 0, SHARP.length - 1)
+    try { localStorage.setItem(KEPT, String(this.level)) } catch { /* only for this visit then */ }
+    this.applyLevel()
+  }
+  /**
+   * What is near is drawn first, so that what it covers costs nothing. Things at a similar distance stay
+   * together by material, which saves the processor some work. The ground and other wide things come last.
+   */
+  private readonly nearFirst = (a: RenderItem, b: RenderItem) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || this.band(a) - this.band(b) || a.material.id - b.material.id || a.z - b.z || a.id - b.id
+  private readonly bands = new Map<Object3D, number>()
+  private band({ object, geometry }: RenderItem) {
+    let band = this.bands.get(object)
+    if (band === undefined) {
+      const ball = (object as InstancedMesh).boundingSphere ?? geometry.boundingSphere
+      if (!ball) band = 9
+      else {
+        const { center, radius } = this.near.copy(ball).applyMatrix4(object.matrixWorld)
+        const d = center.distanceTo(this.camera.position)
+        band = radius > 150 ? 9 : d < 12 ? 0 : d < 30 ? 1 : d < 60 ? 2 : d < 110 ? 3 : d < 190 ? 4 : 5
+      }
+      this.bands.set(object, band)
+    }
+    return band
+  }
+  private readonly near = new Sphere()
   private readonly onVisibility = () => {
     cancelAnimationFrame(this.frame)
     this.held.clear()
@@ -886,7 +945,7 @@ export class Engine {
     this.step(dt)
     this.present(Math.min(dt, 0.1))
     // Shadows move slowly enough to be drawn every other frame
-    this.renderer.shadowMap.needsUpdate = this.stage.shadows && (this.level === 0 || (this.odd = !this.odd))
+    this.renderer.shadowMap.needsUpdate = this.stage.shadows && (this.odd = !this.odd)
     this.renderer.render(this.stage.scene, this.camera)
   }
 
@@ -1042,6 +1101,7 @@ export class Engine {
   }
 
   private present(dt: number) {
+    this.bands.clear()
     for (const o of this.offstage.splice(0)) o.visible = true
     const d = this.drive, { pose } = d, { mode } = this.ui, car = this.car, { stage } = this
     const prompt = this.times.era || this.times.trip ? null : this.findPrompt()
@@ -1100,7 +1160,7 @@ export class Engine {
     this.focus.copy(this.look).sub(cam).setY(0)
     this.focus.setLength(mode === 'drive' && !this.careful ? 27 : 8).add(cam).setY(0)
     stage.update(dt, this.time, cam, this.camera.getWorldDirection(this.view), this.focus, this.studio)
-    for (const b of this.bikes) b.visible = b.position.distanceToSquared(cam) < 110 * 110
+    for (const b of this.bikes) b.visible = b.position.distanceToSquared(cam) < 55 * 55
 
     const mph = Math.abs(d.speed) * MPH, walking = mode === 'walk'
     const police = this.traffic.cars.find((c) => c.siren)

@@ -73,6 +73,7 @@ export function createSky() {
   })
   const mesh = new Mesh(new SphereGeometry(10, 32, 20), material)
   mesh.frustumCulled = false
-  mesh.renderOrder = -10
+  // Last, so that only what nothing covers is painted
+  mesh.renderOrder = 10
   return mesh
 }

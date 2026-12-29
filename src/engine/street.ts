@@ -257,17 +257,19 @@ function palms(rand: Rand, frond: Texture, solids: Rect[]) {
   return palmTrees(rand, frond, list)
 }
 
-/** Puts the largest triangles first, then lets the shadow draw only that share of them. */
-function lightShadow(geometry: BufferGeometry, share: number, bySize: boolean) {
+/** Puts the largest triangles first, then lets the shadow draw only that share of them, and so does the picture beyond `far` metres. */
+function lightShadow(geometry: BufferGeometry, share: number, bySize: boolean, far: number, left: number) {
   const index = geometry.index!.array, p = geometry.attributes.position, step = bySize ? 3 : 6, n = Math.floor(index.length / step)
   const a = new Vector3(), b = new Vector3(), c = new Vector3(), v = (i: number, out: Vector3) => out.fromBufferAttribute(p, index[i])
   const size = (k: number) => v(k * step, a).sub(v(k * step + 1, b)).cross(v(k * step + 2, c).sub(b)).lengthSq()
   const order = Array.from({ length: n }, (_, k) => ({ k, rank: bySize ? -size(k) : (k * 0.618034) % 1 })).sort((x, y) => x.rank - y.rank)
   geometry.setIndex(order.flatMap(({ k }) => Array.from(index.slice(k * step, k * step + step))))
-  const few = Math.round(n * share) * step
+  const few = Math.round(n * share) * step, away = Math.round(n * left) * step, at = new Vector3()
   return (mesh: Mesh) => {
     mesh.onBeforeShadow = () => geometry.setDrawRange(0, few)
     mesh.onAfterShadow = () => geometry.setDrawRange(0, Infinity)
+    mesh.onBeforeRender = (_, __, camera) => { const ball = (mesh as InstancedMesh).boundingSphere; if (ball && at.copy(ball.center).distanceTo(camera.position) - ball.radius > far) geometry.setDrawRange(0, away) }
+    mesh.onAfterRender = () => geometry.setDrawRange(0, Infinity)
     return mesh
   }
 }
@@ -290,7 +292,7 @@ function trees(rand: Rand, models: TreeModel[], solids: Rect[]) {
       normal: 'normal = normalize((viewMatrix * vec4(normalize(vec3(N.x, abs(N.y) + 0.5, N.z)), 0.0)).xyz); N = inverseTransformDirection(normal, viewMatrix);',
       light: THROUGH,
     })
-    const thin = lightShadow(t.bark, 0.25, true), sparse = lightShadow(t.leaf, 0.6, false)
+    const thin = lightShadow(t.bark, 0.25, true, 25, 0.25), sparse = lightShadow(t.leaf, 0.6, false, 90, 0.6)
     group.add(scattered(lists[i], (cell) => [thin(instanced(t.bark, bark, cell)), sparse(instanced(t.leaf, leaf, cell))]))
   })
   return group

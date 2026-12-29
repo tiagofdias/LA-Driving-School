@@ -10,6 +10,8 @@ import type { Obstacle } from './traffic'
 const turnTo = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a))
 /** How high the hips are in the clip of someone on a chair. */
 const HIP = 0.59
+/** The model is taller than most people. In a car that shows, so there everyone is a little smaller. */
+const SEATED = 0.92
 const FEMALE = /^(w\d+|medic|instructor|desk)$/
 
 const A = new Vector3(), B = new Vector3(), C = new Vector3(), D = new Vector3(), Q = new Quaternion(), R = new Quaternion()
@@ -107,12 +109,15 @@ export class Person {
     this.still.length = 0
     this.mixer.update(dt)
     this.sync(this.ride ? 1 : Math.min(1, dt * 12))
+    this.object.scale.setScalar(this.ride ? SEATED : 1)
     if (this.ride) this.sitIn(this.ride)
   }
 
   /** Fits the pose of a chair to a car: leaning back, legs in the footwell, hands on the wheel. */
   private sitIn({ cabin, driving, steer, look }: NonNullable<Person['ride']>) {
-    const b = this.bones, { object } = this, ankle = cabin.floor + 0.1 - cabin.hip[0] + HIP
+    const b = this.bones, { object } = this, 
+      // Heights and distances as the model sees them
+      high = (y: number) => HIP + (y - cabin.hip[0]) / SEATED, ankle = high(cabin.floor + 0.1)
     for (const n of ['Spine', 'Neck', 'Head', 'L_UpperArm', 'L_Forearm', 'L_Hand', 'R_UpperArm', 'R_Forearm', 'R_Hand', 'L_Thigh', 'L_Calf', 'R_Thigh', 'R_Calf']) if (b[n]) this.still.push([b[n], b[n].quaternion.clone()])
     object.updateMatrixWorld(true)
     const right = new Vector3(1, 0, 0).applyQuaternion(object.quaternion), up = new Vector3(0, 1, 0), at = (x: number, y: number, z: number) => object.localToWorld(new Vector3(x, y, z)), dir = (x: number, y: number, z: number) => new Vector3(x, y, z).applyQuaternion(object.quaternion)
@@ -125,7 +130,7 @@ export class Person {
       reach(b[`${n}_Thigh`], b[`${n}_Calf`], b[`${n}_Foot`], at(s * 0.11, ankle, -ahead - (driving && s > 0 ? 0.03 : 0)), dir(s * 0.15, 1, -0.2))
       if (!driving) continue
       const a = steer, x = s * 0.165, y = 0.05
-      reach(b[`${n}_UpperArm`], b[`${n}_Forearm`], b[`${n}_Hand`], at(x * Math.cos(a) - y * Math.sin(a), cabin.wheel[0] - cabin.hip[0] + HIP + x * Math.sin(a) + y * Math.cos(a), cabin.wheel[1] - cabin.hip[1] + 0.08), dir(s * 0.5, -1, 0.1))
+      reach(b[`${n}_UpperArm`], b[`${n}_Forearm`], b[`${n}_Hand`], at(x * Math.cos(a) - y * Math.sin(a), high(cabin.wheel[0]) + x * Math.sin(a) + y * Math.cos(a), (cabin.wheel[1] - cabin.hip[1]) / SEATED + 0.08), dir(s * 0.5, -1, 0.1))
       // Fingers over the rim
       turn(b[`${n}_Hand`], new Quaternion().setFromAxisAngle(right, -0.8))
     }
@@ -342,7 +347,7 @@ export class People {
   /** Puts someone in a seat of the visitor's car: behind the wheel, or on the other side. */
   seat(p: Person, car: { x: number; z: number; yaw: number }, cabin: Cabin, driving: boolean, steer: number, look: number) {
     const c = Math.cos(car.yaw), s = Math.sin(car.yaw), right = driving ? cabin.x : -cabin.x, back = cabin.hip[1]
-    p.y = cabin.hip[0] - HIP
+    p.y = cabin.hip[0] - HIP * SEATED
     p.ride = { cabin, driving, steer, look }
     p.object.visible = true
     p.play('sit')

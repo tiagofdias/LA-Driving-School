@@ -93,7 +93,7 @@ export const FLEET: Vehicle[] = [
   },
   {
     id: 'mustang', name: 'Ford Mustang Convertible 1965', licence: 'Class C', file: 'mustang.glb', paintable: false,
-    cabin: { x: -0.42, hip: [0.52, -0.1], lean: 0.17, floor: 0.32, wheel: [0.76, -0.42] },
+    cabin: { x: -0.42, hip: [0.42, 0.16], lean: 0.27, floor: 0.32, wheel: [0.76, -0.42] },
     roof: 0.93, roofZ: 1.05, signZ: 1.75, head: [0.67, 0.59, -2.15], tail: [0.6, 0.67, 2.2],
     credit: { author: 'Kristian LaGrange', url: 'https://sketchfab.com/3d-models/1965-ford-mustang-convertible-05f2a294087541ab82f681136d134344', licence: 'CC BY 4.0' },
   },
@@ -105,7 +105,7 @@ export const FLEET: Vehicle[] = [
   },
   {
     id: 's800', name: 'Honda S800', licence: 'Class C', file: 's800.glb', paintable: true,
-    cabin: { x: 0.3, hip: [0.4, 0.37], lean: 0.22, floor: 0.27, wheel: [0.8, -0.02] },
+    cabin: { x: 0.3, hip: [0.35, 0.4], lean: 0.28, floor: 0.27, wheel: [0.8, -0.02] },
     roof: 0.9, roofZ: 0.72, signZ: 1.2, head: [0.59, 0.62, -1.55], tail: [0.4, 0.58, 1.5],
     credit: { author: 'Alexios Apokaukos', url: 'https://sketchfab.com/3d-models/honda-s800-fa6c6113f1e34d9baaff80b5b586a25d', licence: 'CC BY 4.0' },
   },

@@ -27,6 +27,8 @@ export interface Vehicle {
   hood?: [number, number]
   /** Comes with a rear wing of its own. */
   winged?: boolean
+  /** Height of the number plate, where the usual place is taken by something else. */
+  plateY?: number
   /** How high it floats. It has no wheels. */
   float?: number
   /** Height of the roof, where the student driver sign sits. */
@@ -44,7 +46,7 @@ export const FLEET: Vehicle[] = [
   {
     id: 'centenario', name: 'Lamborghini Centenario', licence: 'Class C', file: 'centenario.glb', paintable: true, doors: true, seat: true,
     cabin: { x: -0.32, hip: [0.23, 0.24], lean: 0.45, floor: 0.17, wheel: [0.74, -0.17] },
-    roof: 1.13, roofZ: 0.25, head: [0.72, 0.58, -1.95], tail: [0.62, 0.72, 2.28],
+    plateY: 0.585, roof: 1.13, roofZ: 0.25, head: [0.72, 0.58, -1.95], tail: [0.62, 0.72, 2.28],
     credit: { author: 'SDC Performance', url: 'https://sketchfab.com/3d-models/lamborghini-centenario-lp-770-interior-sdc-d679af35b5694301a185c7454a700c73', licence: 'CC BY 4.0' },
   },
   {
@@ -56,13 +58,13 @@ export const FLEET: Vehicle[] = [
   {
     id: 'aventador', name: 'Lamborghini Aventador Roadster', licence: 'Class C', file: 'aventador.glb', paintable: true,
     cabin: { x: -0.42, hip: [0.28, 0.02], lean: 0.32, floor: 0.17, wheel: [0.72, -0.45] },
-    roof: 1.1, roofZ: 0.62, signZ: 1.5, head: [0.76, 0.6, -1.95], tail: [0.74, 0.72, 2.25],
+    plateY: 0.52, roof: 1.1, roofZ: 0.62, signZ: 1.5, head: [0.76, 0.6, -1.95], tail: [0.74, 0.72, 2.25],
     credit: { author: '_Sheep19', url: 'https://sketchfab.com/3d-models/2013-lamborghini-aventador-lp700-4-roadster-dbd3e2ccdc2748af957c34310163d848', licence: 'CC BY 4.0' },
   },
   {
     id: 'ghost', name: 'Rolls-Royce Ghost', licence: 'Class C', file: 'ghost.glb', paintable: true, hood: [1.4, 0.95],
     cabin: { x: 0.45, hip: [0.51, 0], lean: 0.2, floor: 0.27, wheel: [1.03, -0.45] },
-    roof: 1.5, roofZ: 0.3, head: [0.72, 0.8, -2.4], tail: [0.74, 0.88, 2.5],
+    plateY: 0.8, roof: 1.5, roofZ: 0.3, head: [0.72, 0.8, -2.4], tail: [0.74, 0.88, 2.5],
     credit: { author: 'kurojishi', url: 'https://sketchfab.com/3d-models/rolls-royce-ghost-1f614e803fc24946b83bdc2dd9926d62', licence: 'CC BY 4.0' },
   },
   {
@@ -191,4 +193,4 @@ export interface Build {
   sign: boolean
   plate: string
 }
-export const STOCK: Build = { paint: PAINTS[0].hex, finish: 'Gloss', rims: RIMS[0].hex, glow: '', wing: false, height: 'Stock', sign: true, plate: 'LA DRIVE' }
+export const STOCK: Build = { paint: PAINTS[0].hex, finish: 'Gloss', rims: RIMS[0].hex, glow: '', wing: false, height: 'Stock', sign: true, plate: '8LAD213' }

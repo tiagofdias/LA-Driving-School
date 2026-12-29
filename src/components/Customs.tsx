@@ -66,7 +66,7 @@ export function Customs({ scene, ui }: { scene: Scene; ui: Ui }) {
               {!car.winged && <button type="button" className="chip" aria-pressed={build.wing} onClick={() => set({ wing: !build.wing })}>Rear wing</button>}
               <button type="button" className="chip" aria-pressed={build.sign} onClick={() => set({ sign: !build.sign })}>Student sign</button>
             </div>
-            <label className="plate-field">Plate<input value={build.plate} maxLength={8} autoComplete="off" spellCheck={false} onChange={(e) => set({ plate: e.target.value.toUpperCase().replace(/[^A-Z0-9 ]/g, '') })} /></label>
+            <label className="plate-field">Plate<input value={build.plate} maxLength={7} autoComplete="off" spellCheck={false} onChange={(e) => set({ plate: e.target.value.toUpperCase().replace(/[^A-Z0-9 ]/g, '') })} /></label>
           </>
         )}
       </div>

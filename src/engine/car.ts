@@ -111,6 +111,7 @@ export class Car {
       ghost.matrix.copy(m.matrixWorld)
       this.holo.add(ghost)
     })
+    if (spec.slide) this.slide(scene, spec.slide)
     this.holo.visible = false
     this.group.add(this.holo)
     this.wheelRadius = this.wheels[0]?.position.y || 0.34
@@ -172,6 +173,24 @@ export class Car {
     body.updateWorldMatrix(true, false)
     body.attach(this.wing)
     body.attach(this.plate)
+  }
+
+  /** Moves the front seats back on their rails, for a car that came with them pushed right up to the wheel. */
+  private slide(scene: Object3D, by: number) {
+    const v = new Vector3()
+    scene.traverse((o) => {
+      if (!(o instanceof Mesh) || o.name !== 'body_1') return
+      const p = o.geometry.getAttribute('position')
+      for (let i = 0; i < p.count; i++) {
+        o.localToWorld(v.fromBufferAttribute(p, i))
+        const x = Math.abs(v.x)
+        // The cushions and the backrests, and not the steering wheel or the handles on the doors beside them
+        if (x < 0.145 || x > 0.635 || v.y < 0.365 || v.y > 0.905 || v.z < -0.435 || v.z > 0.235 || (v.y > 0.5 && v.z < 0.065)) continue
+        v.z += by
+        o.worldToLocal(v)
+        p.setXYZ(i, v.x, v.y, v.z)
+      }
+    })
   }
 
   /** The name on the tail came as a blurred picture, half sunk into the body. These are the same letters, readable and on top of it. */

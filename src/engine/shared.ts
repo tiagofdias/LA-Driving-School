@@ -20,6 +20,8 @@ export const shared = {
   uWet: { value: 0 },
   /** Light tubes for the reflections in the workshop. Only on while they are captured. */
   uStudio: { value: 0 },
+  /** The street around, as a ring of houses at the edge of the sky. Only on while reflections and soft light are captured. */
+  uRound: { value: 0 },
   /** x, z, yaw, headlight strength */
   uCar: { value: new Vector4() },
   /** Color and strength of the light under the car. */
@@ -33,8 +35,10 @@ export const shared = {
 } satisfies Record<string, IUniform>
 
 export const COMMON = /* glsl */ `
-uniform float uTime, uSunPower, uNight, uStudio, uHaze, uClouds, uWet;
+uniform float uTime, uSunPower, uNight, uStudio, uRound, uHaze, uClouds, uWet;
 uniform vec3 uZenith, uMid, uHorizon, uSun, uFog, uGround, uSunDir;
+// Light that bounced off warm walls. It balances the blue of a clear sky, so other skies get none of it.
+vec3 warmed(vec3 tint) { return mix(vec3(1.0), tint, smoothstep(0.02, 0.22, uMid.b - uMid.r)); }
 uniform vec4 uCar, uGlow;
 uniform sampler2D tNoise;
 const float LAMP_GAP = ${LAMP_GAP.toFixed(1)};

@@ -27,12 +27,12 @@ export interface Look {
 }
 
 export const LOOKS: Look[] = [
-  { name: 'Golden hour', zenith: '#2f62ad', mid: '#86a9cf', horizon: '#ffc58a', sun: '#ffc27a', fog: '#e9b894', ground: '#6b5848', sunPower: 5.2, sky: 1, elevation: 17, heading: -58, night: 0.04, exposure: 0.98, haze: 0.75, clouds: 0.5, wet: 0 },
-  { name: 'Afternoon', zenith: '#1f64bd', mid: '#5f9fdc', horizon: '#c5dded', sun: '#fff1d6', fog: '#bcd2e2', ground: '#77706a', sunPower: 5.4, sky: 1.05, elevation: 48, heading: -120, night: 0, exposure: 0.72, haze: 0.42, clouds: 0.42, wet: 0 },
-  { name: 'Sunset', zenith: '#3a5590', mid: '#a99aae', horizon: '#ffad62', sun: '#ff9c55', fog: '#d9a084', ground: '#4d3a40', sunPower: 3.6, sky: 0.95, elevation: 7, heading: -34, night: 0.3, exposure: 0.98, haze: 0.85, clouds: 0.62, wet: 0 },
+  { name: 'Golden hour', zenith: '#4a72a8', mid: '#9db4cb', horizon: '#f3d2b0', sun: '#ffdcb6', fog: '#cfc4ba', ground: '#746a5e', sunPower: 5.2, sky: 1, elevation: 25, heading: -58, night: 0.04, exposure: 1.0, haze: 0.5, clouds: 0.5, wet: 0 },
+  { name: 'Afternoon', zenith: '#3f75b3', mid: '#86b0d6', horizon: '#d9e1e4', sun: '#fff0d8', fog: '#c6d0d6', ground: '#857b6e', sunPower: 5.4, sky: 1.05, elevation: 48, heading: -120, night: 0, exposure: 0.72, haze: 0.42, clouds: 0.42, wet: 0 },
+  { name: 'Sunset', zenith: '#3a5590', mid: '#9a9bb6', horizon: '#ffb574', sun: '#ffa866', fog: '#c9a797', ground: '#4d4144', sunPower: 3.6, sky: 0.95, elevation: 7, heading: -34, night: 0.3, exposure: 1.02, haze: 0.6, clouds: 0.62, wet: 0 },
   { name: 'Night', zenith: '#05091c', mid: '#0d1838', horizon: '#3a3560', sun: '#7f95d8', fog: '#171d3a', ground: '#0d0f18', sunPower: 0.28, sky: 0.8, elevation: 42, heading: 30, night: 1, exposure: 1.25, haze: 0.7, clouds: 0.3, wet: 0.35 },
   { name: 'Rain', zenith: '#5c6a7a', mid: '#8794a1', horizon: '#b4bcc2', sun: '#dfe6ee', fog: '#98a4ae', ground: '#3f4348', sunPower: 0.5, sky: 0.95, elevation: 50, heading: -80, night: 0.42, exposure: 0.9, haze: 1.5, clouds: 1, wet: 1 },
-  { name: 'Morning', zenith: '#3f7fc8', mid: '#9fc6e2', horizon: '#ffe2bd', sun: '#ffe0b0', fog: '#dcd9d2', ground: '#6e675f', sunPower: 4.4, sky: 1.05, elevation: 22, heading: 62, night: 0, exposure: 0.78, haze: 0.9, clouds: 0.35, wet: 0.2 },
+  { name: 'Morning', zenith: '#5585bd', mid: '#a9c6db', horizon: '#ffe2bd', sun: '#ffe0b0', fog: '#dcd9d2', ground: '#6e675f', sunPower: 4.4, sky: 1.05, elevation: 22, heading: 62, night: 0, exposure: 0.84, haze: 0.6, clouds: 0.35, wet: 0.2 },
 ]
 
 const COLORS = ['zenith', 'mid', 'horizon', 'sun', 'fog', 'ground'] as const

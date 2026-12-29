@@ -121,26 +121,28 @@ function records(solids: Rect[]) {
 function donuts(solids: Rect[]) {
   const { x0, x1, z0, z1 } = DONUT, g = new Group(), b = new Builder(), cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, H = 3.7
   solids.push(DONUT)
-  b.box(x0, x1, 0, 0.9, z0, z1, '#e9536f'); b.box(x0 + 0.1, x1 - 0.1, 0.9, 2.9, z0 + 0.1, z1 - 0.1, '#6b4a35', { rough: 0.08, metal: 0.3, glow: 0.22 })
-  for (let i = 0; i <= 6; i++) { const x = x0 + ((x1 - x0) * i) / 6; for (const z of [z0, z1]) b.box(x - 0.07, x + 0.07, 0.9, 2.9, z - 0.07, z + 0.07, '#f7efe0') }
-  for (let i = 0; i <= 6; i++) { const z = z0 + ((z1 - z0) * i) / 6; for (const x of [x0, x1]) b.box(x - 0.07, x + 0.07, 0.9, 2.9, z - 0.07, z + 0.07, '#f7efe0') }
-  b.box(x0 - 1.1, x1 + 1.1, 2.9, H, z0 - 1.1, z1 + 1.1, '#f7efe0'); b.box(x0 - 1.14, x1 + 1.14, 3.02, 3.12, z0 - 1.14, z1 + 1.14, '#ff5f86', 1.6)
+  b.box(x0, x1, 0, 0.9, z0, z1, '#8c4a34'); b.box(x0 + 0.1, x1 - 0.1, 0.9, 2.9, z0 + 0.1, z1 - 0.1, '#2a2521', { rough: 0.08, metal: 0.3 })
+  for (let i = 0; i <= 6; i++) { const x = x0 + ((x1 - x0) * i) / 6; for (const z of [z0, z1]) b.box(x - 0.07, x + 0.07, 0.9, 2.9, z - 0.07, z + 0.07, '#a9a18f') }
+  for (let i = 0; i <= 6; i++) { const z = z0 + ((z1 - z0) * i) / 6; for (const x of [x0, x1]) b.box(x - 0.07, x + 0.07, 0.9, 2.9, z - 0.07, z + 0.07, '#a9a18f') }
+  b.box(x0 - 1.1, x1 + 1.1, 2.9, H, z0 - 1.1, z1 + 1.1, '#cfc3a8'); b.box(x0 - 1.14, x1 + 1.14, 2.94, 3.02, z0 - 1.14, z1 + 1.14, '#7d3527')
   for (const s of [-1.6, 1.6]) b.beam([cx + s, H, cz], [cx + s * 1.5, H + 2.2, cz], 0.2, '#8d9298')
   const ring = new Builder(), R = 3.9, r = 1.75, mid = H + 5.7
   ring.at(cx, mid, cz, -Math.PI / 5)
-  ring.add(new TorusGeometry(R, r, 20, 48), '#c98a4b', { rough: 0.7 })
-  // Icing: the front half of a slightly fatter ring, with a wavy hem
-  const icing = new TorusGeometry(R, r * 1.05, 36, 110), p = icing.getAttribute('position')
-  for (let i = 0; i < p.count; i++) { const a = Math.atan2(p.getY(i), p.getX(i)), hem = 0.25 + 0.28 * Math.sin(a * 9) + 0.12 * Math.sin(a * 5); if (p.getZ(i) < hem) { const d = Math.hypot(p.getX(i), p.getY(i)), k = (R + (d - R) * 0.86) / d; p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * 0.8) } }
-  icing.computeVertexNormals()
-  ring.add(icing, '#f58ab0', { rough: 0.22, glow: 0.07 })
-  const rand = seeded(9)
-  for (let i = 0; i < 90; i++) {
-    const a = rand() * 6.283, t = 0.5 + rand() * 2.1, d = R + Math.cos(t) * r * 1.07
-    ring.add(new CylinderGeometry(0.06, 0.06, 0.42, 6).rotateX(rand() * 3).rotateZ(rand() * 6).translate(Math.cos(a) * d, Math.sin(a) * d, Math.sin(t) * r * 1.07), ['#ffd447', '#fff', '#4bc3d8', '#7ed16a', '#ff5a3c'][i % 5], { rough: 0.4 })
+  // Plywood and plaster over a steel frame, painted like dough, and out in the weather since 1953
+  const dough = new TorusGeometry(R, r, 40, 120), p = dough.getAttribute('position')
+  for (let i = 0; i < p.count; i++) {
+    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)], a = Math.atan2(y, x), d = Math.hypot(x, y), k = 1 + 0.012 * Math.sin(a * 7 + z * 2) + 0.01 * Math.sin(a * 19 + d * 5)
+    p.setXYZ(i, x * k, y * k, z * (0.94 + 0.02 * Math.sin(a * 11)))
   }
+  dough.computeVertexNormals()
+  ring.add(dough, '#9a5f30', { rough: 0.72 })
+  // The pale line where it rose above the oil, and the posts that hold it
+  const line = new TorusGeometry(R + r * 0.985, 0.13, 8, 120); line.scale(1, 1, 3.2)
+  ring.add(line, '#c79a63', { rough: 0.8 })
+  const inner = new TorusGeometry(R - r * 0.985, 0.1, 8, 90); inner.scale(1, 1, 3.2)
+  ring.add(inner, '#b98a55', { rough: 0.8 })
   g.add(b.mesh(), ring.mesh())
-  const sign = printed(canvas(1024, 150, (c) => { c.fillStyle = '#f7efe0'; c.fillRect(0, 0, 1024, 150); c.fillStyle = '#d8315f'; c.textAlign = 'center'; fitText(c, 'Angel Donuts', 512, 116, 960, 122, 850) }), 1)
+  const sign = printed(canvas(1024, 150, (c) => { c.fillStyle = '#d6cbb0'; c.fillRect(0, 0, 1024, 150); c.fillStyle = '#8a2b1f'; c.textAlign = 'center'; fitText(c, 'Angel Donuts', 512, 116, 960, 122, 850) }), 1)
   for (const [x, z, yaw] of [[x0 - 1.12, cz, -Math.PI / 2], [cx, z1 + 1.12, 0]]) { const m = new Mesh(new PlaneGeometry(5.2, 0.76), sign); m.position.set(x, 3.32, z); m.rotation.y = yaw; g.add(m) }
   return g
 }
@@ -149,7 +151,15 @@ function donuts(solids: Rect[]) {
 function murals() {
   const W = 1024, H = 512, rand = seeded(31), g = new Group()
   /** Thin the paint out, so the wall looks as old as its neighbors. */
-  const wear = (c: CanvasRenderingContext2D) => { for (let i = 0; i < 2600; i++) { c.fillStyle = `rgba(${rand() < 0.5 ? '40,28,30' : '235,225,210'},${0.02 + rand() * 0.06})`; const w = 4 + rand() * 26; c.fillRect(rand() * W, Math.floor(rand() * 52) * 10, w, 9) } }
+  const wear = (c: CanvasRenderingContext2D) => {
+    // Decades of sun have bleached it
+    c.fillStyle = 'rgba(158,132,112,0.36)'; c.fillRect(0, 0, W, H)
+    for (let i = 0; i < 2600; i++) { c.fillStyle = `rgba(${rand() < 0.5 ? '40,28,30' : '205,190,170'},${0.02 + rand() * 0.07})`; const w = 4 + rand() * 26; c.fillRect(rand() * W, Math.floor(rand() * 52) * 10, w, 9) }
+    // Where the paint came off, the bricks show
+    for (let i = 0; i < 46; i++) { const x = rand() * W, y = rand() < 0.6 ? H - rand() ** 2 * 200 : rand() * H; for (let k = 0; k < 10; k++) { c.fillStyle = `rgba(${rand() < 0.5 ? '122,92,76' : '140,112,94'},${0.3 + rand() * 0.4})`; c.fillRect(x + (rand() - 0.5) * 70, Math.floor((y + (rand() - 0.5) * 50) / 10) * 10, 8 + rand() * 22, 9) } }
+    // Rain runs down from the edge of the roof
+    for (let i = 0; i < 60; i++) { const x = rand() * W, h = 40 + rand() * 260, run = c.createLinearGradient(0, 0, 0, h); run.addColorStop(0, 'rgba(38,30,28,0.22)'); run.addColorStop(1, 'rgba(38,30,28,0)'); c.fillStyle = run; c.fillRect(x, 0, 2 + rand() * 12, h) }
+  }
   const palm = (c: CanvasRenderingContext2D, x: number, y: number, h: number, lean: number) => {
     c.strokeStyle = c.fillStyle = '#1d1233'; c.lineWidth = h * 0.035; c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + lean * 0.2, y - h * 0.6, x + lean, y - h); c.stroke()
     for (let i = 0; i < 9; i++) { const a = -Math.PI * (0.02 + (i / 8) * 0.96), r = h * 0.34, ex = x + lean + Math.cos(a) * r, ey = y - h + Math.sin(a) * r * 0.55 + r * 0.42; c.beginPath(); c.moveTo(x + lean, y - h); c.quadraticCurveTo(x + lean + Math.cos(a) * r * 0.6, y - h + Math.sin(a) * r * 0.9 - r * 0.12, ex, ey); c.quadraticCurveTo(x + lean + Math.cos(a) * r * 0.5, y - h + Math.sin(a) * r * 0.5, x + lean, y - h); c.fill() }

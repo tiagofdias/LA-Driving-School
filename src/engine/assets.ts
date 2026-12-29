@@ -14,6 +14,7 @@ export interface Assets {
   asphalt: Texture
   concrete: Texture
   frond: Texture
+  signs: Texture
   facades: Facades
   downtown: House[]
   trees: TreeModel[]
@@ -52,14 +53,14 @@ export async function loadAssets(base: string, progress: (share: number) => void
       return { geometry: g.applyMatrix4(m.matrixWorld), material: m.material as MeshStandardMaterial }
     })
   }
-  const [noise, asphalt, concrete, frond, facades, downtown, trees, traffic, clips, ...people] = await Promise.all([
-    texture('noise', false), texture('asphalt', true), texture('concrete', true), texture('frond', true),
+  const [noise, asphalt, concrete, frond, signs, facades, downtown, trees, traffic, clips, ...people] = await Promise.all([
+    texture('noise', false), texture('asphalt', true), texture('concrete', true), texture('frond', true), texture('signs', true),
     track(loadFacades(base)), track(loadDowntown(base)), track(gltf.loadAsync(`${base}models/trees.glb`)), track(gltf.loadAsync(`${base}models/traffic.glb`)), track(gltf.loadAsync(`${base}models/people/clips.glb`)),
     ...FIRST_CAST.map((name) => track(loadPerson(base, name))),
   ])
   shared.tNoise.value = noise
   return {
-    asphalt, concrete, frond, facades, downtown,
+    asphalt, concrete, frond, signs, facades, downtown,
     trees: ['round', 'wide'].map((name) => {
       const parts = part(trees.scene, name), leaf = parts.find((m) => m.material.alphaTest > 0 || m.material.transparent || /leaf/i.test(m.material.name)) ?? parts[1], bark = parts.find((m) => m !== leaf)!
       return { bark: bark.geometry, leaf: leaf.geometry, barkMap: bark.material.map, leafMap: leaf.material.map }

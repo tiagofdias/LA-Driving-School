@@ -48,6 +48,8 @@ export function world<T extends Material>(material: T, key: string, patch: Patch
       .replace('#include <lights_pars_begin>', `#include <lights_pars_begin>\n${FAR_SHADOW}`)
       .replace('#include <lights_fragment_begin>', LIGHTS)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        // Walls and pavement throw warm light back into the shade
+        reflectedLight.indirectDiffuse *= warmed(vec3(1.16, 1.0, 0.82));
         ${patch.dry ? '' : 'reflectedLight.directDiffuse += diffuseColor.rgb * lampLight(vW, N);'}
         ${patch.light ?? ''}`)
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>\n${patch.end ?? ''}\ngl_FragColor.rgb = haze(gl_FragColor.rgb, mix(cameraPosition, vW, ${(patch.air ?? 1).toFixed(3)}));`)
@@ -64,7 +66,7 @@ export const built = world(new MeshStandardMaterial({ roughness: 0.75 }), 'built
   both: 'varying vec3 vC; varying vec4 vFx;',
   vertexHead: 'attribute vec3 aColor; attribute vec4 aFx;',
   vertex: 'vC = aColor; vFx = aFx;',
-  albedo: 'float worn = texture2D(tNoise, vW.xz * 0.11 + vW.y * vec2(0.07, 0.13)).r; diffuseColor.rgb = vC * (0.86 + 0.28 * worn);',
+  albedo: 'float worn = texture2D(tNoise, vW.xz * 0.11 + vW.y * vec2(0.07, 0.13)).r; diffuseColor.rgb = vC * (0.86 + 0.28 * worn); if (vFx.y < 0.5 && vFx.x < 0.01) { vec2 flat_ = vec2(vW.x + vW.z, vW.y); float grit = texture2D(tNoise, flat_ * 0.9 + vW.z * 0.31).g, run = texture2D(tNoise, vec2((vW.x + vW.z) * 0.4, vW.y * 0.05)).r; diffuseColor.rgb *= 0.72 + 0.34 * grit + 0.3 * run; }',
   surface: 'roughnessFactor = vFx.z; metalnessFactor = vFx.w;',
   light: /* glsl */ `
     if (vFx.y > 0.5) {

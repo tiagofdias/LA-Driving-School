@@ -68,7 +68,8 @@ function roadMaterial(ground: Ground, asphalt: Texture) {
       indoor = max(school, workshop);
       vec3 a = texture2D(tAsphalt, p * 0.25).rgb;
       a = mix(a, texture2D(tAsphalt, p.yx * 0.087 + 0.4).rgb, 0.35);
-      a *= 0.7 + 0.62 * n1.b;
+      // Bleached by the sun: lighter and warmer than new asphalt
+      a = (a * 1.25 + 0.012) * vec3(1.03, 1.0, 0.95) * (0.72 + 0.6 * n1.b);
       // Tar in old cracks, oil in the middle of each lane, tyres on either side of it
       float crack = smoothstep(0.006, 0.002, abs(n1.r - 0.5)) * smoothstep(0.52, 0.66, n1.b);
       a *= 1.0 - 0.28 * crack;
@@ -150,6 +151,7 @@ function roadMaterial(ground: Ground, asphalt: Texture) {
         if (uNight * uWet > 0.02) reflectedLight.directSpecular += streaks(vW, N, away.x, away.y) * uNight * uWet * (0.35 + 1.1 * puddle);
         reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.0, 0.05, 0.03) * exp(-length(vec2(car.x * 0.7, car.y - 3.0))) * uCar.w * uNight * 1.6;
       }
+      if (indoor < 0.5) { reflectedLight.indirectDiffuse *= 1.3 * warmed(vec3(1.06, 1.0, 0.88)); reflectedLight.indirectSpecular *= mix(warmed(vec3(1.1, 1.0, 0.86)), vec3(1.0), uWet); }
       float dim = 1.0 - 0.88 * shade;
       reflectedLight.directDiffuse *= dim; reflectedLight.indirectDiffuse *= dim; reflectedLight.indirectSpecular *= dim; reflectedLight.directSpecular *= dim;
       // Neon under the car

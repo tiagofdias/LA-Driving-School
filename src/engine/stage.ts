@@ -3,6 +3,7 @@ import type { Review } from '../content'
 import type { Assets } from './assets'
 import { Backdrop } from './backdrop'
 import { createBuildings, type Relief } from './buildings'
+import { FILM } from './film'
 import { Ground } from './ground'
 import { landmarks } from './landmarks'
 import type { Rect } from './map'
@@ -52,7 +53,7 @@ export class Stage {
     this.street = new Street(reviews, assets, this.solids, this.props)
     this.backdrop = new Backdrop(assets.facades)
     this.solids.push(...this.places.solids)
-    const { group: buildings, relief } = createBuildings(assets.facades, this.solids, assets.downtown)
+    const { group: buildings, relief } = createBuildings(assets.facades, this.solids, assets.downtown, assets.signs)
     this.relief = relief
     this.city = [createSky(), this.backdrop.group, buildings, this.street.group, landmarks(this.solids)]
     this.scene.add(...this.city, this.places.group, this.props.group, this.ground.group, this.sun, this.sun.target)
@@ -141,8 +142,9 @@ export class Stage {
   private capture(studio: boolean) {
     this.tubes.visible = studio
     shared.uStudio.value = studio ? 1 : 0
+    shared.uRound.value = studio ? 0 : 1
     const target = this.pmrem.fromScene(this.envScene, 0.012, 0.1, 100)
-    shared.uStudio.value = 0
+    shared.uStudio.value = shared.uRound.value = 0
     return target
   }
 
@@ -175,7 +177,7 @@ export class Stage {
     }
     if (this.stale && this.sun.castShadow) { this.stale = false; this.drawCity() }
     const l = this.light
-    this.renderer.toneMappingExposure = l.exposure + (1 - l.exposure) * indoors
+    this.renderer.toneMappingExposure = (l.exposure + (1.1 - l.exposure) * indoors) * FILM
     this.scene.environment = (indoors > 0.5 ? this.studio : this.day)!.texture
     this.scene.environmentIntensity = indoors > 0.5 ? 1 : l.sky
 

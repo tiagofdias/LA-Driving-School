@@ -208,6 +208,8 @@ export class Moon extends Adventure {
   private t = 0
   private era?: Era
   private asked = false
+  private lastX = 0
+  private lastZ = 0
   private readonly ship = rocket()
   private readonly sign = sign()
   private readonly smoke = new Blast(220)
@@ -238,8 +240,11 @@ export class Moon extends Adventure {
   present(free: boolean, x: number, z: number) {
     if (this.phase) return
     this.ship.visible = this.sign.visible = free
-    // The world is built when somebody comes near
-    if (free && !this.asked && Math.hypot(x - PAD.sign.x, z - PAD.sign.z) < 70) {
+    // The world is built for those who have stopped at the sign. This is also the way to LA Customs, and building it takes a moment
+    const still = Math.hypot(x - this.lastX, z - this.lastZ) < 0.004
+    this.lastX = x
+    this.lastZ = z
+    if (free && !this.asked && still && Math.hypot(x - PAD.sign.x, z - PAD.sign.z) < 20) {
       this.asked = true
       this.era = createMoon()
       void this.show(this.era.group)
@@ -248,6 +253,7 @@ export class Moon extends Adventure {
   watch() { return false }
   begin(host: Host) {
     this.era ??= createMoon()
+    if (!this.asked) { this.asked = true; void this.show(this.era.group) }
     this.phase = 'launch'
     this.t = this.leg = this.judged = this.high = this.flew = this.due = 0
     this.count = 4

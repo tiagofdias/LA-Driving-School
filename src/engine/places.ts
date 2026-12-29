@@ -25,7 +25,7 @@ export const BIKES = [{ id: 'cb500x' as const, x: 49.2, z: -116.6, yaw: 0.7 }, {
 
 /* ---------------------------------------------------------------- materials */
 
-const glass = world(new MeshStandardMaterial({ color: '#0b1210', roughness: 0.04, metalness: 0, transparent: true, opacity: 0.12, depthWrite: false, side: DoubleSide }), 'shop-glass', {
+const glass = world(new MeshStandardMaterial({ color: '#0b1210', roughness: 0.04, metalness: 0, transparent: true, opacity: 0.12, depthWrite: false, side: DoubleSide, forceSinglePass: true }), 'shop-glass', {
   light: 'diffuseColor.a = 0.08 + 0.75 * pow(1.0 - abs(dot(N, normalize(cameraPosition - vW))), 4.0);',
 })
 /** A printed or lit panel. Keeps its own brightness indoors. */

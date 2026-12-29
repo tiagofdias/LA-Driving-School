@@ -1,7 +1,7 @@
-import { InstancedBufferAttribute, InstancedMesh, Matrix4, Group, type BufferGeometry, type Material, type Mesh, type MeshStandardMaterial, type Vector3 } from 'three'
+import { BackSide, BoxGeometry, DoubleSide, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshDepthMaterial, Group, type BufferGeometry, type Material, type Mesh, MeshStandardMaterial, type Vector3 } from 'three'
 import { place } from './build'
 import type { Rect } from './map'
-import { world } from './materials'
+import { complete, coordinates, world } from './materials'
 
 export type PropName =
   | 'chest' | 'press' | 'vice' | 'compressor' | 'welder' | 'toolbox' | 'ladder' | 'cart' | 'shelves' | 'tyre' | 'rim' | 'barrel' | 'jerrycan' | 'crate' | 'can' | 'box' | 'crane' | 'camera'
@@ -52,9 +52,11 @@ export class Props {
         if (!mesh.isMesh) return
         const source = mesh.material as MeshStandardMaterial
         if (!patched.has(source)) patched.set(source, dress(source))
-        const g = (mesh.geometry as BufferGeometry).clone()
+        const g = (mesh.geometry as BufferGeometry).clone(), one = patched.get(source)!
+        coordinates(g, 0, 0)
         g.setAttribute('aRoom', new InstancedBufferAttribute(new Float32Array(spots.length), 1))
-        const many = new InstancedMesh(g, patched.get(source)!, spots.length)
+        const many = new InstancedMesh(g, one, spots.length)
+        if (source.alphaTest > 0) many.customDepthMaterial = new MeshDepthMaterial({ map: source.map, alphaTest: source.alphaTest })
         many.castShadow = many.receiveShadow = true
         many.count = 0
         kind.meshes.push(many)
@@ -85,7 +87,26 @@ export class Props {
   }
 }
 
-const dress = (source: MeshStandardMaterial) => world(source.clone(), 'prop', {
+/** One small thing in the dress of the furniture, so that its shaders are there before the furniture is. */
+export function sampleProp() {
+  const g = new Group(), box = new BoxGeometry(0.1, 0.1, 0.1).setAttribute('aRoom', new InstancedBufferAttribute(new Float32Array(1), 1))
+  coordinates(box, 0, 0)
+  for (const alphaTest of [0, 0.5]) {
+    const m = dress(new MeshStandardMaterial({ alphaTest })), one = new InstancedMesh(box, m, 1)
+    if (alphaTest) one.customDepthMaterial = new MeshDepthMaterial({ map: m.map, alphaTest })
+    one.castShadow = one.receiveShadow = true
+    g.add(one)
+  }
+  return g
+}
+
+const dress = (source: MeshStandardMaterial) => {
+  // Shadows keep the side they were cast from, also now that all are drawn from both sides
+  const m = complete(source.clone()), side = source.side === DoubleSide ? DoubleSide : BackSide
+  m.shadowSide = side
+  m.alphaTest = 0
+  return world(m, 'prop', {
+  uniforms: { uCut: { value: source.alphaTest } }, head: 'uniform float uCut;', albedo: 'if (diffuseColor.a < uCut) discard;',
   both: 'varying float vRoom;', vertexHead: 'attribute float aRoom;', vertex: 'vRoom = aRoom;',
   light: /* glsl */ `
     if (vRoom > 0.5) {
@@ -95,4 +116,5 @@ const dress = (source: MeshStandardMaterial) => world(source.clone(), 'prop', {
       reflectedLight.directSpecular *= 0.0;
       reflectedLight.indirectSpecular *= 0.6;
     } else reflectedLight.indirectDiffuse *= 0.6 + 0.4 * smoothstep(0.0, 5.0, vW.y);`,
-})
+  })
+}

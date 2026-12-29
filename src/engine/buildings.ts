@@ -118,7 +118,7 @@ const FAR = 100, DEEP = 0.25, STEP = 10
 const TURN = 0.97, WIDE = 0.31
 
 export function facadeMaterial([color, shape]: Facades, air = 1, deep = false) {
-  return world(new MeshStandardMaterial(), `facade${air}${deep}`, {
+  return world(new MeshStandardMaterial(), `facade${deep}`, {
     air,
     uniforms: { tColor: color, tShape: shape },
     both: 'varying vec3 vT; varying vec4 vF; varying vec3 vNw; varying float vSide;',

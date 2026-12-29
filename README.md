@@ -2,15 +2,9 @@
 
 A driving school's website as a small city you drive through. You start behind the wheel in front of the school, pick up your examiner, and take a driving exam that ends at LA Customs. Prices hang on the wall of the school, reviews stand on billboards.
 
-![The opening scene](docs/screenshots/hero.jpg)
+[![Watch the demo](demo/preview.webp)](demo/la-driving-school-demo.mp4)
 
-| **Downtown** | **At night** |
-| --- | --- |
-| ![Downtown in the afternoon](docs/screenshots/street.jpg) | ![The same streets at night](docs/screenshots/night.jpg) |
-| **Maneuvers** | **The map** |
-| ![Reversing into a garage](docs/screenshots/maneuver.jpg) | ![The full map with a marked way](docs/screenshots/map.jpg) |
-| **LA Customs** | **Inside the school** |
-| ![LA Customs](docs/screenshots/customs.jpg) | ![The school hall](docs/screenshots/school.jpg) |
+[Watch the video](demo/la-driving-school-demo.mp4), [see the pictures](demo) or [drive it yourself](https://tiagofdias.github.io/LA-Driving-School/).
 
 ## What is in the city
 

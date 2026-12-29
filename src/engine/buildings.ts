@@ -435,6 +435,30 @@ const PLASTERED = [T.wide, T.pair, T.long], BRICKED = [T.arch, T.loft, T.slim]
 
 interface Side { north: boolean; south: boolean; east: boolean; west: boolean }
 
+/** Two walls in the same place, turned the same way, flicker through each other. Only one of them stays. */
+function tidy(houses: House[]) {
+  const planes = new Map<string, { w: Wall; from: number; to: number; off: number }[]>()
+  const list = houses.flatMap((h) => h.walls.map((w) => ({ h, w }))).sort((p, q) => Number(q.w.front) - Number(p.w.front) || q.w.y1 - p.w.y1), gone = new Set<Wall>()
+  for (const { w } of list) {
+    const l = Math.hypot(w.bx - w.ax, w.bz - w.az), dx = (w.bx - w.ax) / l, dz = (w.bz - w.az) / l
+    const off = w.ax * dz - w.az * dx, turn = Math.round(Math.atan2(dz, dx) * 60), start = w.ax * dx + w.az * dz, row = Math.round(off)
+    let from = start, to = start + l
+    for (const k of [row - 1, row, row + 1]) for (const v of planes.get(`${turn}|${k}`) ?? []) {
+      if (Math.abs(v.off - off) > 0.3 || v.from > to - 0.05 || v.to < from + 0.05 || v.w.y0 > w.y0 + 0.5 || v.w.y1 < w.y1 - 3) continue
+      if (v.from - from > to - v.to) to = v.from
+      else from = v.to
+      if (to - from < 0.3) break
+    }
+    if (to - from < 0.3) { gone.add(w); continue }
+    const { ax, az } = w
+    if (from > start) { w.ax = ax + dx * (from - start); w.az = az + dz * (from - start) }
+    if (to < start + l) { w.bx = ax + dx * (to - start); w.bz = az + dz * (to - start) }
+    const key = `${turn}|${row}`
+    planes.set(key, [...(planes.get(key) ?? []), { w, from, to, off }])
+  }
+  for (const h of houses) h.walls = h.walls.filter((w) => !gone.has(w))
+}
+
 export function createBuildings(facades: Facades, solids: Rect[], houses: House[], signs: Texture) {
   const rand = seeded(20413), group = new Group(), relief = new Relief(), material = facadeMaterial(facades), names = printed(signs, 0.9)
   const cells = new Map<string, { walls: Walls; trim: Builder; names: Names; named: boolean }>()
@@ -657,6 +681,19 @@ export function createBuildings(facades: Facades, solids: Rect[], houses: House[
   const LOW = [T.wide, T.pair, T.long, T.spanish, T.deco, T.arch, T.loft, T.slim, T.wide, T.spanish], TALL = [T.grid, T.glass, T.ribbon, T.fins, T.office, T.slab], OLD = [T.arch, T.loft, T.deco, T.slim, T.pair, T.long, T.arch, T.loft, T.deco, T.slab]
   /** Buildings shoulder to shoulder along a street. `north` lines run in z, the others in x. */
   const plots: Rect[] = []
+  /** The ends of a plot stop where the wall of a real house already closes them. */
+  const settle = (r: Rect, north: boolean, out: number) => {
+    const [n0, n1, f0, f1]: (keyof Rect)[] = north ? ['z0', 'z1', 'x0', 'x1'] : ['x0', 'x1', 'z0', 'z1'], face = out > 0 ? r[f0] : r[f1], shut = [false, false]
+    for (const [i, end] of [n0, n1].entries()) for (const h of houses) if (h.near) for (const w of h.walls) {
+      const [a, b, from, to] = north ? [w.az, w.bz, w.ax, w.bx] : [w.ax, w.bx, w.az, w.bz]
+      if (w.y0 > SHOP || Math.abs(a - r[end]) > 0.6 || Math.abs(b - r[end]) > 0.6) continue
+      // How deep the plot may be before it meets the house
+      const near = Math.min((from - face) * out, (to - face) * out), far = Math.max((from - face) * out, (to - face) * out), deep = r[f1] - r[f0]
+      if (near > deep - 0.05 || far < 0.05 || shut[i]) continue
+      if (near >= 3) { if (out > 0) r[f1] = face + near; else r[f0] = face - near } else { r[end] += i ? -0.45 : 0.45; shut[i] = true }
+    }
+    return shut
+  }
   const line = (north: boolean, face: number, out: number, from: number, to: number, depth: number, storeys: () => number) => {
     // Close up to the places that have to stay open, instead of leaving half a plot empty
     const lo = Math.min(face, face + out * depth), hi = Math.max(face, face + out * depth)
@@ -674,28 +711,27 @@ export function createBuildings(facades: Facades, solids: Rect[], houses: House[
       const floors = storeys(), style = floors > 5 ? pick(TALL, rand) : pick(LOW, rand)
       const a = face, c = face + out * depth, near = Math.min(a, c), far = Math.max(a, c)
       const plot = north ? { x0: near, x1: far, z0: s, z1: s + w - gap } : { x0: s, x1: s + w - gap, z0: near, z1: far }
+      const shut = settle(plot, north, out)
+      if (shut[0]) ends.first = false
+      if (shut[1]) ends.last = false
       plots.push(plot)
       if (north) building(plot, floors, style, { west: out > 0, east: out < 0, north: ends.first, south: ends.last })
       else building(plot, floors, style, { north: out > 0, south: out < 0, west: ends.first, east: ends.last })
+      // A narrow strip of wall closes the gap to the house on the corner
+      shut.forEach((on, i) => {
+        if (!on) return
+        const a = i ? s + w - gap - 0.45 : s, own = cell(north ? face : a, north ? a : face).walls, [p, q] = north === out > 0 ? [a, a + 0.45] : [a + 0.45, a]
+        if (north) own.quad(face, p, face, q, 0, SHOP, 0.05, 1, T.blank, rgb(PAINT[0]), id)
+        else own.quad(p, face, q, face, 0, SHOP, 0.05, 1, T.blank, rgb(PAINT[0]), id)
+      })
       s += w
     }
   }
   const S = 15.2, low = () => Math.floor(rand() * 2.4)
-  // Where two houses share a stretch of street front, the taller one gets it. Otherwise their shops would show through each other.
-  const fronts = houses.flatMap((h) => (h.near ? h.walls.filter((w) => w.front).map((w) => ({ h, w })) : [])).sort((p, q) => q.w.y1 - p.w.y1)
-  fronts.forEach(({ h, w }, i) => {
-    for (const { w: v } of fronts.slice(0, i)) {
-      const l = Math.hypot(w.bx - w.ax, w.bz - w.az), dx = (w.bx - w.ax) / l, dz = (w.bz - w.az) / l
-      const along = (x: number, z: number) => (x - w.ax) * dx + (z - w.az) * dz, off = (x: number, z: number) => Math.abs((x - w.ax) * dz - (z - w.az) * dx)
-      if (off(v.ax, v.az) > 0.3 || off(v.bx, v.bz) > 0.3) continue
-      const from = Math.min(along(v.ax, v.az), along(v.bx, v.bz)), to = Math.max(along(v.ax, v.az), along(v.bx, v.bz))
-      if (from > l - 0.05 || to < 0.05) continue
-      const [k0, k1] = from > l - to ? [0, from] : [to, l]
-      if (k1 - k0 < 0.5) { h.walls = h.walls.filter((o) => o !== w); return }
-      const { ax, az } = w
-      w.ax = ax + dx * k0; w.az = az + dz * k0; w.bx = ax + dx * k1; w.bz = az + dz * k1
-    }
-  })
+  // Where two houses share a stretch of wall, one of them gets it: the one with the shops, or else the taller one.
+  // Otherwise both would show through each other, and flicker.
+  tidy(houses.filter((h) => h.near))
+  tidy(houses.filter((h) => !h.near))
   for (const h of houses) if (h.near) real(h)
 
   // Where the real blocks have a car park or a street that ends at ours, low shops close the row

@@ -58,7 +58,7 @@ function paragraph(c: CanvasRenderingContext2D, text: string, x: number, y: numb
   return y
 }
 
-const priceBoard = (i: number) => {
+export const priceBoard = (i: number) => {
   const p = PLANS[i]
   return signFace(1024, 660, (c) => {
     fitText(c, p.name, 70, 138, 880, 92)
@@ -71,7 +71,7 @@ const priceBoard = (i: number) => {
   })
 }
 
-const lessonsBoard = () => signFace(1600, 660, (c) => {
+export const lessonsBoard = () => signFace(1600, 660, (c) => {
   fitText(c, 'How you’ll learn', 70, 132, 1400, 92)
   STEPS.forEach((s, i) => {
     const x = 70 + (i % 2) * 750, y = 232 + Math.floor(i / 2) * 208
@@ -79,13 +79,13 @@ const lessonsBoard = () => signFace(1600, 660, (c) => {
     paragraph(c, s.text, x, y + 48, 690, 32)
   })
 })
-const questionsBoard = () => signFace(1400, 660, (c) => {
+export const questionsBoard = () => signFace(1400, 660, (c) => {
   c.fillStyle = '#141a36'
   fitText(c, 'Questions before you go', 70, 132, 1240, 92)
   FAQ.forEach(([q], i) => { fitText(c, q, 70, 216 + i * 52, 1250, 38, 600) })
 }, '#f4f7f2')
 /** The whole back wall is a painted dusk, with a road that runs to the desk. */
-const deskWall = () => canvas(4096, 552, (c) => {
+export const deskWall = () => canvas(4096, 552, (c) => {
   const g = c.createLinearGradient(0, 0, 0, 552)
   for (const [k, v] of [[0, '#27336f'], [0.5, '#c9536f'], [1, '#ffae5c']] as const) g.addColorStop(k, v)
   c.fillStyle = g

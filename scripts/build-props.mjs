@@ -1,9 +1,9 @@
 /**
  * Packs furniture, tools and street objects from Poly Haven (all CC0) into one small file.
  *
- *   node scripts/build-props.mjs <folder with one Poly Haven glTF (1K) per subfolder> [west]
+ *   node scripts/build-props.mjs <folder with one Poly Haven glTF (1K) per subfolder> [west|small]
  *
- * With `west` it packs what stands around in the Old West instead.
+ * With `west` it packs what stands around in the Old West instead, and with `small` what a car as small as a toy meets in the school.
  *
  * Every object leaves as one node with its name, in metres, standing on y = 0 and centred on x and z.
  */
@@ -22,6 +22,13 @@ const PROPS = FILE === 'west' ? {
   rocker: ['Rockingchair_01', 1.05, 1600, 256], bench: ['painted_wooden_bench', 0.89, 630, 256], lantern: ['Lantern_01', 0.34, 700, 256],
   rock: ['namaqualand_boulder_02', 1.1, 520, 512], boulder: ['namaqualand_boulder_04', 2.2, 640, 512], stone: ['namaqualand_boulder_05', 0.5, 180, 256],
   bush: ['shrub_02', 1.15, 1100, 512, /_[b-d]$/], scrub: ['shrub_04', 0.42, 600, 256], grass: ['shrub_03', 0.5, 420, 256, /_[b-d]$/], rooibos: ['wild_rooibos_bush', 0.75, 1100, 512, /_[b-e]$/], log: ['dead_tree_trunk_02', 0.8, 600, 512],
+} : FILE === 'small' ? {
+  // Seen from a few centimetres away, so with finer pictures than anywhere else
+  laptop: ['classic_laptop', 0.27, 9000, 1024], clock: ['alarm_clock_01', 0.19, 9000, 1024], camera: ['Camera_01', 0.09, 9000, 1024, /strap/i], recorder: ['cassette_player', 0.19, 5000, 1024], till: ['CashRegister_01', 0.44, 11000, 1024], glass: ['magnifying_glass_01', 0.21, 2500, 512],
+  tape: ['measuring_tape_01', 0.075, 5000, 512], trap: ['mousetrap', 0.036, 5000, 1024], driver: ['screwdriver', 0.24, 1500, 512], dustpan: ['dustpan', 0.1, 2500, 512], broom: ['plastic_broom', 1.35, 3500, 512],
+  lamp: ['desk_lamp_arm_01', 0.62, 5000, 512], light: ['modern_ceiling_lamp_01', 0.5, 3000, 512], succulent: ['potted_plant_04', 0.24, 9000, 1024], monstera: ['potted_plant_02', 0.72, 12000, 1024, /dirt/], plant: ['potted_plant_01', 1.5, 14000, 1024, /pebbles/],
+  coffee: ['CoffeeCart_01', 1.45, 26000, 1024], sofa: ['sofa_02', 0.82, 12000, 1024], lounge: ['mid_century_lounge_chair', 0.98, 9000, 1024], table: ['modern_coffee_table_01', 0.38, 3000, 1024], desk: ['SchoolDesk_01', 0.74, 4000, 1024], chair: ['SchoolChair_01', 0.82, 4000, 512],
+  cabinet: ['modern_wooden_cabinet', 0.62, 4000, 1024], shelves: ['steel_frame_shelves_01', 1.9, 1200, 1024], box: ['cardboard_box_01', 0.32, 2500, 1024], basket: ['wicker_basket_01', 0.16, 12000, 1024], cleaner: ['multi_cleaner_bottle', 0.27, 2500, 1024], trash: ['metal_trash_can', 0.44, 4000, 512, /rust/], wetfloor: ['WetFloorSign_01', 0.6, 900, 512],
 } : {
   chest: ['metal_tool_chest', 0.86, 2600, 512], press: ['drill_press_01', 0.8, 3200, 512], vice: ['bench_vice_01', 0.26, 1500, 256], compressor: ['old_military_compressor', 1.18, 4200, 512],
   welder: ['portable_welding_cart', 1.4, 3200, 512], toolbox: ['metal_toolbox', 0.3, 1400, 256], ladder: ['ladder_sectioned_01', 2.6, 1600, 256], cart: ['tool_cart', 0.96, 2600, 512],

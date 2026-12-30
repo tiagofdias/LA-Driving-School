@@ -22,7 +22,7 @@ export function turn(bone: Object3D, by: Quaternion) {
   bone.updateMatrixWorld(true)
 }
 /** Turns a bone until its child points at a spot. */
-function aim(bone: Object3D, child: Object3D, to: Vector3) {
+export function aim(bone: Object3D, child: Object3D, to: Vector3) {
   bone.getWorldPosition(A)
   turn(bone, Q.setFromUnitVectors(child.getWorldPosition(B).sub(A).normalize(), C.copy(to).sub(A).normalize()))
 }

@@ -32,10 +32,11 @@ import { Stage } from './stage'
 import { Times, type Where } from './times'
 import { Meter } from './meter'
 import { River } from './river'
+import { Small } from './small'
 import { Quake } from './quake'
 import { Snore } from './doze'
 import { Donut } from './donut'
-import type { Adventure, Host, Now } from './adventure'
+import type { Cry, Adventure, Host, Now } from './adventure'
 import { Moon } from './moon'
 import { Movie } from './movie'
 import { Sunken } from './sunken'
@@ -76,6 +77,8 @@ export interface Telemetry {
   /** Battery or air that is left, how loud the flood is, and whether the ears are under water. */
   tank: number
   roar: number
+  /** One noise that a story makes now. */
+  cry: Cry | null
   deep: boolean
   /** The way to the marked spot, and how far along it the car is. */
   route: P2[] | null
@@ -170,6 +173,8 @@ export class Engine {
   private donut!: Donut
   private giants!: Giants
   private stories: Adventure[] = []
+  /** A story holds the school's front door open. */
+  private gate = false
   private moon!: Moon
   private sunken!: Sunken
   /** The one that is going on. */
@@ -296,7 +301,7 @@ export class Engine {
     this.moon = new Moon((thing) => this.working(this.show(thing, true)))
     this.sunken = new Sunken((thing) => this.working(this.show(thing, true)))
     this.giants = new Giants(() => this.working(loadTitans(base).then(async (all) => { for (const g of [all.robot, all.monster]) await this.show(g.object, true); return all })))
-    this.stories = [new Ufo(), new Movie(this.people, this.traffic), this.moon, new Fold(this.stage.scene, this.stage.sky, this.stage.sun), new Chase(this.traffic), this.sunken, this.giants, new River(assets, (thing) => this.working(this.show(thing, true)), () => this.ui.build.paint)]
+    this.stories = [new Ufo(), new Movie(this.people, this.traffic), this.moon, new Fold(this.stage.scene, this.stage.sky, this.stage.sun), new Chase(this.traffic), this.sunken, this.giants, new River(assets, (thing) => this.working(this.show(thing, true)), () => this.ui.build.paint), new Small((thing) => this.working(this.show(thing, true)), (open) => { this.gate = open })]
     this.exam = new Exam(this.traffic, this.people, this.cones)
     this.times = new Times(base, { assets, people: this.people, show: (thing, big) => this.show(thing, big), swap: (era, start) => this.changeTime(era, start), emit: (change) => this.emit(change), done: (speed) => this.arriveInTime(speed) })
     this.line = new GuideLine(this.stage.ground.guide)
@@ -1350,7 +1355,7 @@ export class Engine {
 
     const indoors = inside(CUSTOMS.hall, pose.x, pose.z) && mode !== 'walk'
     this.studio = damp(this.studio, indoors ? 1 : 0, 5, dt)
-    stage.places.update(dt, mode === 'walk' && Math.abs(this.foot.x - SCHOOL.door.x) < 4 && Math.abs(this.foot.z - SCHOOL.door.z) < 3.4 || this.exam.boarding)
+    stage.places.update(dt, mode === 'walk' && Math.abs(this.foot.x - SCHOOL.door.x) < 4 && Math.abs(this.foot.z - SCHOOL.door.z) < 3.4 || this.exam.boarding || this.gate)
 
     const shut = mode === 'customs'
     stage.setCity(!shut)
@@ -1421,10 +1426,11 @@ export class Engine {
     this.options.events.telemetry({
       mph, over: !away && mph > LIMIT + 4, charge: Math.max(times.charge, this.story?.hum ?? 0), bang: times.fx.flash, x: walking ? this.foot.x : pose.x, z: walking ? this.foot.z : pose.z, yaw: walking ? this.foot.yaw : pose.yaw,
       throttle: this.held.has('gas') && mode === 'drive' && this.ill === null ? 1 : 0, sick: this.nausea?.flow ?? 0, horn: this.horned > 0 ? 1 : 0, quake: this.quake.force, ring: this.exam.rings ? 1 : 0, music: this.exam.loud, snore: this.exam.sleep > 0.6 ? Math.max(0, Math.sin(this.time * 1.9)) : 0, slip: this.slip, hit: this.hitNow, walking, blink: this.ui.blink,
-      siren: clamp(1 - loud / 110, 0, 1), rotor: this.story?.rotor ?? 0, tank: this.sunken.tank, roar: this.story?.roar ?? 0, deep: this.camera.position.y < shared.uSea.value.x,
+      siren: clamp(1 - loud / 110, 0, 1), rotor: this.story?.rotor ?? 0, tank: this.sunken.tank, roar: this.story?.roar ?? 0, cry: this.story?.cry ?? null, deep: this.camera.position.y < shared.uSea.value.x,
       route: this.ui.waypoint && this.route.length ? this.route : null, at: this.routeAt,
     })
     this.hitNow = 0
+    if (this.story) this.story.cry = null
     if (times.between) this.hideWorld()
   }
 
@@ -1591,7 +1597,7 @@ export class Engine {
       const high = 2.05 + (this.story?.back ?? 0) * 0.3 + o.pitch * 7, [bx, bz] = forward(a)
       let room = 1
       const lift = this.story?.y ?? 0, gaze = this.story?.gaze ?? 0
-      while (lift < 5 && room > 0.3 && this.blocked(pose.x - bx * dist * room, pose.z - bz * dist * room)) room -= 0.02
+      while ((lift < 5 || this.times.era?.id === 'small') && room > 0.3 && this.blocked(pose.x - bx * dist * room, pose.z - bz * dist * room)) room -= 0.02
       // Closes in quickly and backs off slowly, but always in one movement
       this.boom = this.blend === 0 || dt === 0 ? room : damp(this.boom, room, room < this.boom ? 12 : 2.5, dt)
       const k = this.boom

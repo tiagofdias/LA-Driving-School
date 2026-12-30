@@ -100,7 +100,8 @@ export function sampleProp() {
   return g
 }
 
-const dress = (source: MeshStandardMaterial) => {
+/** What furniture is dressed in. Its shape needs `aRoom`, see `Props.fill`. */
+export const dress = (source: MeshStandardMaterial) => {
   // Shadows keep the side they were cast from, also now that all are drawn from both sides
   const m = complete(source.clone()), side = source.side === DoubleSide ? DoubleSide : BackSide
   m.shadowSide = side

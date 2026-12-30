@@ -523,8 +523,8 @@ export function createBuildings(facades: Facades, solids: Rect[], houses: House[
         g.computeVertexNormals()
         b.add(g, color, { rough: 0.95 })
         for (const s of [-1, 1]) b.beam([s * half, 2.5, 1.22], [s * half, 2.62, 0.05], 0.015, '#222428')
-      } else if (rand() < 0.35) {
-        // A sign that sticks out over the pavement
+      } else if (rand() < 0.35 && !(mx > 168 && Math.abs(mz + 400) < 6)) {
+        // A sign that sticks out over the pavement, but not in front of the tunnel to the river
         b.at(mx + nx * 0.62, 0, mz + nz * 0.62, yaw)
         b.box(-0.05, 0.05, 3.9, 4.75, -0.42, 0.42, '#1c1d22', { rough: 0.5 })
         b.home()

@@ -55,6 +55,11 @@ export abstract class Adventure {
   hum = 0
   /** 0 to 1, how close a helicopter is. */
   rotor = 0
+  /** 0 to 1, how far the wheels lie flat under the car, and how loud water rushes. */
+  fold = 0
+  roar = 0
+  /** How much further back the camera stays. */
+  back = 0
   /** Things in the way, while it is on. */
   readonly boxes: P2[][] = []
 
@@ -70,6 +75,8 @@ export abstract class Adventure {
   /** Looks out for its moment while somebody drives about. */
   abstract watch(dt: number, drive: Drive, now: Now, night: number): boolean
   abstract begin(host: Host): void
+  /** The driver honks while it is on. */
+  heard?(): void
   abstract update(dt: number, now: Now, host: Host): void
   abstract shot(pose: Pose, tall: boolean): Shot | null
   /** Leaves nothing behind, whenever it ends. */

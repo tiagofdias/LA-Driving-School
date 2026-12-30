@@ -31,6 +31,7 @@ import { nausea, SICK, Sick, type Nausea } from './sick'
 import { Stage } from './stage'
 import { Times, type Where } from './times'
 import { Meter } from './meter'
+import { River } from './river'
 import { Quake } from './quake'
 import { Snore } from './doze'
 import { Donut } from './donut'
@@ -295,7 +296,7 @@ export class Engine {
     this.moon = new Moon((thing) => this.working(this.show(thing, true)))
     this.sunken = new Sunken((thing) => this.working(this.show(thing, true)))
     this.giants = new Giants(() => this.working(loadTitans(base).then(async (all) => { for (const g of [all.robot, all.monster]) await this.show(g.object, true); return all })))
-    this.stories = [new Ufo(), new Movie(this.people, this.traffic), this.moon, new Fold(this.stage.scene, this.stage.sky, this.stage.sun), new Chase(this.traffic), this.sunken, this.giants]
+    this.stories = [new Ufo(), new Movie(this.people, this.traffic), this.moon, new Fold(this.stage.scene, this.stage.sky, this.stage.sun), new Chase(this.traffic), this.sunken, this.giants, new River(assets, (thing) => this.working(this.show(thing, true)), () => this.ui.build.paint)]
     this.exam = new Exam(this.traffic, this.people, this.cones)
     this.times = new Times(base, { assets, people: this.people, show: (thing, big) => this.show(thing, big), swap: (era, start) => this.changeTime(era, start), emit: (change) => this.emit(change), done: (speed) => this.arriveInTime(speed) })
     this.line = new GuideLine(this.stage.ground.guide)
@@ -575,6 +576,7 @@ export class Engine {
   horn() {
     if (this.ui.mode !== 'drive' || !this.ready || this.ui.veil) return
     this.horned = 0.32
+    this.story?.heard?.()
     if (this.times.era || this.times.trip) return
     this.exam.honk()
     // The same sign wakes something else at night
@@ -794,7 +796,7 @@ export class Engine {
   private changeTime(era: Era | null, start: Pose) {
     if (era && !this.stage.era) this.lookToday = this.ui.look
     this.stage.setEra(era)
-    this.setLook(era ? era.look : this.lookToday, true)
+    this.setLook(!era ? this.lookToday : era.look < 0 ? this.ui.look : era.look, true)
     this.drive.place(start)
     this.held.clear()
     this.camYaw = start.yaw
@@ -1380,7 +1382,7 @@ export class Engine {
       car.setPane(Math.max(this.nausea?.pane ?? 0, this.exam.adopted ? 1 : 0))
       car.tint(this.ui.view === 'inside' && mode === 'drive' ? 0.12 : 0.72)
       car.lean(clamp(d.pull * 0.0019, -0.024, 0.02), clamp(-d.turning * 0.0024, -0.03, 0.03))
-      car.update({ travel: this.travel, steer: d.steer, lights, flare: 1 - this.studio * 0.6, brake: braking ? 1 : 0, time: this.time, blink: this.ui.blink, fold: this.sunken.fold })
+      car.update({ travel: this.travel, steer: d.steer, lights, flare: 1 - this.studio * 0.6, brake: braking ? 1 : 0, time: this.time, blink: this.ui.blink, fold: this.story?.fold })
       this.sunken.hood = (car.spec.hood?.[0] ?? 1.3) - 0.42
       const { glow } = this.ui.build
       if (glow && car.spec.paintable) { const c = new Color(glow); shared.uGlow.value.set(c.r, c.g, c.b, 0.9 + 1.5 * night) }
@@ -1419,7 +1421,7 @@ export class Engine {
     this.options.events.telemetry({
       mph, over: !away && mph > LIMIT + 4, charge: Math.max(times.charge, this.story?.hum ?? 0), bang: times.fx.flash, x: walking ? this.foot.x : pose.x, z: walking ? this.foot.z : pose.z, yaw: walking ? this.foot.yaw : pose.yaw,
       throttle: this.held.has('gas') && mode === 'drive' && this.ill === null ? 1 : 0, sick: this.nausea?.flow ?? 0, horn: this.horned > 0 ? 1 : 0, quake: this.quake.force, ring: this.exam.rings ? 1 : 0, music: this.exam.loud, snore: this.exam.sleep > 0.6 ? Math.max(0, Math.sin(this.time * 1.9)) : 0, slip: this.slip, hit: this.hitNow, walking, blink: this.ui.blink,
-      siren: clamp(1 - loud / 110, 0, 1), rotor: this.story?.rotor ?? 0, tank: this.sunken.tank, roar: this.sunken.roar, deep: this.camera.position.y < shared.uSea.value.x,
+      siren: clamp(1 - loud / 110, 0, 1), rotor: this.story?.rotor ?? 0, tank: this.sunken.tank, roar: this.story?.roar ?? 0, deep: this.camera.position.y < shared.uSea.value.x,
       route: this.ui.waypoint && this.route.length ? this.route : null, at: this.routeAt,
     })
     this.hitNow = 0
@@ -1585,8 +1587,8 @@ export class Engine {
       // Look where the car is going, not only where it points
       const drift = clamp(this.drive.slide * 0.03, -0.35, 0.35)
       this.camYaw += turnTo(this.camYaw, pose.yaw - drift) * (1 - Math.exp(-(2.6 + Math.min(Math.abs(speed), 14) * 0.28) * dt))
-      const a = this.camYaw + o.yaw, v = Math.min(Math.abs(speed) / 38, 1), dist = (tall ? 8 : 6.1) + v * 1.3 - clamp(this.drive.pull * 0.05, -0.5, 0.5)
-      const high = 2.05 + o.pitch * 7, [bx, bz] = forward(a)
+      const a = this.camYaw + o.yaw, v = Math.min(Math.abs(speed) / 38, 1), dist = (tall ? 8 : 6.1) + (this.story?.back ?? 0) + v * 1.3 - clamp(this.drive.pull * 0.05, -0.5, 0.5)
+      const high = 2.05 + (this.story?.back ?? 0) * 0.3 + o.pitch * 7, [bx, bz] = forward(a)
       let room = 1
       const lift = this.story?.y ?? 0, gaze = this.story?.gaze ?? 0
       while (lift < 5 && room > 0.3 && this.blocked(pose.x - bx * dist * room, pose.z - bz * dist * room)) room -= 0.02
@@ -1598,7 +1600,7 @@ export class Engine {
       fov = (tall ? 62 : 50) + v * 17 + gaze * 13
     } else {
       const seat = view === 'inside', a = pose.yaw + o.yaw, [lx, lz] = forward(a), [up, ahead] = this.car?.spec.hood ?? [1.3, 0.25]
-      const [ex, ez] = placeFrom(pose, seat ? -0.4 : 0, seat ? -0.36 : ahead), y = seat ? 0.97 : up
+      const [ex, ez] = placeFrom(pose, seat ? -0.4 : 0, seat ? -0.36 : ahead), y = (seat ? 0.97 : up) + (this.story?.y ?? 0)
       this.eye.set(ex, y, ez)
       this.look.set(ex + lx * 4, y - 0.18 - o.pitch * 3 + (this.story?.gaze ?? 0) * 0.9, ez + lz * 4)
       fov = tall ? 80 : 64 + Math.min(Math.abs(speed) / 38, 1) * 8

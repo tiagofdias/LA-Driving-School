@@ -1,6 +1,6 @@
 import { BufferAttribute, BufferGeometry, Group, InstancedBufferAttribute, InstancedMesh, Mesh, PlaneGeometry, ShaderMaterial } from 'three'
 import { corners, type Pose } from './physics'
-import { COMMON, END, shared } from './shared'
+import { COMMON, END, FOLD_ALONE, shared } from './shared'
 
 const MARKS = 700, PUFFS = 44
 
@@ -25,7 +25,7 @@ export class Tyres {
     this.marks.setIndex(index)
     const rubber = new Mesh(this.marks, new ShaderMaterial({
       transparent: true, depthWrite: false, side: 2, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, uniforms: shared,
-      vertexShader: 'void main() { gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
+      vertexShader: `${FOLD_ALONE} void main() { gl_Position = projectionMatrix * seen(position); }`,
       fragmentShader: 'void main() { gl_FragColor = vec4(0.008, 0.008, 0.01, 0.5); }',
     }))
     rubber.frustumCulled = false
@@ -36,8 +36,8 @@ export class Tyres {
     this.smoke = new InstancedMesh(quad, new ShaderMaterial({
       transparent: true, depthWrite: false, uniforms: { ...shared, uDust: this.dust },
       vertexShader: /* glsl */ `
-        attribute vec4 aPuff; varying vec2 vUv; varying float vAge; varying vec3 vW;
-        void main() { vUv = uv - 0.5; vAge = aPuff.w; vW = aPuff.xyz; vec4 v = viewMatrix * vec4(aPuff.xyz, 1.0); v.xy += position.xy * (0.7 + aPuff.w * 2.4); gl_Position = aPuff.w >= 1.0 ? vec4(2.0) : projectionMatrix * v; }`,
+        ${FOLD_ALONE} attribute vec4 aPuff; varying vec2 vUv; varying float vAge; varying vec3 vW;
+        void main() { vUv = uv - 0.5; vAge = aPuff.w; vW = aPuff.xyz; vec4 v = seen(aPuff.xyz); v.xy += position.xy * (0.7 + aPuff.w * 2.4); gl_Position = aPuff.w >= 1.0 ? vec4(2.0) : projectionMatrix * v; }`,
       fragmentShader: /* glsl */ `
         ${COMMON} varying vec2 vUv; varying float vAge; varying vec3 vW; uniform float uDust;
         void main() {

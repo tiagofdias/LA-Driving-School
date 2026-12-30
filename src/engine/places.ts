@@ -7,7 +7,7 @@ import { Builder, canvas, fitText, FONT, place, seeded, wrapText } from './build
 import { CUSTOMS, SCHOOL, type Rect } from './map'
 import { world } from './materials'
 import type { Props } from './props'
-import { COMMON, END, shared } from './shared'
+import { COMMON, END, FOLD_ALONE, shared } from './shared'
 
 export type SpotId = 'prices' | 'book' | 'questions' | 'lessons' | 'written'
 /** The free chair in the front row of the classroom, and where someone stands who gets up from it. */
@@ -32,7 +32,7 @@ const glass = world(new MeshStandardMaterial({ color: '#0b1210', roughness: 0.04
 function panel(map: CanvasTexture, w: number, h: number, light: number) {
   return new Mesh(new PlaneGeometry(w, h), new ShaderMaterial({
     uniforms: { ...shared, uMap: { value: map }, uLight: { value: light } },
-    vertexShader: 'varying vec2 vUv; varying vec3 vW; void main() { vUv = uv; vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }',
+    vertexShader: `${FOLD_ALONE} varying vec2 vUv; varying vec3 vW; void main() { vUv = uv; vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * seen(vW); }`,
     fragmentShader: `${COMMON} uniform sampler2D uMap; uniform float uLight; varying vec2 vUv; varying vec3 vW; void main() { vec4 t = texture2D(uMap, vUv); if (t.a < 0.02) discard; gl_FragColor = vec4(haze(t.rgb * uLight, vW), 1.0); ${END} }`,
   }))
 }

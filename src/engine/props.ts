@@ -1,4 +1,4 @@
-import { BackSide, BoxGeometry, DoubleSide, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshDepthMaterial, Group, type BufferGeometry, type Material, type Mesh, MeshStandardMaterial, type Vector3 } from 'three'
+import { BackSide, BoxGeometry, DoubleSide, FrontSide, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshDepthMaterial, Group, type BufferGeometry, type Material, type Mesh, MeshStandardMaterial, type Vector3 } from 'three'
 import { place } from './build'
 import type { Rect } from './map'
 import { complete, coordinates, world } from './materials'
@@ -91,8 +91,8 @@ export class Props {
 export function sampleProp() {
   const g = new Group(), box = new BoxGeometry(0.1, 0.1, 0.1).setAttribute('aRoom', new InstancedBufferAttribute(new Float32Array(1), 1))
   coordinates(box, 0, 0)
-  for (const alphaTest of [0, 0.5]) {
-    const m = dress(new MeshStandardMaterial({ alphaTest })), one = new InstancedMesh(box, m, 1)
+  for (const [alphaTest, side] of [[0, FrontSide], [0, DoubleSide], [0.5, DoubleSide]] as const) {
+    const m = dress(new MeshStandardMaterial({ alphaTest, side })), one = new InstancedMesh(box, m, 1)
     if (alphaTest) one.customDepthMaterial = new MeshDepthMaterial({ map: m.map, alphaTest })
     one.castShadow = one.receiveShadow = true
     g.add(one)

@@ -1,5 +1,5 @@
 import { DataTexture, DoubleSide, MeshStandardMaterial, ShaderChunk, SRGBColorSpace, type BufferGeometry, type IUniform, type Material, type Texture, type WebGLProgramParametersWithUniforms } from 'three'
-import { COMMON, FAR_SHADOW, LAMPS, shared } from './shared'
+import { COMMON, FAR_SHADOW, FOLD, LAMPS, shared } from './shared'
 
 export interface Patch {
   uniforms?: Record<string, IUniform>
@@ -32,7 +32,7 @@ export function world<T extends Material>(material: T, key: string, patch: Patch
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     Object.assign(shader.uniforms, shared, patch.uniforms, { uAir: { value: patch.air ?? 1 } })
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${COMMON}\nvarying vec3 vW;\n${patch.both ?? ''}\n${patch.vertexHead ?? ''}`)
+      .replace('#include <common>', `#include <common>\n${COMMON}\n${FOLD}\nvarying vec3 vW;\n${patch.both ?? ''}\n${patch.vertexHead ?? ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${patch.vertex ?? ''}`)
       .replace('#include <project_vertex>', `#include <project_vertex>
         vec4 wp = vec4(transformed, 1.0);
@@ -40,6 +40,7 @@ export function world<T extends Material>(material: T, key: string, patch: Patch
           wp = instanceMatrix * wp;
         #endif
         vW = (modelMatrix * wp).xyz;
+        if (uFold.x > 0.0) gl_Position = projectionMatrix * seen(vW);
         // In an earthquake everything sways, the more the higher it is
         if (uQuake > 0.0) {
           float sway = uQuake * 0.95 * max(vW.y, 0.0) / (max(vW.y, 0.0) + 13.0);

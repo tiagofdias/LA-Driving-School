@@ -21,6 +21,7 @@ import './film'
 import { sharpenFacades, type Facades } from './buildings'
 import { BIKES, SEAT, SPOTS, type SpotId } from './places'
 import { lotAt, turnIn } from './route'
+import { Fold } from './fold'
 import { shared } from './shared'
 import type { Era } from './era'
 import { nausea, SICK, Sick, type Nausea } from './sick'
@@ -273,7 +274,7 @@ export class Engine {
     this.people = new People(assets, coarse ? 8 : 20)
     this.donut = new Donut(this.stage.scene.getObjectByName('donut')!, this.traffic)
     this.moon = new Moon((thing) => this.working(this.show(thing, true)))
-    this.stories = [new Ufo(), new Movie(this.people, this.traffic), this.moon]
+    this.stories = [new Ufo(), new Movie(this.people, this.traffic), this.moon, new Fold(this.stage.scene, this.stage.sky, this.stage.sun)]
     this.exam = new Exam(this.traffic, this.people, this.cones)
     this.times = new Times(base, { assets, people: this.people, show: (thing, big) => this.show(thing, big), swap: (era, start) => this.changeTime(era, start), emit: (change) => this.emit(change), done: (speed) => this.arriveInTime(speed) })
     this.line = new GuideLine(this.stage.ground.guide)
@@ -1549,19 +1550,19 @@ export class Engine {
       const a = this.camYaw + o.yaw, v = Math.min(Math.abs(speed) / 38, 1), dist = (tall ? 8 : 6.1) + v * 1.3 - clamp(this.drive.pull * 0.05, -0.5, 0.5)
       const high = 2.05 + o.pitch * 7, [bx, bz] = forward(a)
       let room = 1
-      const lift = this.story?.y ?? 0
+      const lift = this.story?.y ?? 0, gaze = this.story?.gaze ?? 0
       while (lift < 5 && room > 0.3 && this.blocked(pose.x - bx * dist * room, pose.z - bz * dist * room)) room -= 0.02
       // Closes in quickly and backs off slowly, but always in one movement
       this.boom = this.blend === 0 || dt === 0 ? room : damp(this.boom, room, room < this.boom ? 12 : 2.5, dt)
       const k = this.boom
       this.eye.set(pose.x - bx * dist * k, high * (0.7 + 0.3 * k) + lift, pose.z - bz * dist * k)
-      this.look.set(pose.x + bx * 3.5, 1.15 - o.pitch * 1.5 + lift, pose.z + bz * 3.5)
-      fov = (tall ? 62 : 50) + v * 17
+      this.look.set(pose.x + bx * 3.5, 1.15 - o.pitch * 1.5 + lift + gaze * 1.7, pose.z + bz * 3.5)
+      fov = (tall ? 62 : 50) + v * 17 + gaze * 13
     } else {
       const seat = view === 'inside', a = pose.yaw + o.yaw, [lx, lz] = forward(a), [up, ahead] = this.car?.spec.hood ?? [1.3, 0.25]
       const [ex, ez] = placeFrom(pose, seat ? -0.4 : 0, seat ? -0.36 : ahead), y = seat ? 0.97 : up
       this.eye.set(ex, y, ez)
-      this.look.set(ex + lx * 4, y - 0.18 - o.pitch * 3, ez + lz * 4)
+      this.look.set(ex + lx * 4, y - 0.18 - o.pitch * 3 + (this.story?.gaze ?? 0) * 0.9, ez + lz * 4)
       fov = tall ? 80 : 64 + Math.min(Math.abs(speed) / 38, 1) * 8
     }
 

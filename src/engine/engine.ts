@@ -30,7 +30,7 @@ import type { Era } from './era'
 import { nausea, SICK, Sick, type Nausea } from './sick'
 import { Stage } from './stage'
 import { Times, type Where } from './times'
-import { breathe } from './build'
+import { breathe, nextFrame } from './build'
 import { Meter } from './meter'
 import { Pace } from './pace'
 import { River } from './river'
@@ -450,7 +450,7 @@ export class Engine {
     scene.remove(props)
   }
 
-  private readonly frameEnd = () => new Promise((done) => requestAnimationFrame(done))
+  private readonly frameEnd = nextFrame
   /** The short films at LA Customs. Nothing else may get in their way. */
   private get filming() { return !!this.clip || (this.ui.mode === 'customs' && (this.ui.film || this.ui.veil)) }
   /**

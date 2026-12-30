@@ -26,6 +26,9 @@ export const shared = {
   uCar: { value: new Vector4() },
   /** The car's tail lights, brake lights, and turn signals on the left and on the right. */
   uSignals: { value: new Vector4() },
+  /** The nearest police car with its lights on: place, direction, strength. Then how high its bar is, and its rhythm. */
+  uSiren: { value: new Vector4() },
+  uSirenAt: { value: new Vector2() },
   /** A lamp next to the camera for close-ups at night: x, y, z, strength. */
   uFilm: { value: new Vector4() },
   /** Color and strength of the light under the car. */
@@ -68,7 +71,8 @@ uniform vec4 uFold, uSea;
 uniform vec3 uZenith, uMid, uHorizon, uSun, uFog, uGround, uSunDir;
 // Light that bounced off warm walls. It balances the blue of a clear sky, so other skies get none of it.
 vec3 warmed(vec3 tint) { return mix(vec3(1.0), tint, smoothstep(0.02, 0.22, uMid.b - uMid.r)); }
-uniform vec4 uCar, uGlow, uFilm, uSignals;
+uniform vec4 uCar, uGlow, uFilm, uSignals, uSiren;
+uniform vec2 uSirenAt;
 uniform sampler2D tNoise;
 const float LAMP_GAP = ${LAMP_GAP.toFixed(1)};
 
@@ -118,9 +122,27 @@ float lowBeam(vec3 p) {
   }
   return sum * smoothstep(0.0, 2.2, p.z) / (1.0 + p.z * 0.035 + p.z * p.z * 0.0011);
 }`
+/**
+ * The rhythm of a police light bar. Red on the left has its turn, then blue on the right. Only the small LEDs strobe.
+ * Everything large, the shine and the light on the street, swells and fades once per turn: fast flashes over the whole picture can hurt people.
+ */
+export const SIREN = /* glsl */ `
+float turnOf(float t, float side) { return fract(t * 1.15 + (side < 0.0 ? 0.0 : 0.5)); }
+float swell(float t, float side) { float k = turnOf(t, side); return smoothstep(0.0, 0.07, k) * smoothstep(0.56, 0.3, k); }
+float strobe(float t, float side, float cell) {
+  float k = turnOf(t, side), burst = step(k, 0.46) * step(fract(k * 8.7), 0.62);
+  // The modules in the middle keep to a slower beat of their own
+  return cell > 4.5 && cell < 6.5 ? step(k, 0.24) : burst;
+}
+/** What falls on the ground around the car: q is right and back. */
+vec3 flashes(vec2 q, float high, float t) {
+  float d = length(q), side = q.x / (d + 0.6), power = 5.0 / (high * high + 3.5 + d * d * 0.32);
+  return (vec3(1.0, 0.03, 0.015) * swell(t, -1.0) * (0.55 - 0.45 * side) + vec3(0.03, 0.16, 1.0) * swell(t, 1.0) * (0.55 + 0.45 * side)) * power;
+}`
 /** Light from the street lamps and the car's own headlights. Costs nothing by day. */
 export const LAMPS = /* glsl */ `
 ${BEAM}
+${SIREN}
 /** The visitor's car sets this to 0: its lamps do not light its own body. */
 float others = 1.0;
 float lampAt(vec3 to, vec3 n) { float d2 = dot(to, to); return max(dot(n, to), 0.0) / sqrt(d2) * 34.0 / (d2 + 14.0); }
@@ -149,7 +171,12 @@ vec3 lampLight(vec3 p, vec3 n) {
   vec2 q = p.xz - uCar.xy; float c = cos(uCar.z), s = sin(uCar.z);
   q = vec2(c * q.x - s * q.y, s * q.x + c * q.y);
   float ahead = -q.y - 1.9, back = q.y - 2.0;
-  if (others > 0.5 && ahead > 0.0 && ahead < 90.0) light += vec3(1.0, 0.93, 0.82) * lowBeam(vec3(q.x, p.y, ahead)) * (0.45 + 0.55 * max(dot(n, normalize(vec3(s * -q.y, 0.65 - p.y, c * -q.y))), 0.0)) * uCar.w * uNight * 5.0;
+  if (others > 0.5 && ahead > 0.0 && ahead < 90.0) light += vec3(1.0, 0.93, 0.82) * lowBeam(vec3(q.x, p.y, ahead)) * (0.05 + 0.4 * max(n.y, 0.0) + 0.3 * max(dot(n, normalize(vec3(s * -q.y, 0.65 - p.y, c * -q.y))), 0.0)) * uCar.w * uNight * 5.0;
+  // A police car with its lights on colors the whole street
+  if (uSiren.w > 0.0) {
+    vec2 a = p.xz - uSiren.xy; float k = cos(uSiren.z), l = sin(uSiren.z), up = uSirenAt.x - p.y;
+    if (dot(a, a) < 1600.0) light += flashes(vec2(k * a.x - l * a.y, l * a.x + k * a.y), up, uTime + uSirenAt.y) * (0.25 + 0.75 * max(dot(n, normalize(vec3(-a.x, up, -a.y))), 0.0)) * uSiren.w * uNight * 1.3 * smoothstep(1600.0, 700.0, dot(a, a));
+  }
   // Brake lights turn whatever is behind the car red, and turn signals beat on the corners
   if (others > 0.5 && dot(q, q) < 90.0 && uCar.w > 0.0) {
     float side = q.x < 0.0 ? uSignals.z : uSignals.w;

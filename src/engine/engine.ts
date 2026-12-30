@@ -1414,7 +1414,7 @@ export class Engine {
     const cam = this.camera.position
     if (car) {
       car.group.updateMatrixWorld()
-      car.faceLamps(car.group.worldToLocal(this.eye.copy(cam)).z)
+      car.shareLight()
       this.eye.copy(cam)
     }
     if (!away) this.traffic.draw(cam.x, cam.z)

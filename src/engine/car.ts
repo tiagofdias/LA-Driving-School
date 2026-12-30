@@ -1,12 +1,14 @@
 import {
   AdditiveBlending, BoxGeometry, CanvasTexture, Color, CylinderGeometry, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, Raycaster,
-  ShaderMaterial, Sprite, SpriteMaterial, SRGBColorSpace, Vector3, type IUniform, type Material, type MeshStandardMaterialParameters, type Object3D,
+  Matrix4, ShaderMaterial, SRGBColorSpace, Vector2, Vector3, Vector4, type IUniform, type Material, type MeshStandardMaterialParameters, type Object3D,
 } from 'three'
 import { STOCK, type Build, type Vehicle } from '../fleet'
 import { gltf } from './assets'
 import { channelOf, complete, coordinates, isPlain, world } from './materials'
 import { fuse } from './fuse'
+import { Halos } from './lamps'
 import { HOLES, plateTextures } from './plate'
+import { shared } from './shared'
 import fits from './fit.json'
 
 const FULL = 1e4, WHOLE = { value: FULL }, NO_PANE = { value: new Vector3(1, 0, 9) }
@@ -14,32 +16,51 @@ const FULL = 1e4, WHOLE = { value: FULL }, NO_PANE = { value: new Vector3(1, 0, 
 const SHUT = new Quaternion()
 const OPEN = { l: new Quaternion(-0.456, -0.064, 0.116, 0.88).normalize(), r: new Quaternion(-0.463, 0.117, -0.129, 0.869).normalize() }
 
-function glowTexture() {
-  const c = document.createElement('canvas')
-  c.width = c.height = 128
-  const g = c.getContext('2d')!
-  const r = g.createRadialGradient(64, 64, 0, 64, 64, 64)
-  r.addColorStop(0, 'rgba(255,255,255,1)')
-  r.addColorStop(0.12, 'rgba(255,255,255,.55)')
-  r.addColorStop(0.4, 'rgba(255,255,255,.1)')
-  r.addColorStop(1, 'rgba(255,255,255,0)')
-  g.fillStyle = r
-  g.fillRect(0, 0, 128, 128)
-  return new CanvasTexture(c)
-}
-let glow: CanvasTexture | undefined
+/** What a material is: paint, anything else, a red lens, a clear lens. */
+const PAINT = 0, OTHER = 1, RED = 2, CLEAR = 3
+const UNLIT = { uHead: { value: new Vector3(0, -99, 0) }, uTail: { value: new Vector3(0, -99, 0) }, uLensSize: { value: new Vector4(1, 1, 1, 1) }, uShine: { value: new Vector4() }, uTurn: { value: new Vector2() }, uInto: { value: new Matrix4() } }
+/**
+ * Lamps light up behind their lenses. Few models say which part is a lens, so the light sits where the lamps are and
+ * shows through whatever is there but paint: brighter where the glass is, darker on its frame.
+ */
+const LENSES = /* glsl */ `
+  {
+    vec3 L = (uInto * vec4(vW, 1.0)).xyz, S = vec3(abs(L.x), L.yz), h = S - uHead, t = S - uTail;
+    float lum = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)), red = smoothstep(0.1, 0.6, (diffuseColor.r - max(diffuseColor.g, diffuseColor.b)) / (diffuseColor.r + 0.03));
+    float inHead = smoothstep(1.0, 0.5, length(h / vec3(uLensSize.xy, 0.4))), inTail = smoothstep(1.0, 0.5, length(t / vec3(uLensSize.zw, 0.4)));
+    float turn = L.x < 0.0 ? uTurn.x : uTurn.y, rear = 0.35 * uShine.y + mix(1.4, 0.75, uNight) * uShine.z;
+    // A bulb makes a bright middle, and the ribs in the glass break it up
+    float bulb = 0.4 + 1.3 * exp(-dot(t * vec3(2.6, 4.5, 0.0), t * vec3(2.6, 4.5, 0.0))), rib = fwidth(L.x) * 200.0, ribs = 1.0 - 0.22 * smoothstep(1.6, 0.4, rib) * (0.5 + 0.5 * cos(L.x * 330.0));
+    vec3 shine = vec3(0.0), RED = vec3(1.0, 0.016, 0.006), AMBER = vec3(1.0, 0.26, 0.008);
+    if (uLens > 2.5) shine += vec3(1.0, 0.94, 0.84) * uShine.x * (0.5 + 2.6 * exp(-dot(h * 5.0, h * 5.0)));
+    else if (uLens > 1.5) shine += RED * rear * bulb * ribs;
+    else if (uLens > 0.5) {
+      shine += vec3(1.0, 0.94, 0.84) * uShine.x * inHead * (0.12 + 2.2 * lum) * (0.5 + 2.5 * exp(-dot(h * 7.0, h * 7.0)));
+      shine += RED * rear * inTail * uShine.w * (0.1 + 0.9 * red) * bulb * ribs;
+    } else {
+      // Paint next to a lamp only catches some of it
+      shine += diffuseColor.rgb * (vec3(1.0, 0.93, 0.82) * uShine.x * 0.35 * exp(-length(h) * 9.0) + RED * rear * 0.3 * exp(-length(t) * 10.0) + AMBER * turn * 1.4 * (exp(-length(h) * 8.0) + exp(-length(t) * 8.0)));
+    }
+    if (turn > 0.0 && uLens > 0.5) {
+      vec3 a = (h - vec3(0.07, -0.01, 0.05)) / vec3(0.14, 0.09, 0.4), b = (t - vec3(0.08, 0.0, -0.03)) / vec3(0.13, 0.09, 0.4);
+      float on = (smoothstep(1.0, 0.3, length(a)) + smoothstep(1.0, 0.3, length(b))) * turn;
+      shine = mix(shine, AMBER * mix(3.2, 2.0, uNight) * ribs, clamp(on * (0.35 + lum + red), 0.0, 1.0));
+    }
+    totalEmissiveRadiance += shine;
+  }`
 
 /** The shader of all cars, for every material in them. */
-const paintwork = <T extends MeshStandardMaterial>(m: T, glass: boolean, cut: number, scan: IUniform, pane: IUniform): T => world(complete(m, 'clearcoat' in m ? 'paint' : 'all'), glass ? 'glass' : 'car', {
-  uniforms: { uScan: scan, uPane: pane, uCut: { value: cut } },
-  head: 'uniform float uScan, uCut; uniform vec3 uPane;',
-  albedo: `if (vW.y > uScan || diffuseColor.a < uCut) discard;${glass ? /* glsl */ `
+const paintwork = <T extends MeshStandardMaterial>(m: T, glass: boolean, cut: number, scan: IUniform, pane: IUniform, lit: Record<string, IUniform> = UNLIT): T => world(complete(m, 'clearcoat' in m ? 'paint' : 'all'), glass ? 'glass' : 'car', {
+  uniforms: { uScan: scan, uPane: pane, uCut: { value: cut }, uLens: { value: 0 }, ...lit },
+  head: 'uniform float uScan, uCut, uLens; uniform vec3 uPane, uHead, uTail; uniform vec4 uLensSize, uShine; uniform vec2 uTurn; uniform mat4 uInto;',
+  albedo: `others = 0.0; if (vW.y > uScan || diffuseColor.a < uCut) discard;${glass ? /* glsl */ `
     if (vW.y > uPane.z) {
       vec2 q = vW.xz - uCar.xy; float c = cos(uCar.z), s = sin(uCar.z);
       q = vec2(c * q.x - s * q.y, s * q.x + c * q.y);
       vec3 flat_ = normalize(cross(dFdx(vW), dFdy(vW)));
       if (q.x * uPane.x > 0.3 && abs(q.y - uPane.y) < 0.62 && abs(c * flat_.x - s * flat_.z) > 0.55) discard;
     }` : ''}`,
+  light: LENSES,
   end: 'gl_FragColor.rgb += vec3(0.24, 0.96, 0.69) * 3.0 * smoothstep(0.05, 0.0, uScan - vW.y);',
 })
 /** For the parts that every car gets from us: the sign, the wing, the plate. */
@@ -90,9 +111,10 @@ export class Car {
   private readonly red: MeshStandardMaterial[] = []
   private readonly coils: MeshStandardMaterial[] = []
   private readonly white: MeshStandardMaterial[] = []
-  private readonly tails: Sprite[] = []
-  private readonly heads: Sprite[] = []
-  private readonly signals: Sprite[] = []
+  private readonly halos: Halos
+  /** What the shader has to know about the lamps. */
+  private readonly lit: Record<string, IUniform>
+  private clock = 0
   private readonly glass: { m: Material; opacity: number }[] = []
   private readonly scan = { value: FULL }
   private readonly time = { value: 0 }
@@ -121,6 +143,12 @@ export class Car {
     this.spec = spec
     this.model = scene
     this.group.add(scene)
+    const { head, tail, lens = {} } = spec
+    this.halos = new Halos(head, tail)
+    this.lit = {
+      uHead: { value: new Vector3(...head) }, uTail: { value: new Vector3(...tail) }, uLensSize: { value: new Vector4(...lens.head ?? [0.22, 0.13], ...lens.tail ?? [0.24, 0.11]) },
+      uShine: this.halos.shine, uTurn: this.halos.turn, uInto: { value: new Matrix4() },
+    }
     const swapped = new Map<Material, Material>(), bumps = new Map<Material, [number, number]>()
     const holoMaterial = this.holoMaterial()
     scene.updateMatrixWorld(true)
@@ -152,7 +180,7 @@ export class Car {
 
     // What changes its look later has to stay on its own
     const special = new Set<Material>([...this.red, ...this.white, ...this.rims, ...this.trim, ...this.coils])
-    fuse(Object.values(this.parts), (m) => special.has(m), (m) => paintwork(m, false, 0, this.scan, this.pane))
+    fuse(Object.values(this.parts), (m) => special.has(m), (m) => paintwork(m, false, 0, this.scan, this.pane, { ...this.lit, uLens: { value: OTHER } }))
 
     this.sign = studentSign()
     this.fit = (!MEASURE && FITS[spec.id]) || this.measure()
@@ -164,20 +192,7 @@ export class Car {
     for (const n of ['body', 'door_l', 'door_r']) if (this.parts[n]) this.rest[n] = this.parts[n].position.y
     if (!spec.bike) this.extras()
 
-    glow ??= glowTexture()
-    const lamp = ([x, y, z]: [number, number, number], color: string, list: Sprite[]) => {
-      for (const s of x ? [-1, 1] : [0]) {
-        const sprite = new Sprite(new SpriteMaterial({ map: glow, color, blending: AdditiveBlending, depthWrite: false, transparent: true }))
-        sprite.position.set(x * s, y, z)
-        sprite.renderOrder = 7
-        list.push(sprite)
-        this.group.add(sprite)
-      }
-    }
-    lamp(spec.head, '#fff0d6', this.heads)
-    lamp(spec.tail, '#ff1a12', this.tails)
-    // Turn signals: left and right, front and back
-    if (!spec.bike) for (const [x, y, z] of [spec.head, spec.tail]) lamp([x + 0.1, y, z], '#ff9a10', this.signals)
+    this.group.add(this.halos.mesh)
   }
 
   private get plateY() { return this.spec.plateY ?? Math.max(0.36, this.spec.tail[1] - 0.27) }
@@ -267,11 +282,11 @@ export class Car {
       m = p
     } else {
       // One texture fetch less per car, and no per-material sheen passes in motion.
-      if (/LIGT_RED|brakelight|Lanterna|RedGlass|Red_glass|Fake_tails|tailights|lights_rear|EXT_Emissive_Light_Rear|Stoplight|tailight_red|^brake_light/i.test(m.name)) { m.emissive = new Color('#ff1a10'); this.red.push(m) }
+      if (/LIGT_RED|brakelight|Lanterna|RedGlass|Red_glass|Fake_tails|tailights|lights_rear|EXT_Emissive_Light_Rear|Stoplight|tailight_red|^brake_light/i.test(m.name)) { this.red.push(m) }
       if (/^(rims|CRBN_JANTE)$/.test(m.name)) { this.rims.push(m); m.userData.map = m.map }
       // The Centenario wears its paint again on the splitter, the sills and a line around each tyre
       if (this.spec.id === 'centenario' && /^(Material|TIRE32)$/.test(m.name)) this.trim.push(m)
-      if (/LIGT_BLC|^Headlight$|^ext_light|^small_light/i.test(m.name)) { m.emissive = new Color('#ffeedd'); this.white.push(m) }
+      if (/LIGT_BLC|^Headlight$|^ext_light|^small_light/i.test(m.name)) { this.white.push(m) }
       // These came with windows too dark to see who is driving
       const clear = { c10: /^Glass$/, porsche: /^window$/, ghost: /^windshield_shad/ }[this.spec.id as string]
       if (clear?.test(m.name)) { m.transparent = true; m.opacity = this.spec.id === 'porsche' ? 0.72 : 0.45 }
@@ -283,7 +298,7 @@ export class Car {
     const glass = m.transparent
     const cut = m.alphaTest
     m.alphaTest = 0
-    paintwork(m, glass, cut, this.scan, this.pane)
+    paintwork(m, glass, cut, this.scan, this.pane, { ...this.lit, uLens: { value: 'clearcoat' in m ? PAINT : this.red.includes(m) ? RED : this.white.includes(m) ? CLEAR : OTHER } })
     if (m.userData.map !== undefined) m.userData.map = m.map
     return m
   }
@@ -383,26 +398,24 @@ export class Car {
       w.rotation.y = w.name.startsWith('wheel_f') ? input.steer * (1 - k) : 0
       w.rotation.z = Math.sign(w.position.x) * k * 1.5
     }
-    const red = 0.6 + input.lights * 2.2 + input.brake * 4
-    for (const m of this.red) m.emissiveIntensity = red
-    for (const m of this.white) m.emissiveIntensity = 0.4 + input.lights * 3
+    // By day only the brake lights and the signals are on, apart from the strips that new cars never switch off
+    const on = Math.max(0, input.lights - 0.25) / 0.75, dt = Math.min(0.1, Math.max(0, input.time - this.clock)), { shine, turn } = this.halos
+    this.clock = input.time
+    const to = (now: number, want: number, speed: number) => now + (want - now) * Math.min(1, dt * speed), flash = (input.time * 1.5) % 1 < 0.55
+    // The last number: lamps that no part of the model stands for shine through the body
+    shine.value.set(Math.max(0.07, on) * input.flare, Math.max(0.04, on) * input.flare, to(shine.value.z, input.brake, 24) , this.red.length ? 0.12 : 1)
+    // Bulbs take a moment to warm up and to cool down
+    turn.value.set(to(turn.value.x, input.blink === 1 && flash ? 1 : 0, 16), to(turn.value.y, input.blink === -1 && flash ? 1 : 0, 16))
+    for (const k of ['x', 'y'] as const) if (turn.value[k] < 0.01) turn.value[k] = 0
     this.sign.face.emissiveIntensity = 0.12 + input.lights * 0.75
     // The small lamp over the plate
     this.plate.material.emissiveIntensity = Math.max(0, input.lights - 0.3) * 0.5
-    const view = (sprites: Sprite[], size: number, opacity: number) => {
-      for (const s of sprites) { s.scale.setScalar(size); s.material.opacity = opacity; s.visible = opacity > 0.01 }
-    }
-    view(this.tails, 0.7 + input.brake * 0.7, Math.min(1, input.lights * 0.75 + input.brake * 0.6) * input.flare)
-    view(this.heads, 1.5, input.lights * 0.9 * input.flare)
-    // The first of each pair sits on the left
-    this.signals.forEach((s, i) => { s.scale.setScalar(0.85); s.visible = !!input.blink && (i % 2 ? -1 : 1) === input.blink && (input.time * 1.5) % 1 < 0.55 })
   }
 
-  /** Lamps only glow towards the side they point at. */
-  faceLamps(cameraLocalZ: number) {
-    for (const s of this.tails) s.visible &&= cameraLocalZ > 0.5
-    for (const s of this.heads) s.visible &&= cameraLocalZ < -0.5
-    this.signals.forEach((s, i) => { s.visible &&= i < 2 ? cameraLocalZ < 0.5 : cameraLocalZ > -0.5 })
+  /** Tells the shaders where the car is, and the rest of the world how its lamps shine. */
+  shareLight() {
+    (this.lit.uInto.value as Matrix4).copy(this.group.matrixWorld).invert()
+    const { shine, turn } = this.halos
+    shared.uSignals.value.set(shine.value.y, shine.value.z, turn.value.x, turn.value.y)
   }
 }
-

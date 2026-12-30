@@ -161,7 +161,7 @@ export class Stage {
   private capture(studio: boolean) {
     this.tubes.visible = studio
     shared.uStudio.value = studio ? 1 : 0
-    shared.uRound.value = studio || this.era?.id === 'past' || this.era?.id === 'moon' || this.era?.id === 'river' ? 0 : this.era ? 2 : 1
+    shared.uRound.value = studio || this.era?.id === 'past' || this.era?.id === 'moon' || this.era?.id === 'river' || this.era?.id === 'small' ? 0 : this.era ? 2 : 1
     const target = this.pmrem.fromScene(this.envScene, 0.012, 0.1, 100)
     shared.uStudio.value = shared.uRound.value = 0
     return target
@@ -206,7 +206,9 @@ export class Stage {
     const a = Math.round(at.dot(side) / texel) * texel, b = Math.round(at.dot(up) / texel) * texel
     this.focus.set(0, 0, 0).addScaledVector(side, a).addScaledVector(up, b).addScaledVector(d, at.dot(d))
     this.sun.target.position.copy(this.focus)
-    this.sun.position.copy(this.focus).addScaledVector(d, SHADOW.away)
+    const away = this.era?.away ?? SHADOW.away, cam = this.sun.shadow.camera
+    if (cam.far !== away + SHADOW.away) { cam.far = away + SHADOW.away; cam.updateProjectionMatrix() }
+    this.sun.position.copy(this.focus).addScaledVector(d, away)
 
     if (this.era) return
     this.backdrop.update(eye.x, eye.z)

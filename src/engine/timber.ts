@@ -20,11 +20,13 @@ const UP = new Vector3(0, 1, 0), WHITE = '#ffffff'
 export class Timber {
   private readonly parts: BufferGeometry[] = []
   private readonly matrix = new Matrix4()
+  /** Which sheet it is cut from: how much each tile covers, and which ones have their boards upright. */
+  constructor(private readonly sizes: readonly number[] = SIZE, private readonly upright: ReadonlySet<number> = UPRIGHT) {}
   at(x: number, y: number, z: number, yaw = 0) { this.matrix.copy(place(x, y, z, yaw)); return this }
 
-  add(g: BufferGeometry, wood: Wood, { tint = WHITE, turn = false, rough = 0.85, metal = 0, glow = 0 }: Look = {}) {
+  add(g: BufferGeometry, wood: number, { tint = WHITE, turn = false, rough = 0.85, metal = 0, glow = 0 }: Look = {}) {
     const flat = g.index ? g.toNonIndexed() : g, pos = flat.getAttribute('position'), nor = flat.getAttribute('normal'), n = pos.count
-    const c = new Color(tint), rgb = new Float32Array(n * 3), fx = new Float32Array(n * 4), uv = new Float32Array(n * 2), s = 1 / SIZE[wood]
+    const c = new Color(tint), rgb = new Float32Array(n * 3), fx = new Float32Array(n * 4), uv = new Float32Array(n * 2), s = 1 / (this.sizes[wood] ?? 1)
     // A little offset per part, so that no two boards look the same
     const du = (this.parts.length * 0.37) % 1, dv = (this.parts.length * 0.61) % 1
     for (let i = 0; i < n; i += 3) {
@@ -44,20 +46,20 @@ export class Timber {
     flat.applyMatrix4(this.matrix)
     this.parts.push(flat)
   }
-  box(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, wood: Wood, look?: Look) {
+  box(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, wood: number, look?: Look) {
     this.add(new BoxGeometry(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), wood, look)
   }
   /** A beam between two points. `w` and `h` are its two sides. The grain follows it. */
-  beam(a: [number, number, number], b: [number, number, number], w: number, wood: Wood, look: Look = {}, h = w) {
+  beam(a: [number, number, number], b: [number, number, number], w: number, wood: number, look: Look = {}, h = w) {
     const A = new Vector3(...a), d = new Vector3(...b).sub(A), l = d.length()
     const g = new BoxGeometry(w, l, h)
-    this.tilted(g, new Matrix4().compose(A.addScaledVector(d, 0.5), new Quaternion().setFromUnitVectors(UP, d.normalize()), new Vector3(1, 1, 1)), wood, { ...look, turn: !UPRIGHT.has(wood) })
+    this.tilted(g, new Matrix4().compose(A.addScaledVector(d, 0.5), new Quaternion().setFromUnitVectors(UP, d.normalize()), new Vector3(1, 1, 1)), wood, { ...look, turn: !this.upright.has(wood) })
   }
-  rod(x: number, y: number, z: number, r: number, h: number, wood: Wood, look: Look = {}, sides = 10, top = r) {
-    this.add(new CylinderGeometry(top, r, h, sides).translate(x, y + h / 2, z), wood, { ...look, turn: !UPRIGHT.has(wood) })
+  rod(x: number, y: number, z: number, r: number, h: number, wood: number, look: Look = {}, sides = 10, top = r) {
+    this.add(new CylinderGeometry(top, r, h, sides).translate(x, y + h / 2, z), wood, { ...look, turn: !this.upright.has(wood) })
   }
   /** Gives a part its grain first and turns it afterwards. */
-  tilted(g: BufferGeometry, by: Matrix4, wood: Wood, look?: Look) {
+  tilted(g: BufferGeometry, by: Matrix4, wood: number, look?: Look) {
     const was = this.matrix.clone()
     this.matrix.multiply(by)
     this.add(g, wood, look)

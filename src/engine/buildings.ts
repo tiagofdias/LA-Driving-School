@@ -512,8 +512,9 @@ export function createBuildings(facades: Facades, solids: Rect[], houses: House[
       if (!now.names.length) continue
       own.named = true
       own.names.add(mx + nx * 0.09, 3.42, mz + nz * 0.09, nx, nz, Math.min(3.9, wide * 0.8), 0.65, name)
-      const yaw = Math.atan2(nx, nz)
-      if (rand() < 0.3) {
+      // Nothing hangs in front of the tunnel to the river and the car wash
+      const yaw = Math.atan2(nx, nz), free = mx > 168 && (Math.abs(mz + 400) < 6 || Math.abs(mz + 200) < 8)
+      if (rand() < 0.3 && !(free && mz > -300)) {
         // A canvas awning: sloped top, short valance, thin arms
         const color = pick(AWNING, rand), half = wide / 2 - 0.35
         b.at(mx, 0, mz, yaw)
@@ -523,8 +524,8 @@ export function createBuildings(facades: Facades, solids: Rect[], houses: House[
         g.computeVertexNormals()
         b.add(g, color, { rough: 0.95 })
         for (const s of [-1, 1]) b.beam([s * half, 2.5, 1.22], [s * half, 2.62, 0.05], 0.015, '#222428')
-      } else if (rand() < 0.35 && !(mx > 168 && Math.abs(mz + 400) < 6)) {
-        // A sign that sticks out over the pavement, but not in front of the tunnel to the river
+      } else if (rand() < 0.35 && !free) {
+        // A sign that sticks out over the pavement
         b.at(mx + nx * 0.62, 0, mz + nz * 0.62, yaw)
         b.box(-0.05, 0.05, 3.9, 4.75, -0.42, 0.42, '#1c1d22', { rough: 0.5 })
         b.home()

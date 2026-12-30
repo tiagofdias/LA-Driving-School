@@ -31,6 +31,8 @@ export interface Host {
   /** Everything is as it was before. */
   over(): void
 }
+/** Noises that a story can make. */
+export type Cry = 'meow' | 'hiss' | 'purr' | 'chirp' | 'squeak' | 'boing' | 'beep' | 'snap'
 export interface Now { time: number; blink: number; hit: Impact | null; gas: boolean; brake: boolean; left: boolean; right: boolean; hand: boolean; veil: boolean; /** Sits in the time machine. */ timed: boolean }
 export const ease = (k: number) => { k = Math.min(1, Math.max(0, k)); return k * k * (3 - 2 * k) }
 
@@ -58,6 +60,8 @@ export abstract class Adventure {
   /** 0 to 1, how far the wheels lie flat under the car, and how loud water rushes. */
   fold = 0
   roar = 0
+  /** A sound to play once. Whoever plays it takes it away. */
+  cry: Cry | null = null
   /** How much further back the camera stays. */
   back = 0
   /** Things in the way, while it is on. */

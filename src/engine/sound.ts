@@ -1,3 +1,4 @@
+import type { Cry } from './adventure'
 import type { Telemetry } from './engine'
 
 /** Synthesised engine, tyres and bumps. No audio files, and nothing plays until it is switched on. */
@@ -120,7 +121,7 @@ export class EngineSound {
     this.wail.start()
   }
 
-  update({ mph, throttle, slip, hit, walking, blink, siren, rotor, sick, charge, bang, horn, quake, snore, ring, music, roar, deep }: Telemetry) {
+  update({ mph, throttle, slip, hit, walking, blink, siren, rotor, sick, charge, bang, horn, quake, snore, ring, music, roar, deep, cry }: Telemetry) {
     const t = this.ctx.currentTime
     // Six gears: the note climbs, drops and climbs again.
     const gear = Math.min(5, Math.floor(mph / 17)), climb = (mph - gear * 17) / 17
@@ -160,6 +161,7 @@ export class EngineSound {
       this.beatAt += 60 / 112 / 2
     }
     if (!music) this.band.gain.setTargetAtTime(0, t, 0.05)
+    if (cry) this.cry(cry)
     if (hit > 1) this.thud(Math.min(1, hit / 9))
     // A siren rises and falls. The turn signal clicks twice per blink.
     this.wail.frequency.setTargetAtTime(820 + 340 * Math.sin(t * 2.4), t, 0.05)
@@ -167,6 +169,43 @@ export class EngineSound {
     this.rotor.gain.setTargetAtTime(rotor * 1.1, t, 0.1)
     const on = !!blink && (t * 1.5) % 1 < 0.5
     if (on !== this.tick) { this.tick = on; if (blink) this.click(on ? 2300 : 1700) }
+  }
+
+  /** One note that slides through a list of pitches, sung through a mouth that opens and closes. */
+  private sing(type: OscillatorType, pitches: number[], length: number, loud: number, mouth?: number[]) {
+    const { ctx } = this, t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain(), f = ctx.createBiquadFilter(), at = (i: number, n: number) => t + (i / Math.max(1, n - 1)) * length
+    o.type = type
+    pitches.forEach((p, i) => (i ? o.frequency.linearRampToValueAtTime(p, at(i, pitches.length)) : o.frequency.setValueAtTime(p, t)))
+    f.type = mouth ? 'bandpass' : 'lowpass'
+    f.Q.value = mouth ? 3.2 : 0.7
+    ;(mouth ?? [6000]).forEach((p, i, all) => (i ? f.frequency.linearRampToValueAtTime(p, at(i, all.length)) : f.frequency.setValueAtTime(p, t)))
+    g.gain.setValueAtTime(0.0001, t)
+    g.gain.linearRampToValueAtTime(loud, t + length * 0.18)
+    g.gain.setValueAtTime(loud, t + length * 0.6)
+    g.gain.exponentialRampToValueAtTime(0.0008, t + length)
+    o.connect(f).connect(g).connect(this.out)
+    o.start(t)
+    o.stop(t + length + 0.02)
+  }
+  private hush(pitch: number, length: number, loud: number, beats = 0) {
+    const { ctx } = this, t = ctx.currentTime, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain()
+    s.buffer = this.noise; s.loop = true
+    f.type = 'bandpass'; f.frequency.value = pitch; f.Q.value = 1.1
+    g.gain.setValueAtTime(0.0001, t)
+    if (beats) for (let i = 0; i < length * beats; i++) { g.gain.linearRampToValueAtTime(loud, t + (i + 0.3) / beats); g.gain.linearRampToValueAtTime(loud * 0.12, t + (i + 0.9) / beats) } else { g.gain.linearRampToValueAtTime(loud, t + 0.06); g.gain.exponentialRampToValueAtTime(0.001, t + length) }
+    s.connect(f).connect(g).connect(this.out)
+    s.start(t, Math.random() * 0.5)
+    s.stop(t + length + 0.02)
+  }
+  private cry(what: Cry) {
+    if (what === 'meow') { this.sing('sawtooth', [430, 620, 660, 560, 390], 0.85, 0.34, [700, 1500, 1900, 1300, 700]); this.sing('triangle', [430, 620, 660, 560, 390], 0.85, 0.1) }
+    else if (what === 'chirp') this.sing('sawtooth', [520, 610, 760], 0.24, 0.24, [1200, 1700, 2300])
+    else if (what === 'hiss') this.hush(4200, 0.75, 0.55)
+    else if (what === 'purr') this.hush(150, 2.2, 1.3, 23)
+    else if (what === 'squeak') this.sing('sine', [320, 520, 900, 1500], 0.9, 0.12)
+    else if (what === 'boing') this.sing('triangle', [170, 90, 240, 120, 210, 150], 0.55, 0.3)
+    else if (what === 'beep') { this.sing('sine', [880, 880, 1320, 1320, 1760, 1760], 0.5, 0.12) }
+    else { this.thud(0.9, 0.12); this.click(3200) }
   }
 
   private click(pitch: number, t = this.ctx.currentTime) {

@@ -225,6 +225,7 @@
   .tank { left: var(--gutter); translate: none; padding: 0.45rem 0.75rem 0.35rem; }
   .tank-bar { width: 7rem; }
   .city:has(.tank) .dash { display: none; }
+  .city[data-fight] .story-hint { bottom: calc(max(0.7rem, env(safe-area-inset-bottom)) + 6.4rem); width: max-content; }
   .city:has(.tank) .egg-slot { top: calc(var(--header) + 3.6rem); }
   .wanted { left: var(--gutter); translate: none; justify-items: start; }
   .wanted svg { width: 1.45rem; height: 1.45rem; }
@@ -276,3 +277,18 @@
   .lesson .voice { max-width: 36vw; }
   .lesson-bumps:not([data-hit]) { display: none; }
 }
+
+/* The fight on Broadway */
+.fight { position: absolute; left: 50%; top: calc(var(--header) + 0.2rem); translate: -50% 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem 1.4rem; width: min(40rem, calc(100% - 2 * var(--gutter))); font-weight: 700; color: #fff; text-shadow: 0 1px 6px rgb(0 0 0 / 0.7); }
+.fight-bar { position: relative; padding-bottom: 0.9rem; }
+.fight-bar.foe { text-align: right; }
+.fight-bar.beam { grid-column: 1 / -1; justify-self: center; width: 50%; text-align: center; }
+.fight-bar::after, .fight-bar i { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 0.6rem; border-radius: 0.15rem; background: rgb(12 14 24 / 0.65); }
+.fight-bar i { z-index: 1; background: #ffc629; transform-origin: 0 50%; transition: scale 0.18s ease-out; }
+.fight-bar.foe i { background: #e5484d; transform-origin: 100% 50%; }
+.fight-bar.beam i { background: #9fdcff; }
+.fight-bar.beam.full i { box-shadow: 0 0 14px #9fdcff; }
+.fight-keys { top: auto; bottom: max(1.4rem, env(safe-area-inset-bottom)); }
+.city[data-fight] :is(.header nav, .minimap, .minimap-bar, .gauges, .tool + .tool) { display: none; }
+.city[data-fight] .egg-slot { top: calc(var(--header) + 7.4rem); }
+@media (hover: none), (max-width: 60rem) { .city[data-fight] .tools { display: none; } }

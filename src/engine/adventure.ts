@@ -1,5 +1,6 @@
 import { Group } from 'three'
 import type { Era } from './era'
+import type { Fight } from './giants'
 import type { P2, Rect } from './map'
 import type { Drive, Impact, Pose } from './physics'
 import type { Shot } from './quake'
@@ -12,6 +13,8 @@ export interface Host {
   tell(title: string, text: string, seconds?: number): void
   /** The line at the top that says what to do now. */
   hint(text: string | null): void
+  /** The strength of two who fight, or null when nobody does. */
+  fight(f: Fight | null): void
   /** A jump cut behind a fade. */
   fade(jump: () => void): void
   shake(force: number): void
@@ -40,6 +43,8 @@ export abstract class Adventure {
   roll = 0
   /** How much further up the driver looks, 0 to 1. */
   gaze = 0
+  /** How large the car is drawn. */
+  size = 1
   /** The pedals do nothing. */
   holds = false
   /** The car does not roll on wheels now: whoever tells the story moves it. */
@@ -68,7 +73,7 @@ export abstract class Adventure {
   abstract update(dt: number, now: Now, host: Host): void
   abstract shot(pose: Pose, tall: boolean): Shot | null
   /** Leaves nothing behind, whenever it ends. */
-  reset() { this.y = this.pitch = this.roll = this.hum = this.rotor = this.gaze = 0; this.pace = 1; this.holds = this.own = false; this.boxes.length = 0 }
+  reset() { this.y = this.pitch = this.roll = this.hum = this.rotor = this.gaze = 0; this.pace = this.size = 1; this.holds = this.own = false; this.boxes.length = 0 }
 }
 
 /** A car that can leave the ground. `ground` is how high the ground is at a place. */

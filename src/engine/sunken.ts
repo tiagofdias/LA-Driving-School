@@ -22,7 +22,7 @@ const turnTo = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b 
 /** Between the houses there is water everywhere. Inside them is none of our business. */
 const open = (x: number, z: number, m: number) => { const [dx, dz] = offset(x, z); return (Math.abs(dx) < m || Math.abs(dz) < m) && Math.abs(x) < BLOCK_X + m && z < m && z > -600 - m }
 
-const touch = () => matchMedia('(pointer: coarse)').matches
+export const touch = () => matchMedia('(pointer: coarse)').matches
 /** Keeps the eye off the surface itself, where it would see half of each side. */
 const dip = (y: number, top: number) => (Math.abs(y - top) > 0.45 ? y : top + (y > top - 0.1 ? 0.45 : -0.45))
 

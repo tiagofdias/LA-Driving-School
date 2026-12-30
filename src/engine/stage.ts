@@ -31,12 +31,12 @@ export class Stage {
   look = 0
   private readonly street: Street
   private readonly city: Object3D[]
-  private readonly sky = createSky()
+  readonly sky = createSky()
   /** The other time that the visitor is in, if any. */
   era: Era | null = null
   private readonly backdrop: Backdrop
   private readonly relief: Relief
-  private readonly sun = new DirectionalLight('#fff', 1)
+  readonly sun = new DirectionalLight('#fff', 1)
   /** Draws the shadows of everything that never moves, once for every position of the sun. */
   private readonly whole = new DirectionalLight().shadow
   private readonly nowhere = new OrthographicCamera()

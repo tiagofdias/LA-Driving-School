@@ -9,7 +9,7 @@ import { KERB } from './ground'
 import { BLOCK_X, BLOCK_Z, BOARDS, broken, COLS, CROSS_STREETS, HYDRANTS, isClear, LAMP_GAP, MID_AVENUE, MID_STREET, NORTH, PARK_Z, ROWS, signal, YARD, type Lamp, type Rect } from './map'
 import { built, world } from './materials'
 import type { Props } from './props'
-import { COMMON, END, shared } from './shared'
+import { COMMON, END, FOLD, FOLD_ALONE, shared } from './shared'
 import { arrives, fromCrossing, roadSigns } from './signs'
 
 export interface TreeModel { bark: BufferGeometry; leaf: BufferGeometry; barkMap: Texture | null; leafMap: Texture | null }
@@ -168,10 +168,10 @@ function lampGlow(list: Matrix4[]) {
   const glow = instanced(new PlaneGeometry(1, 1), new ShaderMaterial({
     uniforms: shared, transparent: true, depthWrite: false, blending: AdditiveBlending,
     vertexShader: /* glsl */ `
-      ${COMMON} varying vec2 vUv; varying float vFade;
+      ${COMMON} ${FOLD} varying vec2 vUv; varying float vFade;
       void main() {
         vUv = uv - 0.5;
-        vec4 v = viewMatrix * vec4((instanceMatrix * vec4(0.0, 8.05, 2.95, 1.0)).xyz, 1.0);
+        vec4 v = seen((instanceMatrix * vec4(0.0, 8.05, 2.95, 1.0)).xyz);
         vFade = exp(v.z * 0.006) * (1.0 + uWet * 0.6);
         v.xy += position.xy * (3.2 + uWet * 2.0);
         gl_Position = uNight < 0.05 ? vec4(2.0) : projectionMatrix * v;
@@ -409,7 +409,8 @@ class Signals {
     posts.castShadow = true
     this.group.add(posts)
     this.lamps = instanced(new CircleGeometry(0.15, 18), new ShaderMaterial({
-      vertexShader: 'varying vec3 vC; varying vec2 vUv; void main() { vC = instanceColor; vUv = uv - 0.5; gl_Position = projectionMatrix * viewMatrix * instanceMatrix * vec4(position, 1.0); }',
+      uniforms: shared,
+      vertexShader: `${FOLD_ALONE} varying vec3 vC; varying vec2 vUv; void main() { vC = instanceColor; vUv = uv - 0.5; gl_Position = projectionMatrix * seen((instanceMatrix * vec4(position, 1.0)).xyz); }`,
       fragmentShader: `varying vec3 vC; varying vec2 vUv; void main() { gl_FragColor = vec4(vC * (2.2 - length(vUv) * 2.0), 1.0); ${END} }`,
     }), discs)
     discs.forEach((_, i) => this.lamps.setColorAt(i, this.off))

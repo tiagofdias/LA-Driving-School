@@ -6,7 +6,7 @@ import { Builder, pick, seeded } from './build'
 import { BLOCK_X, BLOCK_Z, broken, byHydrant, COLS, DONUT, SET, isClear, layLanes, MID_AVENUE, MID_STREET, offset, PARK_Z, ROWS, SCHOOL, signal, type P2 } from './map'
 import { world } from './materials'
 import { corners, seenFrom, type Pose } from './physics'
-import { COMMON, END, shared } from './shared'
+import { COMMON, END, FOLD, FOLD_ALONE, shared } from './shared'
 
 interface Line { at: number; row: number; ns: boolean; lights: boolean }
 export interface Loop { path: P2[]; stops: Line[]; closed: boolean }
@@ -152,14 +152,14 @@ export class Traffic {
     const mesh = new InstancedMesh(new PlaneGeometry(1, 1), new ShaderMaterial({
       uniforms: shared, transparent: true, depthWrite: false, blending: AdditiveBlending,
       vertexShader: /* glsl */ `
-        ${COMMON} varying vec2 vUv; varying vec3 vC; varying float vSpread;
+        ${COMMON} ${FOLD} varying vec2 vUv; varying vec3 vC; varying float vSpread;
         void main() {
           vUv = uv - 0.5;
           vec3 at = (instanceMatrix * vec4(0.0, 0.66, 0.0, 1.0)).xyz, nose = normalize(mat3(instanceMatrix) * vec3(0.0, 0.0, -1.0));
           vec3 eye = normalize(cameraPosition - at);
           float face = dot(nose, eye), front = step(0.0, face);
           at += nose * (front > 0.5 ? 2.2 : -2.3);
-          vec4 v = viewMatrix * vec4(at, 1.0);
+          vec4 v = seen(at);
           vSpread = 0.7 * abs(face);
           vC = mix(vec3(0.9, 0.06, 0.05), vec3(1.0, 0.88, 0.7), front) * uNight * exp(v.z * 0.008) * smoothstep(0.25, 0.8, abs(face));
           v.xy += position.xy * vec2(4.6, 2.4);
@@ -182,7 +182,8 @@ export class Traffic {
   private blobs() {
     const mesh = new InstancedMesh(new PlaneGeometry(2.7, 5.4).rotateX(-Math.PI / 2).translate(0, 0.015, 0), new ShaderMaterial({
       transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
-      vertexShader: 'varying vec2 vP; void main() { vP = position.xz; gl_Position = projectionMatrix * viewMatrix * instanceMatrix * vec4(position, 1.0); }',
+      uniforms: shared,
+      vertexShader: `${FOLD_ALONE} varying vec2 vP; void main() { vP = position.xz; gl_Position = projectionMatrix * seen((instanceMatrix * vec4(position, 1.0)).xyz); }`,
       fragmentShader: 'varying vec2 vP; void main() { vec2 q = abs(vP) - vec2(0.62, 1.95); float d = length(max(q, 0.0)); gl_FragColor = vec4(0.0, 0.0, 0.0, 0.82 * smoothstep(0.7, 0.0, d)); }',
     }), ROOM * 3)
     mesh.frustumCulled = false
@@ -196,7 +197,7 @@ export class Traffic {
     b.box(-0.1, 0.1, 1.26, 1.34, -0.11, 0.11, '#dfe3e8')
     const glow = new InstancedMesh(new PlaneGeometry(1, 1), new ShaderMaterial({
       uniforms: shared, transparent: true, depthWrite: false, blending: AdditiveBlending,
-      vertexShader: `${COMMON} varying vec2 vUv; varying vec3 vC; void main() { vUv = uv - 0.5; float s = float(gl_InstanceID) * 2.0 - 1.0; float on = step(0.5, fract(uTime * 2.6 + s * 0.25)) * step(0.35, fract(uTime * 10.4)); vC = (s < 0.0 ? vec3(0.1, 0.25, 1.0) : vec3(1.0, 0.08, 0.05)) * on * 2.0; vec4 v = viewMatrix * modelMatrix * vec4(s * 0.33, 1.32, 0.0, 1.0); v.xy += position.xy * 2.6; gl_Position = projectionMatrix * v; }`,
+      vertexShader: `${COMMON} ${FOLD} varying vec2 vUv; varying vec3 vC; void main() { vUv = uv - 0.5; float s = float(gl_InstanceID) * 2.0 - 1.0; float on = step(0.5, fract(uTime * 2.6 + s * 0.25)) * step(0.35, fract(uTime * 10.4)); vC = (s < 0.0 ? vec3(0.1, 0.25, 1.0) : vec3(1.0, 0.08, 0.05)) * on * 2.0; vec4 v = seen((modelMatrix * vec4(s * 0.33, 1.32, 0.0, 1.0)).xyz); v.xy += position.xy * 2.6; gl_Position = projectionMatrix * v; }`,
       fragmentShader: `${COMMON} varying vec2 vUv; varying vec3 vC; void main() { float d = length(vUv) * 2.0; gl_FragColor = vec4(vC * (exp(-d * 6.0) + smoothstep(0.12, 0.0, d)) * smoothstep(1.0, 0.7, d), 1.0); ${END} }`,
     }), 2)
     glow.frustumCulled = false

@@ -4,7 +4,7 @@ import {
 } from 'three'
 import { BLOCK_X, BLOCK_Z, CUSTOMS, NORTH, PARK_Z, SCHOOL, STREET, YARD, type P2, type Rect } from './map'
 import { world } from './materials'
-import { COMMON, END, shared } from './shared'
+import { COMMON, END, FOLD_ALONE, shared } from './shared'
 
 /** Height of the pavement above the street. */
 export const KERB = 0.14
@@ -354,8 +354,8 @@ export class GuideLine {
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
       uniforms: { ...shared, uGuide: color, uStrength: this.strength },
       vertexShader: /* glsl */ `
-        attribute float aRun; varying vec2 vUv; varying float vRun;
-        void main() { vUv = uv; vRun = aRun; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`,
+        ${FOLD_ALONE} attribute float aRun; varying vec2 vUv; varying float vRun;
+        void main() { vUv = uv; vRun = aRun; gl_Position = projectionMatrix * seen(position); }`,
       fragmentShader: /* glsl */ `
         ${COMMON} uniform vec3 uGuide; uniform float uStrength; varying vec2 vUv; varying float vRun;
         void main() {

@@ -34,6 +34,8 @@ export abstract class Adventure {
   y = 0
   pitch = 0
   roll = 0
+  /** How much further up the driver looks, 0 to 1. */
+  gaze = 0
   /** The pedals do nothing. */
   holds = false
   /** The car does not roll on wheels now: whoever tells the story moves it. */
@@ -58,7 +60,7 @@ export abstract class Adventure {
   abstract update(dt: number, now: Now, host: Host): void
   abstract shot(pose: Pose, tall: boolean): Shot | null
   /** Leaves nothing behind, whenever it ends. */
-  reset() { this.y = this.pitch = this.roll = this.hum = 0; this.pace = 1; this.holds = this.own = false; this.boxes.length = 0 }
+  reset() { this.y = this.pitch = this.roll = this.hum = this.gaze = 0; this.pace = 1; this.holds = this.own = false; this.boxes.length = 0 }
 }
 
 /** A car that can leave the ground. `ground` is how high the ground is at a place. */

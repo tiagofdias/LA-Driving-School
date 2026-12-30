@@ -1,6 +1,6 @@
 import { InstancedBufferAttribute, InstancedMesh, Matrix4, Object3D, PlaneGeometry, ShaderMaterial, Vector3, type BufferGeometry, type Material } from 'three'
 import { corners, type Pose } from './physics'
-import { COMMON, END, shared } from './shared'
+import { COMMON, END, FOLD_ALONE, shared } from './shared'
 
 interface Puff { at: Vector3; v: Vector3; age: number; life: number; size: number; hot: number }
 /** Balls of fire that turn into smoke. */
@@ -21,10 +21,10 @@ export class Blast {
     this.mesh = new InstancedMesh(quad, new ShaderMaterial({
       transparent: true, depthWrite: false, uniforms: shared,
       vertexShader: /* glsl */ `
-        attribute vec4 aPuff; attribute vec2 aLook; varying vec2 vUv; varying float vAge, vHot, vId; varying vec3 vW;
+        ${FOLD_ALONE} attribute vec4 aPuff; attribute vec2 aLook; varying vec2 vUv; varying float vAge, vHot, vId; varying vec3 vW;
         void main() {
           vId = fract(float(gl_InstanceID) * 0.618); vUv = uv - 0.5; vAge = aPuff.w; vHot = aLook.y; vW = aPuff.xyz;
-          vec4 v = viewMatrix * vec4(vW, 1.0); float a = aLook.x * 9.0 + vAge * 0.8, c = cos(a), s = sin(a);
+          vec4 v = seen(vW); float a = aLook.x * 9.0 + vAge * 0.8, c = cos(a), s = sin(a);
           v.xy += mat2(c, s, -s, c) * position.xy * aLook.x * (0.45 + 1.25 * sqrt(vAge));
           gl_Position = vAge >= 1.0 ? vec4(2.0) : projectionMatrix * v;
         }`,

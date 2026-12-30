@@ -30,6 +30,10 @@ export const shared = {
   uGlow: { value: new Vector4() },
   /** How hard the ground shakes, 0 to 1. */
   uQuake: { value: 0 },
+  /** The city folded over itself, see bend.ts: how far, how sharp the curve is, and where the car is along it. */
+  uFold: { value: new Vector4() },
+  /** The place of the car on the bent street, and how that street is tilted. */
+  uHinge: { value: new Vector4(0, 0, 1, 0) },
   tNoise: { value: empty },
   /** The shadows of the whole city, drawn once for every position of the sun. */
   tCity: { value: null as Texture | null },
@@ -38,8 +42,25 @@ export const shared = {
   uCityOn: { value: new Vector2() },
 } satisfies Record<string, IUniform>
 
+/** Where a place in the flat city is seen. `folded` keeps to the world of the car, `seen` is in view space. */
+export const FOLD = /* glsl */ `
+uniform vec4 uHinge;
+vec3 folded(vec3 p) {
+  if (uFold.x <= 0.0) return p;
+  float a = -p.z - 150.0, arc = clamp(a, 0.0, 408.0), t = arc * uFold.y, q = max(t, 1e-6), rest = max(a - 408.0, 0.0), c = cos(t), s = sin(t);
+  // Towers would meet in the middle of the curve, so the higher the shorter
+  float y = p.y > 0.0 ? mix(p.y, 112.0 * (1.0 - exp(-p.y / 112.0)), uFold.x * smoothstep(-38.0, 0.0, a) * smoothstep(446.0, 408.0, a)) : p.y;
+  vec2 at = a <= 0.0 ? vec2(-p.z, y) : vec2(150.0 + arc * sin(q) / q + rest * c - y * s, arc * 2.0 * sin(q * 0.5) * sin(q * 0.5) / q + rest * s + y * c);
+  at -= uHinge.xy;
+  return vec3(p.x, dot(at, vec2(-uHinge.w, uHinge.z)), -(uFold.z + dot(at, uHinge.zw)));
+}
+vec4 seen(vec3 p) { return viewMatrix * vec4(folded(p), 1.0); }
+`
+/** The same for shaders that go without the rest of `COMMON`. */
+export const FOLD_ALONE = `uniform vec4 uFold; ${FOLD}`
 export const COMMON = /* glsl */ `
 uniform float uTime, uSunPower, uNight, uStudio, uRound, uHaze, uClouds, uWet, uQuake;
+uniform vec4 uFold;
 uniform vec3 uZenith, uMid, uHorizon, uSun, uFog, uGround, uSunDir;
 // Light that bounced off warm walls. It balances the blue of a clear sky, so other skies get none of it.
 vec3 warmed(vec3 tint) { return mix(vec3(1.0), tint, smoothstep(0.02, 0.22, uMid.b - uMid.r)); }
@@ -54,7 +75,8 @@ vec3 haze(vec3 color, vec3 world) {
   float d = length(v);
   float glow = pow(max(dot(v / d, uSunDir), 0.0), 5.0);
   float low = exp(-max(world.y, 0.0) * 0.006);
-  float k = 1.0 - exp(-(d * 0.0009 + d * d * 0.0000016) * uHaze * low);
+  // In a folded city everything is closer than the map says
+  float k = 1.0 - exp(-(d * 0.0009 + d * d * 0.0000016) * uHaze * low * (1.0 - 0.88 * uFold.x));
   return mix(color, uFog * (0.72 + 0.2 * uSunPower * glow), k);
 }
 `

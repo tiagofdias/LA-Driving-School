@@ -49,7 +49,7 @@ export function createSky() {
         float star = hash(cell);
         c += smoothstep(0.24, 0.0, length(fract(g) - 0.5)) * step(0.991, star) * (0.25 + 0.75 * hash(cell + 9.0)) * (0.5 + 0.5 * sin(uTime * (1.0 + star * 3.0) + star * 90.0)) * smoothstep(0.7, 1.0, uNight) * smoothstep(0.06, 0.4, h);
         // Below the horizon: the city's own ground, which lights walls and car sills from underneath
-        c = mix(c, uGround * (0.45 + 0.1 * uSunPower), smoothstep(0.0, -0.06, d.y));
+        c = mix(c, uGround * (0.45 + 0.1 * uSunPower), smoothstep(0.0, -0.06, d.y) * (1.0 - uFold.x));
 
         // Down in the street half of the sky is houses, and they are not blue
         if (uRound > 0.5) {

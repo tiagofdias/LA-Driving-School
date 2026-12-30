@@ -10,6 +10,7 @@ import { Ground } from './ground'
 import { landmarks } from './landmarks'
 import type { Rect } from './map'
 import { createLight, mixLight, type Light } from './palette'
+import { breathe } from './build'
 import { Places } from './places'
 import { Props } from './props'
 import { shared } from './shared'
@@ -23,20 +24,20 @@ const CITY = { x0: -205, x1: 205, z0: -645, z1: 45, top: 70 }
 /** The city with nobody in it: ground, buildings, street, sky, and the light that falls on them. */
 export class Stage {
   readonly scene = new Scene()
-  readonly ground: Ground
+  ground!: Ground
   /** Everything too solid to walk or look through. */
   readonly solids: Rect[] = []
   readonly props = new Props(this.solids)
   readonly places = new Places(this.props)
   readonly light: Light = createLight()
   look = 0
-  private readonly street: Street
-  private readonly city: Object3D[]
+  private readonly street = new Street()
+  private city!: Object3D[]
   readonly sky = createSky()
   /** The other time that the visitor is in, if any. */
   era: Era | null = null
-  private readonly backdrop: Backdrop
-  private readonly relief: Relief
+  private backdrop!: Backdrop
+  private relief!: Relief
   readonly sun = new DirectionalLight('#fff', 1)
   /** Draws the shadows of everything that never moves, once for every position of the sun. */
   private readonly whole = new DirectionalLight().shadow
@@ -52,18 +53,27 @@ export class Stage {
   private refreshed = 1
   private readonly focus = new Vector3()
 
-  constructor(private readonly renderer: WebGLRenderer, assets: Assets, reviews: Review[]) {
-    this.pmrem = new PMREMGenerator(renderer)
+  constructor(private readonly renderer: WebGLRenderer) { this.pmrem = new PMREMGenerator(renderer) }
+
+  /** Builds the city, with a pause after each part, so that the page around it keeps moving. */
+  async build(assets: Assets, reviews: Review[]) {
+    const { renderer } = this
     this.ground = new Ground(assets.asphalt, assets.concrete)
-    this.street = new Street(reviews, assets, this.solids, this.props)
+    await breathe()
+    await this.street.build(reviews, assets, this.solids, this.props)
+    await breathe()
     this.backdrop = new Backdrop(assets.facades)
     this.solids.push(...this.places.solids)
-    const { group: buildings, relief } = createBuildings(assets.facades, this.solids, assets.downtown, assets.signs)
+    await breathe()
+    const { group: buildings, relief } = await createBuildings(assets.facades, this.solids, assets.downtown, assets.signs)
     this.relief = relief
+    await breathe()
     this.city = [this.backdrop.group, buildings, this.street.group, landmarks(this.solids)]
     this.scene.add(this.sky, ...this.city, this.places.group, this.props.group, this.ground.group, this.sun, this.sun.target)
 
+    await breathe()
     quickMatrices(this.scene, [buildings, this.street.group])
+    await breathe()
 
     const s = this.sun.shadow
     this.sun.castShadow = true

@@ -58,7 +58,7 @@ export const HOLES: [number, number][] = [[213, 52], [811, 52], [213, 460], [811
  * A California plate as the state makes them since 2011: white sheeting, the name in red script, the number
  * stamped in dark blue, the web address below it, and the stickers for month and year in the upper corners.
  */
-export function plateTextures(text: string) {
+function plateTextures(text: string) {
   const g = canvas(W, H)
   ring(g, 0, 36)
   g.fillStyle = '#eceeed'
@@ -114,4 +114,20 @@ export function plateTextures(text: string) {
   map.colorSpace = SRGBColorSpace
   map.anisotropy = normalMap.anisotropy = 8
   return { map, normalMap }
+}
+
+/** All cars of the visitor carry the same number, so they share one plate. It goes when the last one has a new number. */
+const plates = new Map<string, { textures: ReturnType<typeof plateTextures>; cars: number }>()
+export function borrowPlate(text: string) {
+  const plate = plates.get(text) ?? { textures: plateTextures(text), cars: 0 }
+  plate.cars++
+  plates.set(text, plate)
+  return plate.textures
+}
+export function returnPlate(text: string) {
+  const plate = plates.get(text)
+  if (!plate || --plate.cars) return
+  plate.textures.map.dispose()
+  plate.textures.normalMap.dispose()
+  plates.delete(text)
 }

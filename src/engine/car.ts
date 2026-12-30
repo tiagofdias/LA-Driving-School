@@ -368,13 +368,15 @@ export class Car {
   setCharge(k: number) { for (const m of this.coils) m.emissiveIntensity = 0.02 + k * 7 }
   showSign(on: boolean) { this.sign.sign.visible = on && this.signOn && !this.spec.bike }
 
-  update(input: { travel: number; steer: number; lights: number; flare: number; brake: number; time: number; blink?: number }) {
+  update(input: { travel: number; steer: number; lights: number; flare: number; brake: number; time: number; blink?: number; /** 0 to 1: the wheels lie flat under the car. */ fold?: number }) {
     this.time.value = input.time
     if (this.spec.float) this.model.position.y = this.spec.float + Math.sin(input.time * 2.1) * 0.02
     this.spin = (this.spin - input.travel / this.wheelRadius) % (Math.PI * 2)
     for (const w of this.wheels) {
-      w.rotation.x = this.spin
-      w.rotation.y = w.name.startsWith('wheel_f') ? input.steer : 0
+      const k = input.fold ?? 0
+      w.rotation.x = this.spin * (1 - k)
+      w.rotation.y = w.name.startsWith('wheel_f') ? input.steer * (1 - k) : 0
+      w.rotation.z = Math.sign(w.position.x) * k * 1.5
     }
     const red = 0.6 + input.lights * 2.2 + input.brake * 4
     for (const m of this.red) m.emissiveIntensity = red

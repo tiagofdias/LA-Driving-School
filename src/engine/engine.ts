@@ -35,6 +35,7 @@ import { Donut } from './donut'
 import type { Adventure, Host, Now } from './adventure'
 import { Moon } from './moon'
 import { Movie } from './movie'
+import { Sunken } from './sunken'
 import { Ufo } from './ufo'
 import { Traffic } from './traffic'
 
@@ -69,6 +70,10 @@ export interface Telemetry {
   siren: number
   /** 0 to 1, how close a helicopter is. */
   rotor: number
+  /** Battery or air that is left, how loud the flood is, and whether the ears are under water. */
+  tank: number
+  roar: number
+  deep: boolean
   /** The way to the marked spot, and how far along it the car is. */
   route: P2[] | null
   at: number
@@ -99,6 +104,8 @@ export interface Ui {
   hint: string | null
   /** How much the police want this driver, in stars, and what the news calls it. */
   wanted: { stars: number; live?: string } | null
+  /** Under water: in the car, or without it. */
+  dive: 'sub' | 'swim' | null
 }
 export interface EngineOptions {
   canvas: HTMLCanvasElement
@@ -159,6 +166,7 @@ export class Engine {
   private donut!: Donut
   private stories: Adventure[] = []
   private moon!: Moon
+  private sunken!: Sunken
   /** The one that is going on. */
   private story: Adventure | null = null
   /** How flat the visitor's car is, and how fast that changes. It springs back. */
@@ -172,7 +180,7 @@ export class Engine {
 
   private readonly ui: Ui = {
     mode: 'drive', intro: true, veil: false, film: false, prompt: null, view: 'chase', vehicle: 'centenario', loading: true, build: { ...STOCK }, doors: false, look: 0, blink: 0,
-    drill: { ...IDLE }, exam: QUIET, waypoint: null, egg: null, era: 'now', hint: null, wanted: null,
+    drill: { ...IDLE }, exam: QUIET, waypoint: null, egg: null, era: 'now', hint: null, wanted: null, dive: null,
   }
 
   private time = 0
@@ -281,7 +289,8 @@ export class Engine {
     this.people = new People(assets, coarse ? 8 : 20)
     this.donut = new Donut(this.stage.scene.getObjectByName('donut')!, this.traffic)
     this.moon = new Moon((thing) => this.working(this.show(thing, true)))
-    this.stories = [new Ufo(), new Movie(this.people, this.traffic), this.moon, new Fold(this.stage.scene, this.stage.sky, this.stage.sun), new Chase(this.traffic)]
+    this.sunken = new Sunken((thing) => this.working(this.show(thing, true)))
+    this.stories = [new Ufo(), new Movie(this.people, this.traffic), this.moon, new Fold(this.stage.scene, this.stage.sky, this.stage.sun), new Chase(this.traffic), this.sunken]
     this.exam = new Exam(this.traffic, this.people, this.cones)
     this.times = new Times(base, { assets, people: this.people, show: (thing, big) => this.show(thing, big), swap: (era, start) => this.changeTime(era, start), emit: (change) => this.emit(change), done: (speed) => this.arriveInTime(speed) })
     this.line = new GuideLine(this.stage.ground.guide)
@@ -1337,7 +1346,9 @@ export class Engine {
 
     /* The car */
     this.scan = Math.min(1, this.scan + dt / 1.25)
-    this.doors = damp(this.doors, this.ui.doors ? 1 : 0, this.ui.doors ? 4 : 2.6, dt)
+    this.doors = this.sunken.doors || damp(this.doors, this.ui.doors ? 1 : 0, this.ui.doors ? 4 : 2.6, dt)
+    const { phase } = this.sunken, dive = phase === 'sub' ? 'sub' : phase === 'swim' || phase === 'faint' ? 'swim' : null
+    if (dive !== this.ui.dive) this.emit({ dive })
     const { night, wet } = stage.light, lights = 0.25 + 0.75 * Math.max(night, wet * 0.6)
     const braking = mode === 'drive' && (this.held.has('brake') && d.speed > 0.2 || this.held.has('hand') || this.paused || this.ui.intro)
     if (car) {
@@ -1356,7 +1367,8 @@ export class Engine {
       car.setPane(Math.max(this.nausea?.pane ?? 0, this.exam.adopted ? 1 : 0))
       car.tint(this.ui.view === 'inside' && mode === 'drive' ? 0.12 : 0.72)
       car.lean(clamp(d.pull * 0.0019, -0.024, 0.02), clamp(-d.turning * 0.0024, -0.03, 0.03))
-      car.update({ travel: this.travel, steer: d.steer, lights, flare: 1 - this.studio * 0.6, brake: braking ? 1 : 0, time: this.time, blink: this.ui.blink })
+      car.update({ travel: this.travel, steer: d.steer, lights, flare: 1 - this.studio * 0.6, brake: braking ? 1 : 0, time: this.time, blink: this.ui.blink, fold: this.sunken.fold })
+      this.sunken.hood = (car.spec.hood?.[0] ?? 1.3) - 0.42
       const { glow } = this.ui.build
       if (glow && car.spec.paintable) { const c = new Color(glow); shared.uGlow.value.set(c.r, c.g, c.b, 0.9 + 1.5 * night) }
       else shared.uGlow.value.w = 0
@@ -1394,7 +1406,7 @@ export class Engine {
     this.options.events.telemetry({
       mph, over: !away && mph > LIMIT + 4, charge: Math.max(times.charge, this.story?.hum ?? 0), bang: times.fx.flash, x: walking ? this.foot.x : pose.x, z: walking ? this.foot.z : pose.z, yaw: walking ? this.foot.yaw : pose.yaw,
       throttle: this.held.has('gas') && mode === 'drive' && this.ill === null ? 1 : 0, sick: this.nausea?.flow ?? 0, horn: this.horned > 0 ? 1 : 0, quake: this.quake.force, ring: this.exam.rings ? 1 : 0, music: this.exam.loud, snore: this.exam.sleep > 0.6 ? Math.max(0, Math.sin(this.time * 1.9)) : 0, slip: this.slip, hit: this.hitNow, walking, blink: this.ui.blink,
-      siren: clamp(1 - loud / 110, 0, 1), rotor: this.story?.rotor ?? 0,
+      siren: clamp(1 - loud / 110, 0, 1), rotor: this.story?.rotor ?? 0, tank: this.sunken.tank, roar: this.sunken.roar, deep: this.camera.position.y < shared.uSea.value.x,
       route: this.ui.waypoint && this.route.length ? this.route : null, at: this.routeAt,
     })
     this.hitNow = 0
@@ -1433,7 +1445,7 @@ export class Engine {
     if (marty && doc) { marty.object.visible = doc.object.visible = false; if (cabin && beside === doc) this.people.seat(doc, pose, cabin, false, 0, -glance * 1.4) }
     // The driver cannot look away
     const stare = this.ill !== null && this.ill > 1 ? Math.min(1, (this.ill - 1) * 2) * Math.sign(cabin?.x ?? 0) * 0.95 : 0
-    if (spec?.cabin && cabin && mode === 'drive' && !(this.ui.view === 'inside' && this.blend === 1 && this.ill === null)) this.people.seat(driver, pose, cabin, true, clamp(steer * 1.4, -0.7, 0.7), steer * 0.7 + stare)
+    if (spec?.cabin && cabin && mode === 'drive' && !this.sunken.empty && !(this.ui.view === 'inside' && this.blend === 1 && this.ill === null)) this.people.seat(driver, pose, cabin, true, clamp(steer * 1.4, -0.7, 0.7), steer * 0.7 + stare)
   }
 
   /** The green line: to the marked spot, or through a maneuver. The examiner gives no such help. */
@@ -1492,6 +1504,7 @@ export class Engine {
     const { pose, speed } = this.drive, { mode, view } = this.ui, aspect = this.width / this.height, tall = aspect < 0.85
     const cam = this.camera, o = this.orbit
     let fov: number, shift: P2 = [0, 0]
+    Object.assign(this.sunken.peek, { yaw: o.yaw, pitch: o.pitch })
     const shot = this.story?.shot(pose, tall) ?? this.quake.shot(pose, tall) ?? this.donut.shot(tall) ?? this.times.shot(tall)
     const above = this.careful && mode === 'drive'
     if (above !== this.wasCareful) { this.wasCareful = above; if (!this.ui.veil) this.cut(); if (!above) this.camYaw = pose.yaw }

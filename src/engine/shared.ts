@@ -34,6 +34,8 @@ export const shared = {
   uFold: { value: new Vector4() },
   /** The place of the car on the bent street, and how that street is tilted. */
   uHinge: { value: new Vector4(0, 0, 1, 0) },
+  /** How high the city is under water, and whether it is at all. */
+  uSea: { value: new Vector4(-1, 0, 0, 0) },
   tNoise: { value: empty },
   /** The shadows of the whole city, drawn once for every position of the sun. */
   tCity: { value: null as Texture | null },
@@ -60,7 +62,7 @@ vec4 seen(vec3 p) { return viewMatrix * vec4(folded(p), 1.0); }
 export const FOLD_ALONE = `uniform vec4 uFold; ${FOLD}`
 export const COMMON = /* glsl */ `
 uniform float uTime, uSunPower, uNight, uStudio, uRound, uHaze, uClouds, uWet, uQuake;
-uniform vec4 uFold;
+uniform vec4 uFold, uSea;
 uniform vec3 uZenith, uMid, uHorizon, uSun, uFog, uGround, uSunDir;
 // Light that bounced off warm walls. It balances the blue of a clear sky, so other skies get none of it.
 vec3 warmed(vec3 tint) { return mix(vec3(1.0), tint, smoothstep(0.02, 0.22, uMid.b - uMid.r)); }
@@ -69,8 +71,27 @@ uniform sampler2D tNoise;
 const float LAMP_GAP = ${LAMP_GAP.toFixed(1)};
 
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+/** What the water looks like where there is nothing else, from a height y. */
+vec3 abyss(vec3 dir, float y) {
+  vec3 blue = mix(vec3(0.022, 0.2, 0.27) * (0.3 + 0.13 * uSunPower), vec3(0.004, 0.026, 0.055), uNight);
+  float up = smoothstep(-0.7, 1.0, dir.y), high = clamp(y / max(uSea.x, 1.0), 0.0, 1.0);
+  return blue * (0.3 + 1.25 * up * up) * (0.65 + 0.6 * high) + blue * uSun * pow(max(dot(dir, uSunDir), 0.0), 7.0) * 0.8;
+}
+/** Water between the eye and a point. Red goes first, and light from the waves dances on everything. */
+vec3 water(vec3 color, vec3 world) {
+  float eye = cameraPosition.y, top = uSea.x;
+  if (eye >= top && world.y >= top) return color;
+  vec3 v = world - cameraPosition; float d = length(v), wet = eye < top && world.y < top ? d : d * (top - min(eye, world.y)) / max(abs(world.y - eye), 0.001);
+  if (world.y < top) {
+    float deep = top - world.y; vec2 q = world.xz + world.y * vec2(0.45, 0.3), m = vec2(uTime * 0.011, uTime * 0.008);
+    float a = texture2D(tNoise, q * 0.047 + m).r + texture2D(tNoise, q.yx * 0.053 - m).g, net = pow(clamp(1.0 - abs(a - 1.0) * 5.0, 0.0, 1.0), 3.0);
+    color *= exp(-deep * vec3(0.03, 0.007, 0.005)) * (0.85 + 1.5 * net * (1.0 - 0.85 * uNight) * exp(-d * 0.015) * min(deep, 1.0));
+  }
+  return color * exp(-wet * vec3(0.05, 0.015, 0.013)) + abyss(v / max(d, 0.001), min(eye, top)) * (1.0 - exp(-wet * 0.027));
+}
 /** Air between the eye and a point, thickest near the ground and warmer towards the sun. */
 vec3 haze(vec3 color, vec3 world) {
+  if (uSea.y > 0.0) { color = water(color, world); if (cameraPosition.y < uSea.x) return color; }
   vec3 v = world - cameraPosition;
   float d = length(v);
   float glow = pow(max(dot(v / d, uSunDir), 0.0), 5.0);

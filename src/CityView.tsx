@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
+import { Tank } from './components/Tank'
 import { Customs } from './components/Customs'
 import { FullMap } from './components/FullMap'
 import { Hud } from './components/Hud'
@@ -135,6 +136,7 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
           </div>
         )}
         {ui?.wanted && outside && !sheet && <Wanted {...ui.wanted} />}
+        {ui?.dive && outside && !sheet && !ui.film && <Tank scene={scene} dive={ui.dive} />}
         {ui?.hint && outside && !sheet && <p className="story-hint" role="status">{ui.hint}</p>}
         {ui?.drill.id && outside && <DrillPanel scene={scene} ui={ui} />}
 
@@ -155,7 +157,7 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
         <div className="egg-slot" role="status">{ui?.egg && outside && !sheet && <p key={ui.egg.title} className="egg"><b>{ui.egg.title}</b>{ui.egg.text}</p>}</div>
 
         {ui && mode === 'customs' && !report && !ui.film && <Customs scene={scene} ui={ui} />}
-        {ui && outside && !sheet && !drill?.done && !report && !ui.film && <Pads scene={scene} walking={mode === 'walk'} blink={ui.blink} />}
+        {ui && outside && !sheet && !drill?.done && !report && !ui.film && <Pads scene={scene} walking={mode === 'walk'} blink={ui.blink} wet={ui.dive} />}
 
         {report && !sheet && !ui!.film && (
           <ExamReport

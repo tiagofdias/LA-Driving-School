@@ -1,4 +1,5 @@
 import { Group, Mesh, MeshStandardMaterial, Quaternion, type SkinnedMesh, Sphere, SphereGeometry, Vector3, type Bone, type Object3D } from 'three'
+import { canvas, seeded } from './build'
 import { cloth } from './materials'
 import { aim, turn } from './people'
 
@@ -38,6 +39,21 @@ const RIGHT = new Vector3(), UP = new Vector3(), AHEAD = new Vector3(), q = new 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v)), smooth = (k: number) => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k) }
 /** When each paw leaves the ground: front left, front right, back left, back right. */
 const WALK = [0.25, 0.75, 0, 0.5], BOUND = [0.5, 0.6, 0, 0.1]
+
+/** Short hairs from the brow down, down to the dark line where a closed eye meets. Without it a sleeping cat has two holes in its face. */
+const lidFur = () => canvas(1024, 256, (g) => {
+  const W = 1024, H = 256, rand = seeded(4)
+  g.fillStyle = '#8b5a40'; g.fillRect(0, 0, W, H)
+  for (let i = 0; i < 9000; i++) {
+    const x = rand() * W, y = rand() * H - 10
+    g.strokeStyle = ['#55301e', '#b4794f', '#70422a', '#d8a47a'][i % 4]; g.globalAlpha = 0.45; g.lineWidth = 0.7 + rand() * 0.9
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rand() - 0.5) * 6, y + 14 + rand() * 18); g.stroke()
+  }
+  g.globalAlpha = 1
+  const edge = g.createLinearGradient(0, H * 0.72, 0, H)
+  edge.addColorStop(0, 'rgba(24,10,5,0)'); edge.addColorStop(0.6, 'rgba(24,10,5,.55)'); edge.addColorStop(0.72, '#140904'); edge.addColorStop(1, '#140904')
+  g.fillStyle = edge; g.fillRect(0, 0, W, H)
+})
 
 /** The school's cat. There are no clips: paws are put on the ground, and the legs follow. Yaw 0 looks north, like the cars. */
 export class Cat {
@@ -88,19 +104,22 @@ export class Cat {
       if ((m as unknown as SkinnedMesh).isSkinnedMesh) (m as unknown as SkinnedMesh).boundingSphere = new Sphere(new Vector3(0, 0.2, 0), 1.2)
     })
     // Eyelids: the model has none, but a cat that never blinks is not a cat
-    const skull = this.bones.Neck_Top
+    const skull = this.bones.Neck_Top, skin = dress ? cloth(lidFur(), null, 0.85) : new MeshStandardMaterial()
     inner.updateMatrixWorld(true)
     for (const s of [-1, 1]) {
-      const lid = new Mesh(new SphereGeometry(0.0172, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.62), dress ? cloth(null, null, 0.85) : new MeshStandardMaterial()), hinge = new Group()
-      ;(lid.material as MeshStandardMaterial).color.set('#6e3c1f')
-      lid.rotation.x = -1.45
-      hinge.add(lid)
+      const hinge = new Group()
+      // One from above and one from below, a little under it
+      for (const r of [0.0171, 0.0169]) {
+        const lid = new Mesh(new SphereGeometry(r, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.47), skin)
+        if (r < 0.017) lid.rotation.z = Math.PI
+        hinge.add(lid)
+        this.lids.push(lid)
+      }
       hinge.position.set(s * 0.0202, 0.3052, -0.2628)
       hinge.rotation.set(0, -s * 0.42, s * 0.1)
       this.object.add(hinge)
       hinge.updateMatrixWorld(true)
       skull.attach(hinge)
-      this.lids.push(lid)
     }
     this.object.add(inner)
     this.object.scale.setScalar(scale)
@@ -115,6 +134,8 @@ export class Cat {
     this.clock += dt
     const t = this.clock, slow = Math.abs(this.speed) / scale
     for (const n of KEYS) now[n] += (want[n] - now[n]) * k
+    // Lids that were held go on from where they are, or they would shut once more
+    if (this.lid >= 0) now.lids = this.lid
     for (const [bone, r, p] of this.rest) { bone.quaternion.copy(r); bone.position.copy(p) }
     object.position.set(this.x, this.y, this.z)
     object.rotation.set(this.tilt, this.yaw, 0, 'YXZ')
@@ -196,7 +217,7 @@ export class Cat {
       side(n, now.wrap * (i ? 0.95 : 0.8) + lash * Math.sin(t * (this.pose === 'crouch' ? 5 : 2.2) - i * 0.9) * (0.4 + i * 0.3))
     })
 
-    this.blink(this.lid >= 0 ? this.lid : Math.max(now.lids, Math.sin(t * 0.9) > 0.995 ? 1 : 0))
+    this.blink(this.lid >= 0 ? this.lid : Math.max(now.lids, smooth((Math.sin(t * 0.9) - 0.985) / 0.012)))
   }
   private leapNeck() { return this.leap * 0.15 }
 
@@ -219,5 +240,5 @@ export class Cat {
     ball.getWorldPosition(d)
     aim(ball, toe, e.copy(d).addScaledVector(AHEAD, Math.cos(tip) * this.scale * 0.04).addScaledVector(UP, Math.sin(tip) * this.scale * 0.04 - this.scale * 0.004))
   }
-  private blink(k: number) { for (const l of this.lids) { l.rotation.x = 0.9 - k * 1.9; l.visible = k > 0.02 } }
+  private blink(k: number) { this.lids.forEach((l, i) => { l.rotation.x = i % 2 ? k * 0.68 - 0.78 : 0.45 - k * 0.79; l.visible = k > 0.02 }) }
 }

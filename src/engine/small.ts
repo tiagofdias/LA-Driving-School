@@ -460,11 +460,12 @@ export class Small extends Adventure {
     cat.eye.set(d.pose.x, this.y + 0.6, d.pose.z)
     cat.watch = ease((t - 0.9) / 0.7)
     if (t > 1.1 && this.told < 2.5) { this.told = 2.5; this.cry = 'purr' }
-    if (t > 2.2) { cat.pose = t < 2.9 ? 'crouch' : 'stand'; cat.lid = -1 }
+    if (t > 2.2) { cat.pose = t < 2.9 ? 'crouch' : 'stand'; cat.lid = 0 }
     if (t > 3.3 && this.told < 2.7) { this.told = 2.7; this.cry = 'meow' }
     if (t < WAKE) return
     this.go('floor')
     this.holds = false
+    cat.lid = -1
     this.lastSeen = 0
     this.cool = 2.6
     this.safe = 2

@@ -203,17 +203,17 @@ function createMoon() {
     b.at(O.x + x, h, O.z + z, -0.4); b.rod(0, 0, 0, 0.05, 4.2, '#d9dce0'); b.box(0, 2.1, 2.9, 4.15, -0.02, 0.02, '#ffb400', { rough: 0.8 }); b.home()
   }
   still.add(b.mesh())
-  const { globe, ready } = earth(), far = galaxy()
-  group.add(still, globe, far.group)
+  const { globe, ready } = earth(), deep = galaxy()
+  group.add(still, globe, deep.far)
   const start: Pose = { x: O.x, z: O.z, yaw: 0 }
   const era: Era = {
     id: 'moon', year: 1969, look: 8, group, still,
     ground: [{ x0: O.x - 620, x1: O.x + 200, z0: O.z - 450, z1: O.z + 150 }],
     box: { x0: O.x - 640, x1: O.x + 220, z0: O.z - 470, z1: O.z + 170, top: 40 },
     start, stop: start, solids: [], close: [],
-    update(_dt, time, _car, _speed, eye) { globe.position.copy(EARTH).add(eye); far.update(time, eye) },
+    update(_dt, _time, _car, _speed, eye) { globe.position.copy(EARTH).add(eye); deep.follow(eye) },
   }
-  return { era, ready: Promise.all([ready, far.ready]) }
+  return { era, ready: Promise.all([ready, deep.ready]) }
 }
 
 /** A driving exam with a sixth of the weight. The rocket stands behind LA Customs. */

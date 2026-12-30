@@ -1,16 +1,16 @@
 /**
- * The galaxy over the Moon exam: public/models/galaxy.bin and public/textures/galaxy.webp.
+ * The galaxy over the Moon exam: public/textures/galaxy.webp.
  *
  *   npm run galaxy -- <need_some_space.glb>
  *
  * Source: "Need some space?" by Loïc Norgeot, CC BY 4.0,
  * https://sketchfab.com/3d-models/need-some-space-d6521362b37b48e3a82bce4911409303
  *
- * The model is 50,000 stars, each a place and a color. They are laid flat, with the core in the middle and an edge at 1.
- * The file has all places first (3 x int16, 32767 is 1.25), then all colors (3 x uint8).
- * The picture is the light of all the stars too small to see: the same stars seen from above, blurred. Its edge is 1.25.
+ * The model is 50,000 stars, each a place and a color. The galaxy stands so far away that nobody can tell one from the
+ * other, so this is a picture of all of them from above, blurred. The core is in the middle, and the edge of the picture
+ * is at 1.25 times the size of the galaxy.
  */
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import sharp from 'sharp'
 
 const EDGE = 1.25, RADIUS = 150, SIZE = 1024
@@ -30,10 +30,6 @@ const stars = places.map((p, i) => {
   return { at, color: tint.map((t, k) => Math.max(0, Math.min(1, t * (1 + (colors[i][k] / mean[k] - 1) * 1.6)))) }
 }).filter(({ at }) => at.every((v) => Math.abs(v) < EDGE) && Math.hypot(...at) < EDGE)
 
-const out = Buffer.alloc(stars.length * 9)
-stars.forEach(({ at, color }, i) => { for (let k = 0; k < 3; k++) { out.writeInt16LE(Math.round((at[k] / EDGE) * 32767), i * 6 + k * 2); out[stars.length * 6 + i * 3 + k] = Math.round(color[k] * 255) } })
-await writeFile('public/models/galaxy.bin', out)
-
 const light = new Float32Array(SIZE * SIZE * 3)
 /** Spreads the light of all stars over a few pixels. Three box blurs in a row look like a soft one. */
 const spread = (r, power) => {
@@ -49,4 +45,4 @@ const spread = (r, power) => {
 spread(5, 0.5); spread(14, 1); spread(40, 1.2)
 const picture = Buffer.from(light.map((v) => 255 * Math.sqrt(1 - Math.exp(-v * 1.1))))
 const { size } = await sharp(picture, { raw: { width: SIZE, height: SIZE, channels: 3 } }).webp({ quality: 82, effort: 6, smartSubsample: true }).toFile('public/textures/galaxy.webp')
-console.log(stars.length, 'stars', out.length, 'bytes, picture', size)
+console.log(stars.length, 'stars', size, 'bytes')

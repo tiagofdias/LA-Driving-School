@@ -1,76 +1,44 @@
-import { AdditiveBlending, DoubleSide, Group, Mesh, PlaneGeometry, Quaternion, ShaderMaterial, Vector3, type AnimationClip, type Mesh as Shape, type MeshStandardMaterial, type Object3D } from 'three'
+import { AdditiveBlending, DoubleSide, Group, Mesh, PlaneGeometry, ShaderMaterial, Vector3, type Mesh as Shape, type MeshStandardMaterial, type Object3D } from 'three'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { Adventure, Air, ease, type Host, type Now } from './adventure'
+import { Arms, type Waters } from './arms'
 import { gltf, type Assets } from './assets'
 import { Blast } from './blast'
 import { Boat } from './boat'
 import { Builder, canvas, fitText, printed, seeded } from './build'
-import { bed, bend, createRiver, DEEP, down, FROM, GATE, HEAD, O, PIERS, REACH, rim, rough, START, surface, tide, toRiver, toWorld, WEIRS } from './channel'
+import { bed, createRiver, DEEP, down, FROM, GATE, HEAD, O, PIERS, REACH, rim, rough, START, surface, tide, toRiver, toWorld, WEIRS } from './channel'
 import type { Era } from './era'
+import { Gator } from './gator'
 import { cloth } from './materials'
 import type { Drive, Pose } from './physics'
 import type { Shot } from './quake'
 import { Creature } from './sea'
 import { COMMON, END, shared } from './shared'
+import { touch } from './sunken'
 import { Drops } from './water'
 
 /** The tunnel at the east end of 6th Street. */
 const MOUTH = { x: 174.55, z: -400 }
-/** Seconds: out of the tunnel, until the water is there, the change into a boat, and how the prawn turns up. */
-const ARRIVE = 4.2, RUSH = 4.6, CHANGE = 3.6, RISE = 5.2
+/** Seconds: out of the tunnel, until the water is there, the change into a boat, how the alligator turns up, and how it gives up. */
+const ARRIVE = 4.2, RUSH = 4.6, CHANGE = 3.6, RISE = 5.6, LAST = 5
 /** Metres per second. */
 const TIDE = 34
-/** The river gets wide and calm before the last wall. The prawn stands there. */
-const ARENA = 1158, NEST = 1274, SIZE = 3
+/** The river gets wide and calm before the last wall. The alligator lives there. */
+const ARENA = 1158, NEST = 1282
+/** What one hit takes from it: a torpedo anywhere, on the head, or down its throat, and the laser in a second. */
+const BITE = { back: 0.02, head: 0.03, mouth: 0.13 }, BURN = 0.02
 /** Where a boat starts again once it has sunk. */
 const POINTS = [150, 600, 1120]
 
-type Phase = 'in' | 'arrive' | 'dry' | 'rush' | 'change' | 'ride' | 'rise' | 'boss' | 'won' | 'sunk' | 'out'
-type Mood = 'wait' | 'aim' | 'down' | 'stuck' | 'free' | 'hurt'
+type Phase = 'in' | 'arrive' | 'dry' | 'rush' | 'change' | 'ride' | 'rise' | 'boss' | 'last' | 'won' | 'sunk' | 'out'
+/** It swims about, dives, takes aim, leaps, lies there with its mouth open, throws things with its tail, or has just been hurt. */
+type Mood = 'prowl' | 'dive' | 'aim' | 'leap' | 'gape' | 'fling' | 'hurt'
 interface Fish { c: Creature; on: boolean; x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; roll: number; wet: boolean }
 interface Junk { body: Object3D; s: number; u: number; home: [number, number]; r: number; free: boolean; at: Vector3; v: Vector3; spin: Vector3 }
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
 const near = (a: number, b: number, k: number, dt: number) => b + (a - b) * Math.exp(-k * dt)
 const turnTo = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a))
-const q = new Quaternion(), qq = new Quaternion(), v = new Vector3(), w = new Vector3()
-
-/* --------------------------------------------------------------- the prawn */
-
-/** The giant river prawn. It looks up the river, and each long arm can point wherever it has to. */
-class Prawn {
-  readonly c: Creature
-  private readonly arms: { base: Object3D; tip: Object3D }[]
-  /** Where each arm wants to point, and how much it does so instead of swaying along with the body. */
-  readonly aim = [{ at: new Vector3(), k: 0 }, { at: new Vector3(), k: 0 }]
-  readonly shoulders = [new Vector3(), new Vector3()]
-  readonly tips = [new Vector3(), new Vector3()]
-  /** The middle of the head. */
-  readonly face = new Vector3()
-  private readonly head: Object3D
-  constructor(body: Object3D, clip: AnimationClip | undefined) {
-    this.c = new Creature(body, clip, 13, 0)
-    const bone = (n: string) => { let f: Object3D | null = null; body.traverse((o) => { if (!f && (o.name === n || o.name.replace(/[._]/g, '') === n.replace(/[._]/g, ''))) f = o }); return f! as Object3D }
-    this.arms = [['Bone.039_044', 'Bone.047_end_099'], ['Bone.038_038', 'Bone.046_end_098']].map(([a, b]) => ({ base: bone(a), tip: bone(b) }))
-    this.head = bone('Bone.019_021')
-  }
-  settle() {
-    const o = this.c.object
-    o.updateMatrixWorld(true)
-    this.arms.forEach(({ base, tip }, i) => {
-      const { at, k } = this.aim[i]
-      if (k > 0.001) {
-        const from = base.getWorldPosition(this.shoulders[i]), was = tip.getWorldPosition(v).sub(from).normalize(), to = w.copy(at).sub(from).normalize()
-        q.identity().slerp(qq.setFromUnitVectors(was, to), k)
-        const mine = base.getWorldQuaternion(new Quaternion()).premultiply(q), over = base.parent!.getWorldQuaternion(new Quaternion()).invert()
-        base.quaternion.copy(over.multiply(mine))
-        base.updateMatrixWorld(true)
-      }
-      base.getWorldPosition(this.shoulders[i]); tip.getWorldPosition(this.tips[i])
-    })
-    this.head.getWorldPosition(this.face)
-    this.c.settle()
-  }
-}
+const v = new Vector3(), w = new Vector3(), hot = new Vector3()
 
 /* ------------------------------------------------------- things in the river */
 
@@ -125,9 +93,9 @@ function mouth() {
   return g
 }
 
-/** A red strip on the water, where the next claw comes down. */
+/** A red strip on the water, where it is about to leap. */
 const warning = () => new ShaderMaterial({
-  uniforms: { ...shared, uPower: { value: 0 } }, transparent: true, depthWrite: false, depthTest: false, side: DoubleSide, blending: AdditiveBlending,
+  uniforms: { ...shared, uPower: { value: 0 } }, transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending,
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `${COMMON} varying vec2 vUv; uniform float uPower; void main() { float x = abs(vUv.x - 0.5) * 2.0, edge = smoothstep(0.8, 0.94, x) * step(x, 0.99) + 0.28, dash = 0.6 + 0.4 * step(0.5, fract(vUv.y * 9.0 - uTime * 2.6)); gl_FragColor = vec4(vec3(1.0, 0.13, 0.05) * edge * dash * uPower * smoothstep(0.0, 0.12, vUv.y), 1.0); ${END} }`,
 })
@@ -150,7 +118,10 @@ export class River extends Adventure {
   private readonly mouth = mouth()
   private readonly fish: Fish[] = []
   private readonly carp: Creature[] = []
-  private prawn?: Prawn
+  private gator?: Gator
+  private readonly arms = new Arms(this.spray, this.mist)
+  /** What the alligator throws. */
+  private readonly flung: { body: Object3D; on: boolean; t: number; due: number; v: Vector3; spin: Vector3; hot: number }[] = []
   private readonly things: Junk[] = []
   private readonly rand = seeded(6)
   private time = 0
@@ -172,14 +143,21 @@ export class River extends Adventure {
   private slow = 0
   private readonly air = new Air(12, (x, z) => { const r = toRiver(x, z); return surface(r.s, r.u, this.time, this.front.value) - 0.24 })
   /** The fight. */
-  private foe = 3
-  private mood: Mood = 'wait'
+  private foe = 1
+  private mood: Mood = 'prowl'
   private moodT = 0
-  private arm = 0
-  private ps = NEST
-  private pu = 0
-  private low = 0
+  private round = 0
+  /** Where its neck is and how it moves, where it leaps from and to, and on which side of the boat it stays. */
+  private readonly spot = new Vector3()
+  private readonly pull = new Vector3()
+  private readonly from = new Vector3()
   private readonly target = new Vector3()
+  private side = 1
+  private weave = 0
+  private bitten = false
+  private burnt = 0
+  /** Where the camera looks during the fight. */
+  private gazing = 0
   /** Handed to the rest of the game: the wheels lie flat, and how loud the water is. */
   override fold = 0
   override roar = 0
@@ -187,7 +165,8 @@ export class River extends Adventure {
   constructor(private readonly assets: Assets, private readonly show: (thing: Object3D) => Promise<void>, private readonly paint: () => string) {
     super()
     this.mark.renderOrder = 9
-    this.fleet.add(this.boat.group, this.mark, this.spray.points, this.mist.mesh)
+    this.boat.group.add(this.arms.mount)
+    this.fleet.add(this.boat.group, this.arms.loose, this.mark, this.spray.points, this.mist.mesh)
     this.group.add(this.mouth, this.fleet)
     this.reset()
   }
@@ -201,16 +180,16 @@ export class River extends Adventure {
     this.asked = true
     void (async () => {
       const era = this.era = await createRiver(this.assets)
-      const { scene, animations } = await gltf.loadAsync(`${import.meta.env.BASE_URL}models/river.glb`), world = new Group()
-      scene.traverse((o) => { const m = o as Shape; if (!m.isMesh) return; const from = m.material as MeshStandardMaterial; m.material = cloth(from.map, from.normalMap, 0.32); m.castShadow = m.receiveShadow = true })
+      const [{ scene, animations }, beast] = await Promise.all(['river', 'gator'].map((f) => gltf.loadAsync(`${import.meta.env.BASE_URL}models/${f}.glb`))), world = new Group()
+      for (const part of [scene, beast.scene]) part.traverse((o) => { const m = o as Shape; if (!m.isMesh) return; const from = m.material as MeshStandardMaterial; m.material = cloth(from.map, from.normalMap, 0.32); m.castShadow = m.receiveShadow = true })
       const make = (kind: string, reach: number, i: number) => new Creature(clone(scene.getObjectByName(kind)!), animations.find((a) => a.name === kind), reach, (i * 0.37) % 1)
       for (let i = 0; i < 8; i++) { const c = make(i % 2 ? 'cutthroat' : 'rainbow', 0.9, i); this.fish.push({ c, on: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, t: 0, roll: 0, wet: false }); world.add(c.object) }
       for (let i = 0; i < 6; i++) { const c = make('carp', 1, i); this.carp.push(c); world.add(c.object) }
-      this.prawn = new Prawn(scene.getObjectByName('prawn')!, animations.find((a) => a.name === 'prawn'))
-      this.prawn.c.object.scale.setScalar(SIZE)
-      world.add(this.prawn.c.object)
+      this.gator = new Gator(beast.scene.getObjectByName('gator')!)
+      world.add(this.gator.object)
       const kinds = junk(), places: [number, number, number][] = [[268, -5, 0], [300, 6, 1], [322, -1, 2], [385, 3, 0], [402, -8, 3], [470, 7, 1], [492, -4, 0], [530, 2, 2], [566, -9, 0], [598, 8, 3], [676, -6, 1], [704, 4, 0], [735, -2, 2], [812, 6, 0], [836, -7, 1], [862, 1, 3], [948, -5, 2], [982, 7, 0], [1020, -1, 1], [1052, 6, 0], [1080, -7, 2], [1116, 2, 3]]
       for (const [s, u, k] of places) { const body = clone(kinds[k]); world.add(body); this.things.push({ body, s, u, home: [s, u], r: [0.75, 1.2, 1.1, 0.7][k], free: false, at: new Vector3(), v: new Vector3(), spin: new Vector3() }) }
+      for (const k of [0, 1, 3, 1, 0, 3]) { const body = clone(kinds[k]); body.scale.setScalar(1.5); body.visible = false; world.add(body); this.flung.push({ body, on: false, t: 0, due: 0, v: new Vector3(), spin: new Vector3(), hot: 0 }) }
       era.group.add(world)
       this.animals(0, null)
       await this.show(era.group)
@@ -227,7 +206,7 @@ export class River extends Adventure {
     this.phase = 'in'
     this.t = this.sank = this.jumps = this.told = this.guestAt = this.point = 0
     this.hull = 1
-    this.foe = 3
+    this.foe = 1
     this.honked = false
     this.own = this.holds = true
     this.boat.color(this.paint())
@@ -237,7 +216,7 @@ export class River extends Adventure {
   override heard() { if (this.phase === 'dry') this.honked = true }
 
   private go(phase: Phase) { this.phase = phase; this.t = 0 }
-  private get up() { return this.phase === 'ride' || this.phase === 'rise' || this.phase === 'boss' || this.phase === 'won' || this.phase === 'sunk' || this.phase === 'change' }
+  private get up() { return this.phase === 'ride' || this.phase === 'rise' || this.phase === 'boss' || this.phase === 'last' || this.phase === 'won' || this.phase === 'sunk' || this.phase === 'change' }
 
   update(dt: number, now: Now, host: Host) {
     this.t += dt
@@ -289,6 +268,7 @@ export class River extends Adventure {
       case 'rush': return this.rush(dt, host)
       case 'change': return this.change(dt, host)
       case 'rise': return this.rise(dt, host)
+      case 'last': return this.last(dt, host)
       case 'sunk':
         this.y -= dt * 0.9
         this.roll += dt * 0.35
@@ -299,7 +279,8 @@ export class River extends Adventure {
           this.sank++
           this.hull = 1
           this.safe = 3
-          this.foe = 3
+          this.foe = 1
+          this.arms.clear()
           for (const j of this.things) { j.free = false; [j.s, j.u] = j.home }
           d.place({ ...at, yaw: down(s) })
           this.vx = -Math.sin(down(s)) * 9
@@ -364,6 +345,7 @@ export class River extends Adventure {
     this.roll = 0.2 * Math.sin(t * 2.4) * (1 - k)
     this.fold = ease(t / 0.8)
     this.boat.set(clamp((t - 0.35) / 2.75, 0, 1))
+    this.arms.show(clamp((t - 2.7) / 0.9, 0, 1))
     if (this.boat.out.value > 0.3 && this.boat.out.value < 0.98) host.shake(0.1)
     const speed = 3 + 11 * ease((t - 1.6) / 2)
     this.vz = -Math.cos(down(r.s)) * speed
@@ -374,6 +356,7 @@ export class River extends Adventure {
     if (t > 2.7 && this.told < 1) { this.told = 1; host.bang(7); host.shake(0.7); this.burst(d, 60) }
     if (t < CHANGE) return
     this.pace = 1
+    this.armed = true
     this.go('ride')
     this.holds = false
     this.hop = 2.5
@@ -382,8 +365,7 @@ export class River extends Adventure {
     this.air.y = this.y
     this.air.pitch = this.pitch
     host.film(false)
-    host.tell('Autobahn? No. Aquabahn.', 'Your car is a boat now. That was in the owner’s manual, on page 812.', 7)
-    host.hint('Ride the river to the last tunnel. Steer clear of the bridges')
+    host.tell('Autobahn? No. Aquabahn.', 'Your car is a boat now. That was in the owner’s manual, on page 812. So were the torpedoes.', 7)
   }
 
   /** The hull goes where the car goes. */
@@ -417,7 +399,8 @@ export class River extends Adventure {
     this.go('sunk')
     host.hint(null)
     host.film(true)
-    host.tell('Glug', 'Boats do not like concrete either.', 4)
+    host.tell('Glug', this.point === 2 ? 'The alligator says you were delicious.' : 'Boats do not like concrete either.', 4)
+    this.arms.clear()
   }
 
   /** The ride and the fight: throttle, rudder, and a river that has plans of its own. */
@@ -427,14 +410,14 @@ export class River extends Adventure {
     const A = rough(r.s), current = this.phase === 'won' ? 5 : arena ? 1.2 : 7.5 + 4.5 * Math.min(1, A) + (WEIRS.some((o) => Math.abs(r.s - o.s) < 16) ? 4 : 0)
     // Rudder
     const steer = (now.left ? 1 : 0) - (now.right ? 1 : 0), fast = Math.hypot(this.vx, this.vz)
-    this.turn = near(this.turn, flying ? this.turn * 0.4 : steer * (now.hand ? 2.1 : 1.35), steer ? 3.4 : 5, dt)
+    this.turn = near(this.turn, flying ? this.turn * 0.4 : steer * (now.brake ? 2.1 : arena ? 1.6 : 1.35), steer ? 3.4 : 5, dt)
     let yaw = p.yaw + this.turn * dt
     if (!arena) { const off = turnTo(way, yaw); yaw += (steer ? 0 : -off * Math.min(1, dt * 0.9)) - (Math.abs(off) > 1 ? (off - Math.sign(off)) * Math.min(1, dt * 6) : 0) }
     const fx = -Math.sin(yaw), fz = -Math.cos(yaw), wx = -Math.sin(way) * current, wz = -Math.cos(way) * current
     let go = (this.vx - wx) * fx + (this.vz - wz) * fz, side = (this.vx - wx) * -fz + (this.vz - wz) * fx
     if (!flying) {
-      go += ((now.gas ? 14 : now.brake ? -9 : 0) - go * (now.hand ? 1.6 : 0.8)) * dt
-      side = near(side, 0, now.hand ? 0.9 : 2.3, dt)
+      go += ((now.gas ? 14 : now.brake ? -9 : 0) - go * 0.8) * dt
+      side = near(side, 0, now.brake ? 1.2 : 2.3, dt)
       this.vx = wx + fx * go - fz * side
       this.vz = wz + fz * go + fx * side
     }
@@ -455,6 +438,7 @@ export class River extends Adventure {
     if (!flying && fast > 5) { this.hop += dt * Math.min(46, fast * 1.7) * (0.6 + 0.6 * Math.min(1, A)); while (this.hop > 1) { this.hop--; this.burst(d, 1, 0.35 + fast * 0.012) } }
     this.place(d)
     this.meet(at, dt, host)
+    this.shoot(dt, now, host, at)
 
     if (this.phase === 'ride') {
       POINTS.forEach((s, i) => { if (at.s > s) this.point = i })
@@ -463,14 +447,14 @@ export class River extends Adventure {
       if (this.jumps < 1 && at.s > edge && at.s < edge + 14 && air.time > 0.1) { this.jumps = 1; this.slow = 0.75; for (const e of [-1, 1, 0]) this.leap(d, e || 1, 0.5 + (e + 1) * 0.12, 3.4 + e * 1.2) }
       this.slow = Math.max(0, this.slow - dt)
       this.pace = near(this.pace, this.slow > 0 ? 0.4 : 1, 14, dt)
-      const line = at.s < 255 ? 'Ride the river to the last tunnel. Steer clear of the bridges' : at.s > WEIRS[0].s - 90 && at.s < WEIRS[0].s ? 'A weir. Keep the bow straight' : at.s > 548 && at.s < 640 ? 'Left or right of the railway bridge' : at.s > WEIRS[1].s - 80 && at.s < WEIRS[1].s ? 'A bigger weir. Full throttle' : at.s > 815 && at.s < 905 ? 'Three pillars ahead' : `${Math.max(0, Math.round((HEAD - at.s) * 1.0936 / 10) * 10)} yards to the last tunnel`
+      const line = at.s < 345 ? (touch() ? 'Clear the way with torpedoes and the laser' : 'Clear the way: Space for torpedoes, hold F for the laser') : at.s > WEIRS[0].s - 90 && at.s < WEIRS[0].s ? 'A weir. Keep the bow straight' : at.s > 548 && at.s < 640 ? 'Left or right of the railway bridge' : at.s > WEIRS[1].s - 80 && at.s < WEIRS[1].s ? 'A bigger weir. Full throttle' : at.s > 815 && at.s < 905 ? 'Three pillars ahead' : `${Math.max(0, Math.round((HEAD - at.s) * 1.0936 / 10) * 10)} yards to the last tunnel`
       host.hint(line)
-      host.fight({ me: this.hull, names: ['Hull', ''] })
+      host.fight({ me: this.hull, names: ['Hull', ''], arms: this.rack })
       if (at.s > ARENA) {
         this.pace = 1
         this.go('rise')
-        this.ps = NEST
-        this.pu = 0
+        this.gator?.place(this.at(NEST + 6, 7, -0.5, this.spot), down(NEST) + Math.PI)
+        this.arms.clear()
         host.hint(null)
         host.fight(null)
         host.film(true)
@@ -482,6 +466,7 @@ export class River extends Adventure {
         host.hint(null)
         host.fight(null)
         this.boat.set(1)
+        this.arms.clear()
         tide.uBoat.value.x = 0
         host.travel(null, { x: MOUTH.x + 4, z: MOUTH.z - 3.6, yaw: Math.PI / 2 })
         this.front.value = -999
@@ -494,7 +479,7 @@ export class River extends Adventure {
     }
   }
 
-  /** Banks, bridges, whatever floats, and the prawn. */
+  /** Banks, bridges, whatever floats, and the alligator. */
   private collide(x: number, z: number, host: Host): [number, number] {
     const r = toRiver(x, z), way = down(r.s), ax = -Math.sin(way), az = -Math.cos(way), lx = -az, lz = ax
     let along = this.vx * ax + this.vz * az, across = this.vx * lx + this.vz * lz
@@ -522,112 +507,287 @@ export class River extends Adventure {
       this.hurt(host, 0.09)
       along *= 0.8
     }
-    if (this.phase === 'boss' && this.prawn) {
-      const ds = this.ps + 2 - r.s, du = r.u - this.pu, far = Math.hypot(ds, du)
-      if (far < 11.5) {
-        const nx = -ds / far, nu = du / far, into = -(along * nx + across * nu)
-        r.s = this.ps + 2 + nx * 11.5
-        r.u = this.pu + nu * 11.5
-        if (into > 0) {
-          if (into > 6 && this.mood === 'stuck') this.strike(host, into)
-          else if (into > 5) { this.hurt(host, 0.07); host.hint('Its shell is too hard. Wait until a claw is stuck') }
-          along += nx * into * 1.9
-          across += nu * into * 1.9
-        }
-      }
-    }
     this.vx = ax * along + lx * across
     this.vz = az * along + lz * across
     const at = toWorld(r.s, r.u)
+    if (this.phase === 'boss' && this.gator) for (const [i, o] of [this.gator.mouth, ...this.gator.back].entries()) {
+      const dx = at.x - o.x, dz = at.z - o.z, l = Math.hypot(dx, dz) || 1, room = i > 6 ? 2 : 3
+      if (l > room || Math.abs(o.y - this.y) > 2.6) continue
+      const into = -(this.vx * dx + this.vz * dz) / l
+      at.x += (dx / l) * (room - l); at.z += (dz / l) * (room - l)
+      if (into > 0) { this.vx += (dx / l) * into * 1.5; this.vz += (dz / l) * into * 1.5 }
+      if (into > 6) this.hurt(host, 0.05)
+    }
     return [at.x, at.z]
   }
 
-  /* ----------------------------------------------------------- the prawn */
+  /* ------------------------------------------------------- the alligator */
 
-  private rise(dt: number, host: Host) {
-    const { t } = this, d = host.drive, p = d.pose, r = toRiver(p.x, p.z)
-    // The boat drifts on, and stops well before it
-    const slow = Math.exp(-dt * 1.1)
+  private at(s: number, u: number, over: number, out = new Vector3()) { const o = toWorld(s, u); return out.set(o.x, this.top(o.x, o.z) + over, o.z) }
+  private top(x: number, z: number) { const r = toRiver(x, z); return surface(r.s, r.u, this.time, this.front.value) }
+  private get rack() { return { ready: this.arms.ready, heat: Math.round(this.arms.heat * 40) / 40, jammed: this.arms.jammed } }
+  private churn(v: Vector3, n: number, big: number) { for (let i = 0; i < n; i++) this.splash(v.x + (this.rand() - 0.5) * 5, this.top(v.x, v.z), v.z + (this.rand() - 0.5) * 5, 6, big) }
+
+  /** Torpedoes and laser, and what they find on the way. */
+  private shoot(dt: number, now: Now, host: Host, at: { s: number; u: number }) {
+    const { arms, gator } = this, d = host.drive, p = d.pose, boss = this.phase === 'boss' && !!gator
+    this.boat.group.updateMatrixWorld(true)
+    // Whatever flies towards the boat comes first, then the head of the beast. On the way there, whatever floats ahead
+    let lock: Vector3 | null = null, goal: Vector3 | null = null, prey: Junk | null = null
+    const thrown = boss ? this.flung.filter((f) => f.on && f.t > 0.12).sort((a, b) => b.t - a.t)[0] : undefined
+    if (boss) {
+      if (gator.brow.y > this.top(gator.brow.x, gator.brow.z) - 0.6) { lock = hot.copy(gator.brow); goal = gator.gape > 0.5 ? gator.mouth : gator.back[1] }
+      if (thrown) lock = hot.copy(thrown.body.position)
+    } else {
+      let best = 62
+      for (const j of this.things) { const ahead = j.s - at.s; if (!j.free && ahead > 3 && ahead < best && Math.abs(j.u - at.u) < 5 + ahead * 0.5 && Math.abs(turnTo(p.yaw, Math.atan2(-(j.body.position.x - p.x), -(j.body.position.z - p.z)))) < 0.75) { best = ahead; prey = j } }
+      if (prey) { goal = prey.body.position; lock = hot.copy(goal); lock.y += 0.5 }
+    }
+    const waters: Waters = {
+      lock, goal, level: (x, z) => this.top(x, z),
+      hit: (o) => {
+        const r = toRiver(o.x, o.z)
+        if (boss) { const where = gator.touch(o); if (where) { this.wound(host, BITE[where], where); return true } }
+        const j = this.things.find((k) => !k.free && Math.hypot(k.s - r.s, k.u - r.u) < k.r + 0.9)
+        if (j) { this.wreck(j); host.shake(0.25); host.bang(5); return true }
+        if (Math.abs(r.u) > REACH + 1.5 || r.s > HEAD - 1 || PIERS.some((q) => Math.abs(r.s - q.s) < q.long && Math.abs(r.u - q.u) < q.half + 0.2)) { host.bang(4); return true }
+        return false
+      },
+    }
+    arms.update(dt, { ...d.pose, vx: this.vx, vz: this.vz }, now.hand, now.fire, waters)
+    if (arms.fired) this.cry = 'whoosh'
+    this.hum = near(this.hum, now.fire && !arms.jammed ? 0.72 : 0, 18, dt)
+    this.burnt = arms.burning ? this.burnt + dt : 0
+    if (!arms.burning) return
+    if (thrown) { thrown.hot += dt; if (thrown.hot > 0.16) { thrown.on = thrown.body.visible = false; const o = thrown.body.position; this.mist.boom(o.x, o.z, 4, o.y - 1); this.spray.add(o.x, o.y, o.z, 0, 3, 0, 0.4, 0.8); host.bang(4); this.burnt = 0 } }
+    else if (boss) this.wound(host, BURN * dt, 'burn')
+    else if (prey && this.burnt > 0.35) { this.wreck(prey); host.bang(4); this.burnt = 0 }
+  }
+  private wreck(j: Junk) {
+    j.free = true
+    j.v.set((this.rand() - 0.5) * 9, 11 + this.rand() * 4, -6 - this.rand() * 5)
+    j.spin.set(this.rand() * 12 - 6, this.rand() * 9 - 4, this.rand() * 12 - 6)
+    const o = j.body.position
+    this.mist.boom(o.x, o.z, 4.5, o.y)
+    this.splash(o.x, o.y + 0.3, o.z, 24, 1.8)
+  }
+  private wound(host: Host, much: number, where: 'back' | 'head' | 'mouth' | 'burn') {
+    if (this.phase !== 'boss') return
+    this.foe = Math.max(0, this.foe - much)
+    if (where !== 'burn') { host.bang(where === 'mouth' ? 9 : 6); host.shake(where === 'mouth' ? 0.9 : 0.35) }
+    if (where === 'mouth') { this.set('hurt'); this.cry = 'growl'; host.hint(this.foe > 0.5 ? 'Right down its throat' : 'It has had almost enough') }
+    if (this.foe > 0) return
+    this.go('last')
+    this.told = 2
+    host.hint(null)
+    host.fight(null)
+    host.film(true)
+    this.arms.clear()
+    this.arms.show(1)
+    // Face to face, in the middle of the river
+    const r = toRiver(host.drive.pose.x, host.drive.pose.z), s = clamp(r.s + this.side * 24, ARENA + 10, HEAD - 16)
+    this.gator!.place(this.at(s, 0, 0, this.spot), Math.atan2(-(host.drive.pose.x - this.spot.x), -(host.drive.pose.z - this.spot.z)))
+    for (const f of this.flung) f.on = f.body.visible = false
+  }
+
+  /** The boat only floats while the film is on. */
+  private drift(dt: number, d: Drive, yaw: number) {
+    const slow = Math.exp(-dt * 1.1), p = d.pose, r = toRiver(p.x, p.z)
     this.vx *= slow
     this.vz *= slow
-    d.pose = { x: p.x + this.vx * dt, z: p.z + this.vz * dt, yaw: p.yaw + turnTo(p.yaw, 0) * Math.min(1, dt * 2) }
+    d.pose = { x: p.x + this.vx * dt, z: p.z + this.vz * dt, yaw: p.yaw + turnTo(p.yaw, yaw) * Math.min(1, dt * 2) }
     d.speed = Math.hypot(this.vx, this.vz)
     this.y = near(this.y, surface(r.s, r.u, this.time, this.front.value) - 0.24, 6, dt)
     this.pitch = near(this.pitch, 0, 4, dt)
     this.roll = near(this.roll, 0, 4, dt)
     this.place(d)
-    this.low = 13 * (1 - ease((t - 0.7) / 2.4))
-    if (t > 0.4 && t < 3.2) { host.shake(0.18); for (let i = 0; i < 5; i++) { const at = toWorld(this.ps + 6 - this.rand() * 26, (this.rand() - 0.5) * 16); this.splash(at.x, bed(this.ps) + DEEP, at.z, 2, 2.2) } }
-    if (t > 2.9 && this.told < 2) { this.told = 2; host.bang(8); host.shake(0.8) }
-    const raise = ease((t - 2.3) / 0.7) * (1 - ease((t - 4.3) / 0.7))
-    this.prawn?.aim.forEach((a, i) => { a.k = raise; a.at.set(O.x + bend(this.ps) + (i ? 13 : -13), 34, -this.ps + 14) })
+    return r
+  }
+  /** Two eyes come up the river. The rest takes a moment. */
+  private rise(dt: number, host: Host) {
+    const { t, spot } = this, g = this.gator, d = host.drive, r = this.drift(dt, d, 0)
+    if (!g) return
+    const near0 = r.s + 17, k = ease(t / 3.1), up = ease((t - 2.55) / 0.75) * (1 - ease((t - 4.35) / 0.35)), under = ease((t - 1.9) / 0.35) * (1 - ease((t - 2.5) / 0.3))
+    this.at(NEST + 6 + (near0 - NEST - 6) * k, 7 * (1 - k) + r.u * k, -0.45 * (1 - up) - 2.6 * under + 4.6 * up, spot)
+    g.gape = ease((t - 2.75) / 0.4) * (1 - ease((t - 4.4) / 0.25))
+    g.nod = 0.35 * up
+    g.look = 0.16 * Math.sin(t * 9) * up
+    g.roll = 0.1 * Math.sin(t * 7) * up
+    g.wave = 1 - up * 0.6
+    g.go(spot, this.top(spot.x, spot.z) - 0.35, dt)
+    g.update(dt, 8 + up * 14)
+    if (t < 2.4) this.splash(g.snout.x, this.top(g.snout.x, g.snout.z), g.snout.z, 1, 0.5)
+    if (t > 2.6 && t < 3.3) { this.churn(g.back[1], 3, 2.4); host.shake(0.4) }
+    if (t > 2.65 && this.told < 2) { this.told = 2; host.bang(9); host.shake(1); this.cry = 'growl' }
+    if (t > 4.6 && this.told < 2.5) { this.told = 2.5; host.bang(8); host.shake(0.9); this.churn(g.mouth, 9, 2.6); this.vz += 7 }
     if (t < RISE) return
     this.go('boss')
-    this.mood = 'wait'
-    this.moodT = 0
+    this.set('prowl')
+    this.side = 1
+    this.weave = 0
+    this.round = 0
+    this.pull.set(0, 0, 0)
+    this.gazing = d.pose.yaw
     host.film(false)
-    host.tell('Macrobrachium rosenbergii', 'The giant river prawn. A foot long, says the book. The book was printed before the flood.', 8)
-    host.hint('Stay out of the red strip, then ram it while its claw is stuck')
+    host.tell('Alligator mississippiensis', 'Reggie the alligator hid in an LA lake for almost two years. This is the relative nobody talks about.', 8)
   }
   private set(m: Mood) { this.mood = m; this.moodT = 0 }
-  private strike(host: Host, into: number) {
-    this.foe--
-    this.set('hurt')
-    host.bang(9)
-    host.shake(1)
-    const f = this.prawn!.face
-    this.splash(f.x, bed(this.ps) + DEEP, f.z, 60, 2.6)
-    for (let i = 0; i < 8; i++) this.mist.puff(f.x, f.y - 2, f.z + 3, [(this.rand() - 0.5) * 9, 3 + this.rand() * 4, 4 + this.rand() * 4], 2.4, 0.9, 0)
-    if (this.foe > 0) { host.hint(this.foe === 2 ? 'That hurt. Twice more' : 'Once more'); return }
-    this.go('won')
-    host.hint('Full throttle, into the tunnel')
-    host.fight(null)
-    host.tell('Shellfish behavior', `It knows when it is beaten. ${into > 15 ? 'And at that speed it is lucky not to be a cocktail.' : 'Prawns flee backwards, and fast.'}`, 7)
-  }
+
   private fight(dt: number, host: Host) {
-    const prawn = this.prawn!, d = host.drive, r = toRiver(d.pose.x, d.pose.z), quick = 1 + (3 - this.foe) * 0.22, level = bed(this.ps) + DEEP
-    this.moodT += dt * (this.mood === 'stuck' || this.mood === 'hurt' ? 1 : quick)
-    const { moodT: m, mood } = this, mark = this.mark.material as ShaderMaterial, a = prawn.aim[this.arm], other = prawn.aim[1 - this.arm]
-    host.fight({ me: this.hull, foe: this.foe / 3, names: ['Hull', 'Prawn'] })
-    // It keeps the boat where its claws are
-    if (mood === 'wait' || mood === 'free') { this.ps = near(this.ps, clamp(r.s + 31, NEST - 44, NEST), 0.9, dt); this.pu = near(this.pu, clamp(r.u * 0.7, -8, 8), 0.8, dt) }
-    other.k = near(other.k, 0.9, 5, dt)
-    other.at.set(O.x + bend(this.ps) + this.pu + (this.arm ? -15 : 15) + 1.5 * Math.sin(this.time * 1.3), level + 30, -this.ps + 4 + 2 * Math.sin(this.time))
-    const shoulder = prawn.shoulders[this.arm], raised = w.set(shoulder.x + (this.arm ? 5 : -5), shoulder.y + 20, shoulder.z + 7)
+    const g = this.gator!, d = host.drive, p = d.pose, r = toRiver(p.x, p.z), rage = this.foe < 0.5 ? 1.22 : 1, { spot, pull } = this, mark = this.mark.material as ShaderMaterial
+    this.moodT += dt * rage
+    const { moodT: m, mood } = this, keys = !touch()
+    host.fight({ me: this.hull, foe: this.foe, names: ['Hull', 'Alligator'], arms: this.rack })
+    if (r.s > NEST - 22) this.side = -1; else if (r.s < ARENA + 34) this.side = 1
+    let gape = 0, look = 0, nod = 0, roll = 0, wave = 1, swipe = 0, level = -0.35, speed = Math.hypot(pull.x, pull.z)
     mark.uniforms.uPower.value = 0
-    if (mood === 'wait') { a.at.copy(raised); a.k = near(a.k, 0.8, 4, dt); if (m > 0.9) { this.arm = r.u - this.pu > 0 ? 1 : 0; this.set('aim') } }
-    else if (mood === 'aim') {
-      const along = Math.min(1, m / 1.05)
-      if (along < 0.72) {
-        // It aims where the boat is going to be
-        const lead = 0.45, tx = d.pose.x + this.vx * lead - shoulder.x, tz = d.pose.z + this.vz * lead - shoulder.z, l = Math.hypot(tx, tz) || 1, reach = 27
-        this.target.set(shoulder.x + (tx / l) * reach, level - 0.6, shoulder.z + Math.max(0.25, tz / l) * reach)
+    const swim = (s: number, u: number, over: number, quick: number) => {
+      const goal = this.at(clamp(s, ARENA - 8, HEAD - 9), clamp(u, -14, 14), 0, w), x = goal.x - spot.x, z = goal.z - spot.z, l = Math.hypot(x, z) || 1, want = Math.min(quick, l * 1.3)
+      pull.x = near(pull.x, (x / l) * want, 2.4, dt); pull.z = near(pull.z, (z / l) * want, 2.4, dt)
+      spot.x += pull.x * dt; spot.z += pull.z * dt
+      spot.y = near(spot.y, this.top(spot.x, spot.z) + over, 3.4, dt)
+      speed = Math.hypot(pull.x, pull.z)
+    }
+    if (mood === 'prowl' || mood === 'fling') {
+      this.weave += dt * 0.62 * rage
+      swim(r.s + this.side * (24 + 6 * Math.sin(this.weave * 2)), 12.5 * Math.sin(this.weave), 0.1, 17)
+      look = clamp(g.toward(p.x, p.z) * 0.3, -0.3, 0.3)
+      if (mood === 'prowl') {
+        gape = 0.18 * Math.max(0, Math.sin(m * 2.1))
+        if (m > 0.6) host.hint(keys ? 'Space for torpedoes, hold F for the laser' : 'Fire torpedoes and the laser')
+        if (m > 4.4) { this.set(this.round++ % 2 ? 'fling' : 'dive'); if (this.mood === 'fling') this.flung.forEach((f, i) => { f.due = i < (rage > 1 ? 5 : 3) ? 0.85 + i * 0.42 : 99; f.on = false }) }
+      } else {
+        // The tail winds up, and off it goes
+        swipe = m < 0.75 ? -ease(m / 0.7) : -1 + 2 * ease((m - 0.75) / 0.22) - ease((m - 1.3) / 0.8)
+        wave = 0.3
+        host.hint(keys ? 'Incoming. Hold F, the laser takes them out of the air' : 'Incoming. Hold the laser')
+        this.flung.forEach((f) => { if (m > f.due && f.due < 99) { f.due = 99; this.hurl(f, d); host.bang(3) } })
+        if (m > 4.3) this.set('prowl')
       }
-      a.at.copy(raised)
-      a.k = near(a.k, 1, 7, dt)
-      mark.uniforms.uPower.value = along < 0.72 ? 0.55 : 1.3
-      if (m > 1.35) this.set('down')
-    } else if (mood === 'down') {
-      a.at.lerpVectors(raised, this.target, ease(m / 0.2))
-      a.k = 1
-      mark.uniforms.uPower.value = 1.3
-      if (m > 0.2) {
-        this.set('stuck')
-        host.bang(7)
-        host.shake(0.8)
-        const bx = this.target.x - shoulder.x, bz = this.target.z - shoulder.z, L = Math.hypot(bx, bz), k = clamp(((d.pose.x - shoulder.x) * bx + (d.pose.z - shoulder.z) * bz) / (L * L), 0.1, 1.06), off = Math.hypot(shoulder.x + bx * k - d.pose.x, shoulder.z + bz * k - d.pose.z)
-        for (let i = 0; i < 9; i++) this.splash(shoulder.x + bx * (0.3 + i * 0.08), level + 0.2, shoulder.z + bz * (0.3 + i * 0.08), 7, 2)
-        if (off < 2.9) { this.hurt(host, 0.27); const e = Math.sign((d.pose.x - shoulder.x) * bz - (d.pose.z - shoulder.z) * bx) || 1; this.vx += (e * bz * 9) / L; this.vz -= (e * bx * 9) / L }
-        else host.hint('The claw is stuck. Ram it now')
+    } else if (mood === 'dive') {
+      level = -5
+      swim(r.s + this.side * 27, r.u * 0.4, -5.2, 13)
+      nod = -0.3 * (1 - ease(m / 1.2))
+      if (m > 1.5) {
+        this.set('aim')
+        this.bitten = false
+        this.at(clamp(r.s + this.side * 27, ARENA - 8, HEAD - 9), clamp(r.u * 0.4, -11, 11), -5.2, this.from)
+        g.place(spot.copy(this.from), Math.atan2(-(p.x - spot.x), -(p.z - spot.z)))
+        host.hint('Get out of the red strip')
       }
-    } else if (mood === 'stuck') {
-      a.at.copy(this.target); a.at.x += Math.sin(m * 23) * 0.25
-      a.k = 1
-      if (m > 3.4) { this.set('free'); host.hint('Stay out of the red strip') }
-    } else if (mood === 'free') { a.k = near(a.k, 0.8, 3, dt); a.at.copy(raised); if (m > 0.9) this.set('wait') }
-    else { a.k = near(a.k, 0.9, 6, dt); a.at.copy(raised); this.ps = near(this.ps, Math.min(NEST, this.ps + 9), 1.6, dt); if (m > 1.5) this.set('wait') }
+    } else if (mood === 'aim') {
+      level = -5
+      if (m < 0.75) { const lead = 0.75, x = p.x + this.vx * lead - spot.x, z = p.z + this.vz * lead - spot.z, l = Math.hypot(x, z) || 1, long = clamp(l + 5, 24, 36); this.target.set(spot.x + (x / l) * long, 0, spot.z + (z / l) * long) }
+      mark.uniforms.uPower.value = m < 0.75 ? 0.4 : 0.9
+      // The water boils where it waits
+      this.splash(spot.x + (this.rand() - 0.5) * 4, this.top(spot.x, spot.z), spot.z + (this.rand() - 0.5) * 4, 2, 1.1)
+      if (m > 1.2) { this.set('leap'); g.place(spot, Math.atan2(-(this.target.x - spot.x), -(this.target.z - spot.z))); this.cry = 'growl'; host.bang(7) }
+    } else if (mood === 'leap') {
+      const k = clamp(m / 1.15, 0, 1), was = v.copy(spot)
+      spot.set(this.from.x + (this.target.x - this.from.x) * k, 0, this.from.z + (this.target.z - this.from.z) * k)
+      spot.y = this.top(spot.x, spot.z) - 5.2 * (1 - ease(k / 0.26)) + 3.6 * Math.sin(clamp((k - 0.08) / 0.86, 0, 1) * Math.PI)
+      pull.set((spot.x - was.x) / Math.max(dt, 1e-3), 0, (spot.z - was.z) / Math.max(dt, 1e-3))
+      gape = ease(k / 0.2) * (1 - 0.5 * ease((k - 0.8) / 0.2))
+      nod = 0.2 * (1 - k)
+      wave = 0.5
+      level = -0.5
+      speed = 22
+      mark.uniforms.uPower.value = 0.9 * (1 - k)
+      if (k < 0.45) this.churn(g.back[1], 2, 2.2)
+      host.shake(0.25)
+      if (!this.bitten && Math.min(Math.hypot(g.mouth.x - p.x, g.mouth.z - p.z), Math.hypot(spot.x - p.x, spot.z - p.z)) < 3.4) {
+        this.bitten = true
+        this.hurt(host, 0.24)
+        const x = this.target.x - this.from.x, z = this.target.z - this.from.z, l = Math.hypot(x, z) || 1, e = Math.sign((p.x - this.from.x) * z - (p.z - this.from.z) * x) || 1
+        this.vx += (e * z * 11) / l; this.vz -= (e * x * 11) / l
+        if (this.phase !== 'boss') return
+      }
+      if (k >= 1) { this.set('gape'); pull.multiplyScalar(0.25); host.bang(8); host.shake(0.8); this.churn(g.mouth, 8, 2.4); host.hint(this.bitten ? 'Now its mouth is open. Torpedo' : 'It missed, and its mouth is open. Torpedo') }
+    } else if (mood === 'gape') {
+      pull.multiplyScalar(Math.exp(-dt * 1.6))
+      const off = g.toward(p.x, p.z)
+      spot.x += (pull.x - Math.sin(g.yaw + clamp(off, -1.2, 1.2)) * 2.4) * dt; spot.z += (pull.z - Math.cos(g.yaw + clamp(off, -1.2, 1.2)) * 2.4) * dt
+      spot.y = near(spot.y, this.top(spot.x, spot.z) + 0.75, 5, dt)
+      look = clamp(off, -1, 1)
+      gape = Math.min(1, m * 2.4 + 0.5) * (0.94 + 0.06 * Math.sin(m * 17))
+      nod = 0.12
+      wave = 0.5
+      if (m > 3.6) this.set('prowl')
+    } else {
+      // Thrashing about
+      const k = Math.sin(clamp(m / 1.5, 0, 1) * Math.PI)
+      pull.multiplyScalar(Math.exp(-dt * 2))
+      spot.x += pull.x * dt; spot.z += pull.z * dt
+      spot.y = near(spot.y, this.top(spot.x, spot.z) + 1.4 * k, 6, dt)
+      roll = 0.9 * k * Math.sin(m * 11)
+      look = 0.5 * k * Math.sin(m * 14)
+      nod = 0.5 * k
+      gape = 0.35 * k
+      swipe = 0.5 * k * Math.sin(m * 9)
+      if (this.rand() < dt * 30) this.churn(g.back[Math.floor(this.rand() * 8)], 1, 1.9)
+      if (m < 0.8) { const o = g.mouth; this.mist.puff(o.x, o.y + 0.4, o.z, [(this.rand() - 0.5) * 3, 3 + this.rand() * 3, (this.rand() - 0.5) * 3], 1.6, 0.9, 0.25) }
+      if (m > 1.6) this.set('prowl')
+    }
+    g.gape = near(g.gape, gape, mood === 'leap' ? 20 : 9, dt)
+    g.look = near(g.look, look, 5, dt)
+    g.nod = near(g.nod, nod, 6, dt)
+    g.roll = near(g.roll, roll, 12, dt)
+    g.wave = near(g.wave, wave, 4, dt)
+    g.swipe = near(g.swipe, swipe, 20, dt)
+    g.go(spot, this.top(spot.x, spot.z) + level, dt)
+    g.update(dt, speed)
+    if (level > -1 && speed > 4 && this.rand() < 0.5) for (const o of [g.snout, g.back[2], g.back[8]]) this.splash(o.x, this.top(o.x, o.z), o.z, 1, 0.55 + speed * 0.03)
+    // The strip on the water
     this.mark.visible = mark.uniforms.uPower.value > 0
-    if (this.mark.visible) { const bx = this.target.x - shoulder.x, bz = this.target.z - shoulder.z; this.mark.position.set(shoulder.x, level + 0.35, shoulder.z); this.mark.rotation.y = Math.atan2(-bx, -bz); this.mark.scale.set(1, 1, Math.hypot(bx, bz) + 2) }
+    if (this.mark.visible) { const x = this.target.x - this.from.x, z = this.target.z - this.from.z; this.mark.position.set(this.from.x, bed(r.s) + DEEP + 0.4, this.from.z); this.mark.rotation.y = Math.atan2(-x, -z); this.mark.scale.set(1.35, 1, Math.hypot(x, z) + 4) }
+    // What it has thrown
+    for (const f of this.flung) {
+      if (!f.on) continue
+      const o = f.body
+      f.t += dt
+      f.v.y -= 9.8 * dt
+      o.position.addScaledVector(f.v, dt)
+      o.rotation.x += f.spin.x * dt; o.rotation.y += f.spin.y * dt; o.rotation.z += f.spin.z * dt
+      if (o.position.distanceTo(v.set(p.x, this.y + 0.8, p.z)) < 2.9) { f.on = o.visible = false; this.hurt(host, 0.1); this.mist.boom(o.position.x, o.position.z, 3, o.position.y - 1); if (this.phase !== 'boss') return }
+      else if (f.v.y < 0 && o.position.y < this.top(o.position.x, o.position.z)) { f.on = o.visible = false; this.splash(o.position.x, o.position.y + 0.3, o.position.z, 26, 2) }
+    }
+    const to = Math.atan2(-(g.back[1].x - p.x), -(g.back[1].z - p.z))
+    this.gazing += turnTo(this.gazing, to) * Math.min(1, dt * 2)
+  }
+  /** One thing out of the river, from its tail to where the boat will be. */
+  private hurl(f: (typeof this.flung)[number], d: Drive) {
+    const tail = this.gator!.back[8], T = 1.9 + this.rand() * 0.4, x = d.pose.x + this.vx * T * 0.9 + (this.rand() - 0.5) * 3, z = d.pose.z + this.vz * T * 0.9 + (this.rand() - 0.5) * 3
+    f.on = f.body.visible = true
+    f.t = f.hot = 0
+    f.body.position.set(tail.x, this.top(tail.x, tail.z) + 0.5, tail.z)
+    f.v.set((x - tail.x) / T, 4.9 * T, (z - tail.z) / T)
+    f.spin.set(this.rand() * 7 - 3.5, this.rand() * 5, this.rand() * 7 - 3.5)
+    this.splash(tail.x, f.body.position.y, tail.z, 26, 2.4)
+  }
+
+  /** The last one went down whole. */
+  private last(dt: number, host: Host) {
+    const { t, spot } = this, g = this.gator!, d = host.drive, burp = ease((t - 1.75) / 0.25) * (1 - ease((t - 2.7) / 0.4)), gulp = Math.sin(clamp((t - 0.9) / 0.5, 0, 1) * Math.PI), away = ease((t - 3.5) / 1.4)
+    this.drift(dt, d, Math.atan2(-(spot.x - d.pose.x), -(spot.z - d.pose.z)))
+    spot.y = this.top(spot.x, spot.z) + 0.3 + 0.5 * gulp - 5.8 * away
+    g.gape = Math.max(0.8 * (1 - ease((t - 0.35) / 0.2)), 0.85 * burp)
+    g.nod = 0.3 * burp + 0.25 * gulp - 0.25 * away
+    g.look = 0.35 * Math.sin(t * 2.2) * (t > 2.9 ? 1 : 0.2)
+    g.roll = 0.12 * gulp * Math.sin(t * 30)
+    g.wave = 0.4
+    g.swipe = 0
+    g.go(spot, this.top(spot.x, spot.z) - 0.35 - 5 * away, dt)
+    g.update(dt, 3)
+    if (t > 0.95 && this.told < 3) { this.told = 3; host.bang(5); host.shake(0.7); this.churn(g.back[2], 7, 1.7) }
+    if (t > 1.8 && this.told < 4) { this.told = 4; this.cry = 'growl' }
+    if (burp > 0.3) for (let i = 0; i < 2; i++) { const o = g.mouth, a = g.yaw + g.look; this.mist.puff(o.x, o.y + 0.7, o.z, [-Math.sin(a) * (5 + this.rand() * 4) + (this.rand() - 0.5) * 2, 0.8 + this.rand() * 2, -Math.cos(a) * (5 + this.rand() * 4) + (this.rand() - 0.5) * 2], 1.3, 1.1, this.rand() < 0.25 ? 0.6 : 0.2) }
+    if (t < LAST) return
+    this.go('won')
+    this.vx = this.vz = 0
+    this.air.start(d.pose)
+    host.film(false)
+    host.hint('Full throttle, into the tunnel')
+    host.tell('See you later', 'It ate a torpedo, burped, and went home. Its little cousin Reggie has a pool at the LA Zoo.', 8)
   }
 
   /* --------------------------------------------------------- the animals */
@@ -709,19 +869,12 @@ export class River extends Adventure {
       o.position.set(at.x, y - 0.22, at.z)
       o.rotation.set(0.25 * Math.sin(this.time * 1.7 + j.s), j.s + 0.3 * Math.sin(this.time * 0.6 + j.s), 0.3 * Math.sin(this.time * 1.3 + j.u) + 0.3, 'YXZ')
     }
-    const { prawn } = this
-    if (!prawn) return
-    const o = prawn.c.object, show = this.phase === 'rise' || this.phase === 'boss' || (this.phase === 'won' && this.t < 4)
-    o.visible = show
-    if (!show) { this.mark.visible = false; return }
-    let s = this.ps, tip = 0
-    if (this.phase === 'won') { const k = Math.max(0, this.t - 0.5); s += 5 * k + 13 * k * k; tip = 0.25 * ease(this.t); this.low = 4.5 * ease(this.t / 1.6); prawn.aim.forEach((a) => { a.k = Math.max(0, a.k - dt * 2) }); if (this.t < 3) { const at = toWorld(s - 8, 0); this.splash(at.x, bed(s) + DEEP, at.z, 5, 2.4) } }
-    const at = toWorld(s, this.phase === 'won' ? this.pu * Math.max(0, 1 - this.t) : this.pu), hurt = this.mood === 'hurt' && this.phase === 'boss' ? Math.sin(Math.min(1, this.moodT / 1.2) * Math.PI) : 0
-    o.position.set(at.x, bed(s) - this.low + hurt * 1.6 - 1.4, at.z)
-    // It faces whoever comes down the river
-    o.rotation.set(0.1 + hurt * 0.3 - tip, Math.PI + (p && this.phase === 'boss' ? clamp(Math.atan2(p.x - at.x, p.z - at.z), -0.35, 0.35) + 0.42 * Math.sin(this.time * 0.6) : 0.5 * Math.cos(this.t * 0.9)), hurt * 0.12 * Math.sin(this.moodT * 20), 'YXZ')
-    prawn.c.mixer.update(dt * (this.phase === 'won' ? 5 : 1.6))
-    prawn.settle()
+    const { gator } = this
+    if (!gator) return
+    const here = this.phase === 'rise' || this.phase === 'boss' || this.phase === 'last'
+    gator.object.visible = here
+    if (this.phase !== 'boss') this.mark.visible = false
+    if (!here) for (const f of this.flung) f.on = f.body.visible = false
   }
 
   /* ------------------------------------------------------- home again */
@@ -735,6 +888,7 @@ export class River extends Adventure {
     this.y = 0.5 * (1 - ease((t - 1.3) / 0.9))
     this.fold = 1 - ease((t - 1.1) / 0.8)
     this.boat.set(1 - k)
+    this.arms.show(clamp(1 - k * 2.5, 0, 1))
     this.place(d)
     tide.uBoat.value.x = 0
     this.due += dt * (t < 1.6 ? 170 : 0)
@@ -764,15 +918,18 @@ export class River extends Adventure {
       }
       case 'change': { const k = ease(t / CHANGE), a = Math.PI - 0.75 - k * 2.05, R = 9.4 - Math.sin(k * Math.PI) * 1.7; return { eye: [p.x + Math.sin(p.yaw * (k) + a) * R, this.y + 2.5 - Math.sin(k * Math.PI) * 0.7, p.z + Math.cos(p.yaw * k + a) * R], look: [p.x, this.y + 0.75, p.z], fov: 47 * wide } }
       case 'rise': {
-        const k = ease(t / RISE), y = bed(this.ps) + DEEP
-        if (t < 0.5) return null
-        return { eye: from(this.ps - 34 + k * 5, 11 - k * 8, y + 1.6 + k * 1.2), look: from(this.ps - 3, this.pu, y + 2 + ease((t - 1.2) / 2) * 7), fov: (56 + k * 8) * wide }
+        const y = bed(NEST) + DEEP, g = this.spot
+        // Two eyes in the water, then what belongs to them
+        if (t < 2.5) return { eye: from(r.s + 5, r.u - 5.5, y + 1.5), look: [g.x, y + 0.2, g.z], fov: (30 - t * 2) * wide }
+        const k = ease((t - 2.5) / 3)
+        return { eye: from(r.s + 2 - k * 2, r.u + 8 - k * 3, y + 1.1 + k * 0.8), look: [g.x, y + 3.2, g.z], fov: (62 + k * 6) * wide }
       }
       case 'boss': {
-        // From behind the boat, with the prawn always in the picture
-        const at = toWorld(this.ps, this.pu), dx = at.x - p.x, dz = at.z - p.z, l = Math.hypot(dx, dz) || 1, back = 12.5, y = bed(this.ps) + DEEP
-        return { eye: [p.x - (dx / l) * back, Math.max(this.y, y) + 5.4, p.z - (dz / l) * back], look: [p.x + dx * 0.55, y + 2.6, p.z + dz * 0.55], fov: (tall ? 78 : 60) }
+        // From behind the boat, with the alligator in the picture wherever it swims
+        const a = this.gazing, back = 13, y = bed(r.s) + DEEP
+        return { eye: [p.x + Math.sin(a) * back, Math.max(this.y, y) + 5.6, p.z + Math.cos(a) * back], look: [p.x - Math.sin(a) * 13, y + 1.6, p.z - Math.cos(a) * 13], fov: tall ? 80 : 62 }
       }
+      case 'last': { const g = this.gator!, y = bed(r.s) + DEEP, a = g.yaw, k = ease(t / LAST); return { eye: [g.at.x - Math.sin(a) * (13 - k * 2) + Math.cos(a) * (6 - k * 3), y + 1.9 + k, g.at.z - Math.cos(a) * (13 - k * 2) - Math.sin(a) * (6 - k * 3)], look: [g.mouth.x, y + 1.7, g.mouth.z], fov: 46 * wide } }
       case 'ride': if (this.slow > 0 || this.pace < 0.7) return { eye: from(WEIRS[1].s + 17, r.u > 0 ? r.u - 9.5 : r.u + 9.5, bed(WEIRS[1].s + 14) + DEEP + 1.3), look: [p.x, this.y + 0.9, p.z - 1.5], fov: 52 * wide }; return null
       case 'sunk': return { eye: [p.x + 7, this.y * 0 + bed(r.s) + DEEP + 4, p.z + 8], look: [p.x, bed(r.s) + DEEP, p.z], fov: 50 * wide }
       case 'out': { const k = ease(t / 4.3); return { eye: [MOUTH.x - 21 - k * 3, 1.3 + k * 0.5, MOUTH.z + 1.6 - k], look: [p.x, 1 + 0.5 * (1 - k), p.z], fov: 48 * wide } }
@@ -786,6 +943,8 @@ export class River extends Adventure {
     this.front.value = -999
     tide.uBoat.value.x = 0
     this.boat.set(0)
+    this.arms.show(0)
+    this.arms.clear()
     this.fold = this.roar = this.slow = this.turn = this.vx = this.vz = this.safe = 0
     this.back = 0
     this.guest = null
@@ -793,6 +952,7 @@ export class River extends Adventure {
     this.spray.clear()
     this.mist.clear()
     for (const f of this.fish) f.on = false
+    for (const f of this.flung) f.on = f.body.visible = false
     for (const j of this.things) { j.free = false; [j.s, j.u] = j.home }
   }
 }

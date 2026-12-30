@@ -560,7 +560,7 @@ export class Engine {
   /* ---------------------------------------------------------------- controls */
 
   private readonly onKey = (e: KeyboardEvent) => {
-    const down = e.type === 'keydown', key = KEYS[e.code]
+    const down = e.type === 'keydown', key = KEYS[e.code] ?? (e.code === 'KeyF' && (this.story?.armed || e.type === 'keyup') ? 'run' : undefined)
     if (!down) { if (key) this.held.delete(key); return }
     if (this.reel && !e.repeat && this.ill === null) this.hurry = 4
     if (this.ready && !this.paused && !e.repeat && this.free) this.eggs.key(e.code)
@@ -651,7 +651,7 @@ export class Engine {
     film: (on) => { e.held.clear(); e.orbit.yaw = e.orbit.pitch = 0; if (on) { e.roll(99); e.emit({ prompt: null, view: 'chase', blink: 0, egg: null }) } else { e.reel = 0; e.camYaw = e.drive.pose.yaw; e.blend = 1; e.emit({ film: false }) } },
     tell: (title, text, seconds = 7) => { e.eggLeft = seconds; e.emit({ egg: { title, text } }) },
     hint: (hint) => { if (hint !== e.ui.hint) e.emit({ hint }) },
-    fight: (f) => { const g = e.ui.fight; if (!f || !g ? f !== g : f.me !== g.me || f.foe !== g.foe || f.beam !== g.beam) e.emit({ fight: f }) },
+    fight: (f) => { const g = e.ui.fight; if (!f || !g ? f !== g : f.me !== g.me || f.foe !== g.foe || f.beam !== g.beam || f.arms?.heat !== g.arms?.heat || f.arms?.ready !== g.arms?.ready || f.arms?.jammed !== g.arms?.jammed) e.emit({ fight: f }) },
     fade: (jump) => { const { story } = e; e.behind(() => { if (e.story === story) jump() }, false, true, true) },
     shake: (force) => { e.shake = Math.max(e.shake, force) },
     bang: (force) => { e.hitNow = Math.max(e.hitNow, force) },
@@ -662,7 +662,7 @@ export class Engine {
     over: () => e.endStory(),
   } satisfies Host))(this)
   private narrate(dt: number, hit: Impact | null) {
-    const { held } = this, now: Now = { time: this.time, blink: this.ui.blink, hit, gas: held.has('gas'), brake: held.has('brake'), left: held.has('left'), right: held.has('right'), hand: held.has('hand'), veil: this.ui.veil, timed: !!this.car?.spec.time }
+    const { held } = this, now: Now = { time: this.time, blink: this.ui.blink, hit, gas: held.has('gas'), brake: held.has('brake'), left: held.has('left'), right: held.has('right'), hand: held.has('hand'), fire: held.has('run'), veil: this.ui.veil, timed: !!this.car?.spec.time }
     if (this.story) this.story.update(dt, now, this.host)
     else if (this.free && this.ui.mode === 'drive') for (const s of this.stories) if (s.watch(dt, this.drive, now, this.stage.light.night)) { this.story = s; s.begin(this.host); break }
   }

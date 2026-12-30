@@ -20,7 +20,8 @@ export function Pads({ scene, walking, fighting, afloat, blink, wet }: { scene: 
       {pad('left', walking ? 'Turn left' : fighting ? 'Step left' : 'Steer left', arrow('M15 5l-7 7 7 7'))}
       {pad('right', walking ? 'Turn right' : fighting ? 'Step right' : 'Steer right', arrow('M9 5l7 7-7 7'))}
       {pad('brake', walking ? 'Step back' : fighting ? 'Brace' : wet ? 'Dive' : 'Brake and reverse', walking ? 'Back' : fighting ? 'Brace' : wet ? 'Dive' : 'Brake')}
-      {!walking && pad('hand', fighting ? 'Fire the headlights' : wet ? 'Rise' : 'Handbrake', fighting ? 'Lights' : wet ? 'Rise' : 'Hand')}
+      {afloat && pad('run', 'Fire the laser', 'Laser')}
+      {!walking && pad('hand', fighting ? 'Fire the headlights' : wet ? 'Rise' : afloat ? 'Fire a torpedo' : 'Handbrake', fighting ? 'Lights' : wet ? 'Rise' : afloat ? 'Torpedo' : 'Hand')}
       {pad('gas', walking ? 'Walk' : fighting ? 'Fire the guns' : wet === 'swim' ? 'Swim' : 'Drive', walking ? 'Walk' : fighting ? 'Fire' : wet === 'swim' ? 'Swim' : 'Drive')}
     </div>
   )

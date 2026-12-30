@@ -19,7 +19,7 @@ type Mine = 'stand' | 'brace' | 'hit' | 'beam'
 type Theirs = 'come' | 'wait' | 'slam' | 'fire' | 'shell' | 'dizzy'
 
 /** What the visitor sees of the fight: strength of both, and how full the beam is, 0 to 1. */
-export interface Fight { me: number; foe?: number; beam?: number; /** What the first two bars are called. */ names: [string, string] }
+export interface Fight { me: number; foe?: number; beam?: number; /** What the first two bars are called. */ names: [string, string]; /** The weapons of the boat: torpedoes ready to go, how hot the laser is, and whether it has to cool down. */ arms?: { ready: number; heat: number; jammed: boolean } }
 
 /** Moves one pose towards another. Whatever turns or walks all the time is set directly. */
 function follow<T extends object>(s: T, to: T, k: number, but: (keyof T)[] = []) {

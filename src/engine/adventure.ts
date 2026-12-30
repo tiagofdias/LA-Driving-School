@@ -32,8 +32,8 @@ export interface Host {
   over(): void
 }
 /** Noises that a story can make. */
-export type Cry = 'meow' | 'hiss' | 'purr' | 'chirp' | 'squeak' | 'boing' | 'beep' | 'snap'
-export interface Now { time: number; blink: number; hit: Impact | null; gas: boolean; brake: boolean; left: boolean; right: boolean; hand: boolean; veil: boolean; /** Sits in the time machine. */ timed: boolean }
+export type Cry = 'meow' | 'hiss' | 'purr' | 'chirp' | 'squeak' | 'boing' | 'beep' | 'snap' | 'growl' | 'whoosh'
+export interface Now { time: number; blink: number; hit: Impact | null; gas: boolean; brake: boolean; left: boolean; right: boolean; hand: boolean; /** Holds the trigger of the laser. */ fire: boolean; veil: boolean; /** Sits in the time machine. */ timed: boolean }
 export const ease = (k: number) => { k = Math.min(1, Math.max(0, k)); return k * k * (3 - 2 * k) }
 
 /** A story that takes over the car for a while. One at a time, and never during an exam or a lesson. */
@@ -62,6 +62,8 @@ export abstract class Adventure {
   roar = 0
   /** A sound to play once. Whoever plays it takes it away. */
   cry: Cry | null = null
+  /** The F key is a trigger now. */
+  armed = false
   /** How much further back the camera stays. */
   back = 0
   /** Things in the way, while it is on. */
@@ -84,7 +86,7 @@ export abstract class Adventure {
   abstract update(dt: number, now: Now, host: Host): void
   abstract shot(pose: Pose, tall: boolean): Shot | null
   /** Leaves nothing behind, whenever it ends. */
-  reset() { this.y = this.pitch = this.roll = this.hum = this.rotor = this.gaze = 0; this.pace = this.size = 1; this.holds = this.own = false; this.boxes.length = 0 }
+  reset() { this.y = this.pitch = this.roll = this.hum = this.rotor = this.gaze = 0; this.pace = this.size = 1; this.holds = this.own = this.armed = false; this.boxes.length = 0 }
 }
 
 /** A car that can leave the ground. `ground` is how high the ground is at a place. */

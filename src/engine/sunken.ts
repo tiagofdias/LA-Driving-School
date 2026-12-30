@@ -459,7 +459,7 @@ export class Sunken extends Adventure {
     const spot = (x: number, y: number, z: number) => new Vector3(PLUG.x + x * c, y, PLUG.z + z * c), way = (x: number, y: number, z: number) => new Vector3(x * c, y, z * c).normalize()
 
     // Where the hips are, and how upright the back is
-    const grip = ring(0, RING.y, 0), stand = spot(0, 0.72 + pull * 0.24, 0.7 - pull * 0.05), lean = 1.0 + pull * 0.42, float = ease(out / 0.35)
+    const grip = ring(0, RING.y, 0), stand = spot(0, 0.72 + pull * 0.22, 0.62 - pull * 0.17), lean = 0.95 + pull * 0.25, float = ease(out / 0.35)
     const hip = stand.lerp(new Vector3(grip.x, grip.y - 0.42, grip.z).add(way(0, 0, 1).multiplyScalar(0.5)), float), up = lean + (1.25 - lean) * float
     const s = Math.sin(up), k = Math.cos(up), pose = { x: hip.x, y: hip.y - (0.08 * k + 0.2 * s), z: hip.z - (0.08 * s - 0.2 * k) * c }
     if (!away) {

@@ -104,18 +104,22 @@ export class Cat {
       if ((m as unknown as SkinnedMesh).isSkinnedMesh) (m as unknown as SkinnedMesh).boundingSphere = new Sphere(new Vector3(0, 0.2, 0), 1.2)
     })
     // Eyelids: the model has none, but a cat that never blinks is not a cat
-    const skull = this.bones.Neck_Top, fur = dress ? lidFur() : null
+    const skull = this.bones.Neck_Top, skin = dress ? cloth(lidFur(), null, 0.85) : new MeshStandardMaterial()
     inner.updateMatrixWorld(true)
     for (const s of [-1, 1]) {
-      const lid = new Mesh(new SphereGeometry(0.0171, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.47), dress ? cloth(fur, null, 0.85) : new MeshStandardMaterial()), hinge = new Group()
-      lid.rotation.x = -1.45
-      hinge.add(lid)
+      const hinge = new Group()
+      // One from above and one from below, a little under it
+      for (const r of [0.0171, 0.0169]) {
+        const lid = new Mesh(new SphereGeometry(r, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.47), skin)
+        if (r < 0.017) lid.rotation.z = Math.PI
+        hinge.add(lid)
+        this.lids.push(lid)
+      }
       hinge.position.set(s * 0.0202, 0.3052, -0.2628)
       hinge.rotation.set(0, -s * 0.42, s * 0.1)
       this.object.add(hinge)
       hinge.updateMatrixWorld(true)
       skull.attach(hinge)
-      this.lids.push(lid)
     }
     this.object.add(inner)
     this.object.scale.setScalar(scale)
@@ -236,5 +240,5 @@ export class Cat {
     ball.getWorldPosition(d)
     aim(ball, toe, e.copy(d).addScaledVector(AHEAD, Math.cos(tip) * this.scale * 0.04).addScaledVector(UP, Math.sin(tip) * this.scale * 0.04 - this.scale * 0.004))
   }
-  private blink(k: number) { for (const l of this.lids) { l.rotation.x = 0.45 - k * 1.02; l.visible = k > 0.02 } }
+  private blink(k: number) { this.lids.forEach((l, i) => { l.rotation.x = i % 2 ? k * 0.68 - 0.78 : 0.45 - k * 0.79; l.visible = k > 0.02 }) }
 }

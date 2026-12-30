@@ -118,10 +118,11 @@ export class Gator {
     })
     const head = this.bone('head'), jaw = this.bone('jaw'), open = clamp(this.gape, 0, 1)
     head.rotation.set(this.nod + open * 0.42, this.look, 0, 'YXZ')
-    jaw.rotation.set(-open * 0.62, 0, 0)
+    // It was modeled with its mouth half open
+    jaw.rotation.set(0.42 - open * 0.92, 0, 0)
     LEGS.forEach((name, i) => {
       const s = i % 2 ? 1 : -1, stroke = Math.sin(beat * 1.3 + (i === 0 || i === 3 ? 0 : Math.PI))
-      this.bone(name).rotation.set(0.35 * stroke * this.paddle, s * (0.9 + 0.25 * stroke), 0)
+      this.bone(name).rotation.set(-1.15 + 0.3 * stroke * this.paddle, 0, s * 0.25)
     })
     object.updateMatrixWorld(true)
     this.bone('snout').getWorldPosition(this.snout)

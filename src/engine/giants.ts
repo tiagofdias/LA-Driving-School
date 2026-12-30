@@ -19,7 +19,7 @@ type Mine = 'stand' | 'brace' | 'hit' | 'beam'
 type Theirs = 'come' | 'wait' | 'slam' | 'fire' | 'shell' | 'dizzy'
 
 /** What the visitor sees of the fight: strength of both, and how full the beam is, 0 to 1. */
-export interface Fight { me: number; foe: number; beam: number }
+export interface Fight { me: number; foe?: number; beam?: number; /** What the first two bars are called. */ names: [string, string] }
 
 /** Moves one pose towards another. Whatever turns or walks all the time is set directly. */
 function follow<T extends object>(s: T, to: T, k: number, but: (keyof T)[] = []) {
@@ -323,7 +323,7 @@ export class Giants extends Adventure {
     const hint = this.foe === 'slam' && !this.struck ? `Step to the ${this.aim > 0 ? 'left' : 'right'}!` : this.foe === 'fire' && f < 2.6 ? 'It breathes fire! Step out of the way'
       : this.foe === 'shell' && f < 2.6 ? `It spins! Hold ${brace} to brace` : this.charge >= 1 ? `Headlights charged. Press ${space}` : this.foe === 'dizzy' ? `It is dizzy. Hold ${w} and give it everything` : `Hold ${w} to shoot`
     host.hint(hint)
-    host.fight({ me: this.me, foe: this.them, beam: this.charge })
+    host.fight({ me: this.me, foe: this.them, beam: this.charge, names: ['Your car', 'Turtle'] })
     if (this.them <= 0 && this.act !== 'beam') this.finish('won', host)
     else if (this.me <= 0) this.finish('lost', host)
     return lunge

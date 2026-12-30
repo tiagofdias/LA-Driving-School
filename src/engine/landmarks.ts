@@ -8,7 +8,7 @@ import { world } from './materials'
 
 /* ---------------------------------------------------------------- downtown */
 
-function block(walls: Walls, x: number, z: number, w: number, d: number, y0: number, y1: number, layer: number, tint: number[], id: number) {
+export function block(walls: Walls, x: number, z: number, w: number, d: number, y0: number, y1: number, layer: number, tint: number[], id: number) {
   const c = [[x - w, z + d], [x + w, z + d], [x + w, z - d], [x - w, z - d]], [wide, storeys] = tile(layer)
   c.forEach((a, i) => { const b = c[(i + 1) % 4]; walls.quad(a[0], a[1], b[0], b[1], y0, y1, ((i % 2 ? d : w) * 2) / wide, (y1 - y0) / FLOOR / storeys, layer, tint, id) })
 }

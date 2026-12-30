@@ -118,6 +118,8 @@ vec3 lampLight(vec3 p, vec3 n) {
     neon += mix(vec3(0.1, 0.75, 1.0), vec3(0.45, 0.25, 1.0), smoothstep(0.42, 0.6, hue)) * (0.3 + 0.7 * max(n.x, 0.0)) * low * 0.2 * exp(-max(19.0 - x, 0.0) * 0.05);
     return neon * uNight;
   }
+  // Down in the river the lamps stand far up on both banks
+  if (p.x > 5800.0 && p.x < 6200.0) return vec3(1.0, 0.74, 0.46) * uNight * (0.09 + 0.09 * n.y + 0.13 * abs(n.x) + 0.05 * abs(n.z)) * (0.75 + 0.25 * cos(p.z * 0.1396));
   float dx = p.x - 160.0 * clamp(floor(p.x / 160.0 + 0.5), -1.0, 1.0);
   float dz = p.z - 200.0 * clamp(floor(p.z / 200.0 + 0.5), -3.0, 0.0);
   float near = 0.0;

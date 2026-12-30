@@ -4,9 +4,9 @@ import type { Pose } from './physics'
 
 /** Another time: a world of its own, far away from the city in the same scene. */
 export interface Era {
-  id: 'past' | 'future' | 'moon'
+  id: 'past' | 'future' | 'moon' | 'river'
   year: number
-  /** Which light it has, out of LOOKS. */
+  /** Which light it has, out of LOOKS. -1 leaves it as it is. */
   look: number
   group: Group
   /** Everything in it that never moves, for the big shadow map. */

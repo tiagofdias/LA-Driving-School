@@ -1,7 +1,8 @@
 /**
- * The animals and the diver of sunken Los Angeles.
+ * The animals and the diver of sunken Los Angeles, and those of the LA River.
  *
  *   npm run sea -- <folder with the models>
+ *   npm run river -- <folder with the models>
  *
  * Every body becomes one light mesh with one picture for its color, at most one for its bumps, and one movement.
  * Two of them are scans with more than a million triangles. Those get a new picture, painted from the scan.
@@ -14,9 +15,9 @@ import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer
 import sharp from 'sharp'
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three'
 
-const DIR = process.argv[2]
+const [, , SET, DIR, ONLY] = process.argv
 /** `long` is its length in metres, `was` that in the file, and `mid` its middle there. All of them end up looking north. */
-const BODIES = {
+const BODIES = { sea: {
   whale: { long: 24, was: 1457, mid: [-17, 10, -93], turn: Math.PI, map: 1024, bump: 1024, clip: 'Swimming' },
   orca: { long: 7, was: 882, mid: [-3, 64, -437], turn: Math.PI, map: 1024, bump: 512 },
   shark: { long: 4.6, was: 12.5, mid: [0, 0, 1], turn: 0, keep: 0.7, map: 1024, bump: 512 },
@@ -28,7 +29,12 @@ const BODIES = {
   diver: { long: 2.1, was: 2.06, mid: [0, 0.855, -0.144], turn: Math.PI, map: 1024, bump: 1024 },
   turtle: { long: 1.7, was: 53.8, mid: [0, -0.7, -0.7], turn: 0, scan: 9000, map: 1024, rig: true },
   balloonfish: { long: 0.6, was: 15.5, mid: [0.33, -0.2, -0.13], turn: -Math.PI / 2, scan: 13000, map: 1024, round: 0.75 },
-}
+}, river: {
+  rainbow: { long: 1.5, was: 0.68, mid: [0, 0, 0.047], turn: 0, map: 1024, bump: 512, clip: 'Casual_Swim', skip: /Young/ },
+  cutthroat: { long: 1.3, was: 0.246, mid: [0, 0.007, -0.045], turn: Math.PI, keep: 0.7, map: 1024, bump: 512, rate: 10 },
+  carp: { long: 1.6, was: 0.296, mid: [-0.004, 0.003, 0.002], turn: -Math.PI / 2, keep: 0.16, map: 1024, rate: 10 },
+  prawn: { long: 17, was: 3.4, mid: [2.12, -9.6, -7.17], turn: 0, keep: 0.75, map: 2048, bump: 1024 },
+} }[SET]
 await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready, MeshoptSimplifier.ready])
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder, 'meshopt.decoder': MeshoptDecoder })
 
@@ -148,9 +154,17 @@ function paddle(doc, body, P, acc) {
   }
 }
 
+/** Keeps one key every `step` seconds, and the last one. */
+function thin(sampler, step) {
+  const input = sampler.getInput(), output = sampler.getOutput(), n = input.getCount(), keep = [0], e = []
+  for (let i = 1; i < n; i++) if (i === n - 1 || input.getScalar(i) - input.getScalar(keep.at(-1)) >= step - 1e-4) keep.push(i)
+  const pick = (a) => a.clone().setArray(new Float32Array(keep.flatMap((i) => [...a.getElement(i, e)])))
+  sampler.setInput(pick(input)).setOutput(pick(output))
+}
+
 const all = new Document()
 all.createExtension(EXTTextureWebP).setRequired(true)
-const scene = all.createScene('sea'), only = process.argv[3]?.split(',')
+const scene = all.createScene(SET), only = ONLY?.split(',')
 for (const [id, how] of Object.entries(BODIES)) {
   if (only && !only.includes(id)) continue
   let doc = await io.read(`${DIR}/${id}.glb`)
@@ -160,12 +174,14 @@ for (const [id, how] of Object.entries(BODIES)) {
   for (const n of root.listNodes()) {
     const m = n.getMesh()
     if (!m) continue
-    if (how.skip?.test(n.getName()) || (!how.scan && !n.getSkin() && root.listSkins().length)) { n.setMesh(null); continue }
+    if (how.skip?.test(`${n.getName()} ${m.getName()}`) || (!how.scan && !n.getSkin() && root.listSkins().length)) { n.setMesh(null); continue }
     for (const p of m.listPrimitives()) for (const t of p.listTargets()) p.removeTarget(t)
   }
   for (const m of root.listMeshes()) m.setWeights([])
   const clips = root.listAnimations(), bones = new Set(root.listSkins().flatMap((s) => s.listJoints()))
   clips.forEach((a) => { if (how.clip && a.getName() !== how.clip) a.dispose(); else { a.setName(id); for (const c of a.listChannels()) if (c.getTargetPath() === 'weights' || !bones.has(c.getTargetNode())) c.dispose() } })
+  // Some movements were saved a hundred times a second
+  if (how.rate) for (const a of clips) for (const s of a.listSamplers()) thin(s, 1 / how.rate)
   await doc.transform(metalRough())
   for (const m of root.listMaterials()) {
     const map = m.getBaseColorTexture(), bump = how.bump ? m.getNormalTexture() : null, f = m.getBaseColorFactor()
@@ -179,6 +195,8 @@ for (const [id, how] of Object.entries(BODIES)) {
     }
     for (const i of [m.getBaseColorTextureInfo(), m.getNormalTextureInfo()]) i?.setTexCoord(0)
   }
+  const used = new Set(root.listMaterials().flatMap((m) => [m.getBaseColorTexture(), m.getNormalTexture()]))
+  for (const t of root.listTextures()) if (!used.has(t)) t.dispose()
   let count = 0
   for (const m of root.listMeshes()) {
     for (const p of m.listPrimitives()) {
@@ -204,6 +222,6 @@ await all.transform(unpartition(), reorder({ encoder: MeshoptEncoder }))
 all.createExtension(KHRMeshQuantization).setRequired(true)
 for (const m of all.getRoot().listMeshes()) for (const p of m.listPrimitives()) { const n = p.getAttribute('NORMAL'); if (n?.getArray() instanceof Float32Array) n.setArray(Int8Array.from(n.getArray(), (x) => Math.round(x * 127))).setNormalized(true) }
 all.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE })
-const bin = await io.writeBinary(all), to = only ? `${DIR}/out.glb` : 'public/models/sea.glb'
+const bin = await io.writeBinary(all), to = only ? `${DIR}/out.glb` : `public/models/${SET}.glb`
 writeFileSync(to, bin)
 console.log(to, (bin.length / 1e3).toFixed(0), 'kB')

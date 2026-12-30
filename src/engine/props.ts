@@ -9,6 +9,8 @@ export type PropName =
   | 'phone' | 'utility' | 'cabinet' | 'trash' | 'aircon'
   // The Old West
   | 'bucket' | 'rocker' | 'bench' | 'lantern' | 'rock' | 'boulder' | 'stone' | 'bush' | 'scrub' | 'grass' | 'rooibos' | 'log'
+  // Among the dinosaurs
+  | 'mossy' | 'slab' | 'crag' | 'rubble' | 'trunk'
 
 interface Spot { at: Matrix4; x: number; z: number; room: number }
 interface Kind { meshes: InstancedMesh[]; own: Matrix4[]; spots: Spot[] }

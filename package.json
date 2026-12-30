@@ -19,6 +19,8 @@
     "river": "node scripts/build-sea.mjs river",
     "gator": "node scripts/build-gator.mjs",
     "palace": "node --max-old-space-size=4500 scripts/build-palace.mjs",
+    "dinos": "node scripts/build-dinos.mjs",
+    "jungle": "python3 scripts/build-jungle.py",
     "giants": "node scripts/build-giants.mjs",
     "dog": "node scripts/build-dog.mjs",
     "cat": "node scripts/build-cat.mjs",

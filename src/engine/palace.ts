@@ -11,7 +11,7 @@ export type RoomId = 'stables' | 'armoury' | 'smoking_room' | 'billiards_room' |
 type V3 = [number, number, number]
 /** A red beam from one point to another. `swing` moves it: along which axis, how far, how fast, and where it starts. */
 export interface Beam { a: V3; b: V3; swing?: [axis: 0 | 1 | 2, far: number, speed: number, start: number] }
-/** Somebody with a flashlight: where they walk, how long they stop there, or where they sit and sleep. */
+/** Somebody with a flashlight: where they walk, how long they stop there (or how late they come, once the alarm is on), or where they sit and sleep. */
 export interface Post { way: P2[]; wait?: number; doze?: number }
 export interface Plan {
   id: RoomId
@@ -26,10 +26,10 @@ const across = (z: number, x0: number, x1: number, y: number, swing?: Beam['swin
 const post = (x: number, z: number, swing?: Beam['swing']): Beam => ({ a: [x, 0.02, z], b: [x, 3.4, z], swing })
 /** All places in metres from the middle of the room, with north up, like the city. */
 export const PLANS: Plan[] = [
-  { id: 'stables', enter: { x: 0.35, z: -1.55, yaw: Math.PI }, exit: { x: 3.62, z: -0.15, r: 0.55 }, guards: [{ way: [[3.4, 1.7], [-0.7, 0.75]], wait: 2.4 }], beams: [], hint: 'Stay out of the flashlight. The way on is the door with light under it' },
-  { id: 'armoury', enter: { x: -1.7, z: 3, yaw: 0 }, exit: { x: 2.65, z: -0.35, r: 0.6 }, guards: [{ way: [[1.9, -1.9], [-1.9, -1.9], [-1.9, 1.5], [1.7, 1.5]], wait: 0.9 }], beams: [], hint: 'Follow behind the guard. Those who crouch are harder to see' },
+  { id: 'stables', enter: { x: 0.35, z: -1.55, yaw: Math.PI }, exit: { x: 3.62, z: -0.15, r: 0.55 }, guards: [{ way: [[1.6, 0.2], [-3.4, 1.6]], wait: 2.2 }], beams: [], hint: 'Stay out of the flashlight. The way on is the door with light under it' },
+  { id: 'armoury', enter: { x: -1.7, z: 3, yaw: 0 }, exit: { x: 2.65, z: -0.35, r: 0.6 }, guards: [{ way: [[1.7, 1.5], [1.9, -1.9], [-1.9, -1.9], [-1.9, 1.5]], wait: 0.9 }], beams: [], hint: 'Follow behind the guard. Those who crouch are harder to see' },
   { id: 'smoking_room', enter: { x: -1.7, z: 1.5, yaw: -Math.PI / 2 }, exit: { x: -0.25, z: -2.45, r: 0.5 }, guards: [{ way: [[0.68, -2.3]], doze: 2.6 }], beams: [], hint: 'He sleeps next to the door. Crouch, or he hears your steps' },
-  { id: 'billiards_room', enter: { x: 0, z: 3.3, yaw: 0 }, exit: { x: -0.75, z: -3.45, r: 0.55 }, guards: [{ way: [[-1.2, -2.9], [-1.2, 1.7]], wait: 1.6 }, { way: [[1.25, 1.3], [1.25, -2.7]], wait: 1.6 }], beams: [], hint: 'Two of them now. Crouch behind the billiard table' },
+  { id: 'billiards_room', enter: { x: 0, z: 3.3, yaw: 0 }, exit: { x: -0.75, z: -3.45, r: 0.55 }, guards: [{ way: [[-1.2, 1.2], [-1.2, -2.4], [1.25, -2.4], [1.25, 1.2]], wait: 1 }, { way: [[1.25, -2.4], [1.25, 1.2], [-1.2, 1.2], [-1.2, -2.4]], wait: 1 }], beams: [], hint: 'Two of them now. Stay low, with the billiard table between you' },
   {
     id: 'great_drawing_room', enter: { x: -1.4, z: 4.75, yaw: 0 }, exit: { x: -1.45, z: -4.65, r: 0.6 }, guards: [],
     beams: [across(2.7, -2.7, 3, 1.28), post(-1.5, 1.3, [0, 1.1, 0.95, 0]), post(0.9, 1.3, [0, 1.1, 0.95, 0.5]), across(-0.5, -2.7, 3, 1.18, [2, 0.75, 0.8, 1]), post(-1.9, -2.4, [0, 0.75, 1.15, 0]), post(-0.3, -2.4, [0, 0.75, 1.15, 0]), across(-3.5, -2.6, 0.3, 1.25)],
@@ -40,8 +40,8 @@ export const PLANS: Plan[] = [
     beams: [across(1.4, 0.75, 3.7, 1.22), post(1.9, 0.35, [0, 1, 0.95, 0]), post(1.9, -3.2, [0, 1, 0.95, 0.5]), across(-4.1, 0.75, 3.5, 1.22)],
     hint: 'There she is: the lady with the book, on the right',
   },
-  { id: 'dining_room', enter: { x: -1.75, z: 3.9, yaw: 0 }, exit: { x: -1.8, z: -3.55, r: 0.6 }, guards: [{ way: [[-1.5, -2.6]] }, { way: [[-1.7, 4]] }], beams: [], hint: 'Run! Around the table, to the door on the other side' },
-  { id: 'morning_room', enter: { x: -2.45, z: -0.1, yaw: -Math.PI / 2 }, exit: { x: 1.45, z: 0.25, r: 0.45 }, guards: [{ way: [[0.1, -2.7]] }, { way: [[0, 2.9]] }], beams: [], hint: 'All doors are taken. There is still the window' },
+  { id: 'dining_room', enter: { x: -1.75, z: 3.9, yaw: 0 }, exit: { x: -1.8, z: -3.55, r: 0.6 }, guards: [{ way: [[1.9, -3.2]], wait: 0.5 }, { way: [[-1.7, 4]], wait: 1.7 }], beams: [], hint: 'Run! Around the table, to the door on the other side' },
+  { id: 'morning_room', enter: { x: -2.45, z: -0.1, yaw: -Math.PI / 2 }, exit: { x: 1.45, z: 0.25, r: 0.45 }, guards: [{ way: [[-2.5, -0.1]], wait: 1.3 }, { way: [[0.1, -2.7]], wait: 0.2 }], beams: [], hint: 'All doors are taken. There is still the window' },
 ]
 /** The painting: on the east wall of the gallery, 1.7 metres wide. And the way out of the gallery once it is gone. */
 export const PRIZE = { x: 3.36, y: 1.885, z: -1.408, w: 1.68, h: 1.66 }
@@ -144,6 +144,8 @@ export const own = {
   uExit: { value: new Vector3() },
   /** The painting has left its place. */
   uGone: { value: 0 },
+  /** The window of the morning room is broken. */
+  uSmash: { value: 0 },
   /** Everyone who stands on the floor throws a soft shadow. */
   uFeet: { value: Array.from({ length: 5 }, () => new Vector2(1e5, 0)) },
 }
@@ -162,22 +164,25 @@ const surface = (map: Texture) => new ShaderMaterial({
   vertexShader: 'varying vec2 vUv; varying vec3 vW, vN; void main() { vUv = uv; vN = mat3(modelMatrix) * normal; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
   fragmentShader: /* glsl */ `
     ${COMMON} ${LAMPS}
-    uniform sampler2D tMap, tShade; uniform vec3 uHero, uExit; uniform float uGone; uniform vec2 uFeet[5];
+    uniform sampler2D tMap, tShade; uniform vec3 uHero, uExit; uniform float uGone, uSmash; uniform vec2 uFeet[5];
     varying vec2 vUv; varying vec3 vW, vN;
     void main() {
+      vec3 p0 = vW;
       // Whatever stands between the camera and the thief turns into a fine screen
       vec3 ray = uHero - cameraPosition; float len = length(ray); ray /= len;
       vec3 rel = vW - cameraPosition; float t = dot(rel, ray), off = length(rel - ray * t);
       float thin = max(smoothstep(0.62, 0.34, off) * smoothstep(len - 0.35, len - 0.6, t), smoothstep(1.0, 0.45, length(rel)));
       if (thin > 0.0 && thin * 1.02 > fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
+      // The hole in the window, with splinters around it
+      if (uSmash > 0.0 && p0.x > ${(X + 2.45).toFixed(2)}) { vec2 g = (p0.zy - vec2(0.05, 1.42)) / vec2(0.44, 1.12); float at = atan(g.y, g.x); if (max(abs(g.x), abs(g.y)) < 0.8 + 0.2 * abs(fract(at * 3.7 + 0.3) * 2.0 - 1.0) * (0.5 + 0.5 * sin(at * 7.0))) discard; }
       vec3 c = texture2D(tMap, vUv).rgb, n = normalize(vN), p = vW;
       // An empty place on the wall, a little less faded than the rest
       vec2 q = abs(vec2(p.z - ${PRIZE.z.toFixed(3)}, p.y - ${PRIZE.y.toFixed(3)})) / vec2(${(PRIZE.w / 2 + 0.03).toFixed(3)}, ${(PRIZE.h / 2 + 0.03).toFixed(3)});
       if (uGone > 0.0 && max(q.x, q.y) < 1.0 && p.x > ${(X + 3).toFixed(1)}) { c = vec3(0.5, 0.29, 0.075) * (0.9 + 0.2 * texture2D(tNoise, vec2(p.z * 0.9, p.y * 0.06)).r) * mix(1.0, 0.8, smoothstep(0.93, 0.98, max(q.x, q.y))); n = vec3(-1.0, 0.0, 0.0); }
       float lum = dot(c, vec3(0.3, 0.59, 0.11));
       // Night: a little blue from outside, and the lamps of the house turned down low
-      vec3 light = vec3(0.075, 0.1, 0.165) * (0.75 + 0.35 * n.y + 0.12 * n.x);
-      vec3 color = c * light + c * smoothstep(0.42, 0.95, lum) * mix(vec3(0.55, 0.3, 0.12), vec3(0.2, 0.3, 0.5), smoothstep(-0.02, 0.12, c.b - c.r)) * 0.75;
+      vec3 light = vec3(0.135, 0.165, 0.245) * (0.75 + 0.35 * n.y + 0.12 * n.x);
+      vec3 color = c * light + c * smoothstep(0.42, 0.95, lum) * mix(vec3(0.55, 0.3, 0.12), vec3(0.2, 0.3, 0.5), smoothstep(-0.02, 0.12, c.b - c.r)) * 0.95;
       vec3 lit = vec3(0.0);
       for (int i = 0; i < 4; i++) {
         if (uTorch[i].w <= 0.0) continue;

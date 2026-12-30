@@ -159,12 +159,12 @@ vec3 torch(int i, vec3 p, vec3 n) {
   float spot = 0.75 * exp(-r * r * 9.0) + 0.42 * smoothstep(1.0, 0.72, r) + 0.16 * exp(-pow((r - 0.62) * 9.0, 2.0));
   return vec3(1.0, 0.94, 0.82) * uTorch[i].w * spot * (0.12 + 0.88 * max(dot(n, to / d), 0.0)) / (0.55 + d * d * 0.085);
 }
-vec3 alarmed(vec3 p, vec3 n) { return vec3(1.0, 0.035, 0.02) * uAlarm * (0.16 + 0.6 * swell(uTime * 0.62, -1.0)) * (0.7 + 0.3 * n.y); }
+vec3 alarmed(vec3 p, vec3 n) { return vec3(1.0, 0.035, 0.02) * uAlarm * (0.09 + 0.36 * swell(uTime * 0.62, -1.0)) * (0.7 + 0.3 * n.y); }
 /** A little light from the camera, so that nobody gets lost in the dark. */
 vec3 fill(vec3 p, vec3 n) { vec3 to = uFilm.xyz - p; float d2 = dot(to, to); return vec3(0.62, 0.78, 1.0) * uFilm.w * (0.2 + 0.8 * max(dot(n, to), 0.0) / sqrt(d2 + 0.01)) / (1.0 + d2 * 0.6); }
 vec3 lampLight(vec3 p, vec3 n) {
   if (p.x > 7900.0 && p.x < 8100.0) {
-    vec3 sum = alarmed(p, n) + fill(p, n) + vec3(0.05, 0.07, 0.12);
+    vec3 sum = alarmed(p, n) + fill(p, n) + vec3(0.09, 0.12, 0.19) + vec3(0.35, 0.5, 0.85) * pow(1.0 - max(dot(n, normalize(cameraPosition - p)), 0.0), 2.5) * (0.6 + 0.4 * n.y);
     for (int i = 0; i < 4; i++) if (uTorch[i].w > 0.0) sum += torch(i, p, n);
     return sum;
   }

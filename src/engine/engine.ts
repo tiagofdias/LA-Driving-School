@@ -1555,7 +1555,8 @@ export class Engine {
   /** The green line: to the marked spot, or through a maneuver. The examiner gives no such help. */
   private guide(dt: number, mode: Mode) {
     const { pose, speed } = this.drive, { ground } = this.stage, mph = Math.abs(speed) * MPH, { drill, maneuver } = this
-    ground.guide.value.lerp(mph > LIMIT + 12 && !maneuver ? GUIDE.stop : mph > LIMIT + 4 && !maneuver ? GUIDE.slow : GUIDE.go, 1 - Math.exp(-dt * 6))
+    const free = !!maneuver || !!this.story
+    ground.guide.value.lerp(mph > LIMIT + 12 && !free ? GUIDE.stop : mph > LIMIT + 4 && !free ? GUIDE.slow : GUIDE.go, 1 - Math.exp(-dt * 6))
     const space = maneuver ? maneuver.space : this.exam.state.active ? this.exam.target : null
     if (space) { ground.bay.set(space.x, space.z, space.yaw, 1); ground.bayShape.set(space.half, space.long, drill.state.done || fits(pose, space) ? 1 : 0, 0) }
     else ground.bay.w = damp(ground.bay.w, 0, 8, dt)

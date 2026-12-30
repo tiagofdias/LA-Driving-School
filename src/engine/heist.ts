@@ -1,16 +1,16 @@
-import { AdditiveBlending, BoxGeometry, ConeGeometry, CylinderGeometry, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, ShaderMaterial, SphereGeometry, Vector3, type Object3D, type SkinnedMesh, type Texture } from 'three'
+import { AdditiveBlending, BackSide, BoxGeometry, ConeGeometry, CylinderGeometry, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, ShaderMaterial, SphereGeometry, TorusGeometry, Vector3, type Object3D, type SkinnedMesh, type Texture } from 'three'
 import { Adventure, ease, type Host, type Now } from './adventure'
 import { Builder, canvas, fitText, printed } from './build'
 import type { Era } from './era'
 import { reach, twist } from './limbs'
-import { BAY_FLOOR, BLOCK_X, CUSTOMS, layLanes, nearest, OUTER, SCHOOL, type P2 } from './map'
+import { BLOCK_X, CUSTOMS, layLanes, nearest, OUTER, SCHOOL, type P2 } from './map'
 import { cloth } from './materials'
 import { Pack } from './pack'
 import { dust, laser, loadPainting, loadRoom, notice, own, PLANS, PRIZE, shine, STAIRS, X, type Beam, type Post, type Room } from './palace'
 import type { People, Person } from './people'
 import type { Drive, Pose } from './physics'
 import type { Shot } from './quake'
-import { shared } from './shared'
+import { COMMON, END, shared } from './shared'
 import type { Other, Traffic } from './traffic'
 
 type Phase = 'call' | 'wait' | 'sneak' | 'caught' | 'take' | 'leap' | 'drop' | 'run' | 'bust' | 'in' | 'past' | 'gift'
@@ -23,16 +23,23 @@ const turnTo = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
 const E = BLOCK_X, W = -BLOCK_X
 /** From Hill Street to LA Customs, past the school, with as many corners as the police deserve. */
-const WAY: P2[] = [...layLanes([[W, -592], [W, -400], [0, -400], [0, -200], [E, -200], [E, 0], [0, 0], [0, CUSTOMS.door.z + 14]], OUTER), [7, CUSTOMS.door.z + 7], [10.5, CUSTOMS.door.z + 2.4], [15, CUSTOMS.door.z], [CUSTOMS.spot.x, CUSTOMS.door.z]]
+const LANES: P2[] = [...layLanes([[W, -592], [W, -400], [0, -400], [0, -200], [E, -200], [E, 0], [0, 0], [0, CUSTOMS.door.z + 14]], OUTER), [7, CUSTOMS.door.z + 7], [10.5, CUSTOMS.door.z + 2.4], [15, CUSTOMS.door.z], [26, CUSTOMS.door.z]]
 const START: Pose = { x: W - 3, z: -560, yaw: Math.PI }
 const AGAIN: Pose[] = [START, { x: -44, z: -397, yaw: -Math.PI / 2 }, { x: 40, z: -197, yaw: -Math.PI / 2 }, { x: E - 34, z: -3, yaw: Math.PI / 2 }]
 /** Police cars that stand across half of a street. */
 const HALVES: Pose[] = [
-  { x: -78, z: -406.5, yaw: 0.1 }, { x: -77.4, z: -401.6, yaw: Math.PI + 0.06 },
-  { x: -7.4, z: -300, yaw: Math.PI / 2 }, { x: -2.6, z: -299.4, yaw: -Math.PI / 2 + 0.1 },
-  { x: E + 7.6, z: -96, yaw: Math.PI / 2 }, { x: E + 2.6, z: -96.6, yaw: -Math.PI / 2 },
-  { x: 78, z: 6.8, yaw: 0.07 }, { x: 78.5, z: 1.9, yaw: Math.PI },
+  { x: -78, z: -393.4, yaw: 0.1 }, { x: -77.4, z: -398.3, yaw: Math.PI + 0.06 },
+  { x: -7.4, z: -345, yaw: Math.PI / 2 }, { x: -2.6, z: -344.4, yaw: -Math.PI / 2 + 0.1 },
+  { x: E - 7.4, z: -96, yaw: Math.PI / 2 }, { x: E - 2.6, z: -96.6, yaw: -Math.PI / 2 },
+  { x: 78, z: -7.2, yaw: 0.07 }, { x: 78.5, z: -2.4, yaw: Math.PI },
 ]
+/** The line on the street leads around those cars, on the other half. */
+const WAY: P2[] = LANES.map(([x, z], i): P2 => {
+  const [a, b] = [LANES[Math.max(0, i - 1)], LANES[Math.min(LANES.length - 1, i + 1)]], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1
+  let k = 0
+  for (let j = 0; j < HALVES.length; j += 2) k = Math.max(k, 1 - ease((Math.hypot(x - (HALVES[j].x + HALVES[j + 1].x) / 2, z - (HALVES[j].z + HALVES[j + 1].z) / 2) - 9) / 17))
+  return [x + ((b[1] - a[1]) / l) * k * 9.5, z - ((b[0] - a[0]) / l) * k * 9.5]
+})
 const HANDOVER = { x: 41.4, z: -110 }
 
 interface Guard {
@@ -51,6 +58,8 @@ interface Guard {
   spot: P2 | null
   look: number
   mood: 'walk' | 'stand' | 'doze' | 'check' | 'hunt'
+  /** Seconds until they come through the door. */
+  late: number
   clock: number
 }
 
@@ -77,7 +86,8 @@ function booth() {
   const hand = new Builder()
   hand.add(new CylinderGeometry(0.02, 0.02, 0.2, 12).translate(0, 0, 0.03), '#141518', dark)
   for (const s of [-1, 1]) hand.add(new CylinderGeometry(0.034, 0.03, 0.045, 16).rotateX(Math.PI / 2).translate(0, s * 0.1, 0.012), '#141518', dark)
-  for (let i = 0; i < 12; i++) { const at = (k: number): [number, number, number] => [-0.085 + Math.sin(k * 0.26) * 0.1, 1.28 - Math.sin((k / 12) * Math.PI) * 0.24, 0.17 + Math.sin((k / 12) * Math.PI) * 0.03]; b.beam(at(i), at(i + 1), 0.008, '#8b9197', steel, 6) }
+  const cord = (k: number): [number, number, number] => [-0.09 + 0.17 * (k / 16), 1.36 - 0.17 * (k / 16) - Math.sin((k / 16) * Math.PI) * 0.3, 0.19 - 0.05 * (k / 16) + Math.sin((k / 16) * Math.PI) * 0.03]
+  for (let i = 0; i < 16; i++) b.beam(cord(i), cord(i + 1), 0.009, '#8b9197', steel, 8)
   g.add(b.mesh())
   const phone = new Group()
   phone.add(hand.mesh()); phone.position.set(-0.09, 1.47, 0.18)
@@ -91,13 +101,13 @@ function booth() {
 /** Pieces of a window that fly about. */
 class Glass {
   readonly mesh: InstancedMesh
-  private readonly bits = Array.from({ length: 150 }, () => ({ at: new Vector3(), v: new Vector3(), spin: new Vector3(), q: new Quaternion(), size: 0 }))
+  private readonly bits = Array.from({ length: 260 }, () => ({ at: new Vector3(), v: new Vector3(), spin: new Vector3(), q: new Quaternion(), size: 0 }))
   constructor() {
     const g = new PlaneGeometry(1, 1.4)
     this.mesh = new InstancedMesh(g, new ShaderMaterial({
       side: DoubleSide, transparent: true, depthWrite: false, blending: AdditiveBlending,
       vertexShader: 'varying vec3 vN, vV; void main() { vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0); vN = mat3(modelMatrix) * mat3(instanceMatrix) * normal; vV = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: 'varying vec3 vN, vV; void main() { float k = abs(dot(normalize(vN), normalize(vV))); gl_FragColor = vec4(vec3(0.55, 0.75, 1.0) * (0.06 + 1.5 * pow(k, 18.0) + 0.35 * pow(1.0 - k, 3.0)), 1.0); }',
+      fragmentShader: 'varying vec3 vN, vV; void main() { float k = abs(dot(normalize(vN), normalize(vV))); gl_FragColor = vec4(vec3(0.55, 0.75, 1.0) * (0.14 + 2.2 * pow(k, 12.0) + 0.5 * pow(1.0 - k, 3.0)), 1.0); }',
     }), this.bits.length)
     this.mesh.frustumCulled = false
     this.mesh.visible = false
@@ -105,9 +115,9 @@ class Glass {
   smash(x: number, y: number, z: number) {
     for (const b of this.bits) {
       b.at.set(x, y + (Math.random() - 0.5) * 1.9, z + (Math.random() - 0.5) * 1)
-      b.v.set(0.6 + Math.random() * 3.4, (Math.random() - 0.25) * 2.6, (Math.random() - 0.5) * 3)
+      b.v.set(-0.8 + Math.random() * 4.4, (Math.random() - 0.25) * 2.6, (Math.random() - 0.5) * 3)
       b.spin.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(14)
-      b.size = 0.02 + Math.random() ** 2 * 0.15
+      b.size = 0.02 + Math.random() ** 2 * 0.2
     }
     this.mesh.visible = true
   }
@@ -152,6 +162,15 @@ export class Heist extends Adventure {
   private held: Group | null = null
   private readonly wall = new Group()
   private readonly glass = new Glass()
+  /** What can be seen through the window of the last room: the moon over the hills, and the lights of the city. */
+  private readonly outside = new Mesh(new PlaneGeometry(26, 14), new ShaderMaterial({
+    uniforms: shared, vertexShader: 'varying vec2 vP; void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `${COMMON} varying vec2 vP; void main() {
+      vec2 p = vP; float hill = -2.1 + 0.9 * texture2D(tNoise, vec2(p.x * 0.03, 0.4)).r + 0.25 * texture2D(tNoise, vec2(p.x * 0.17, 0.1)).r, m = length(p - vec2(-1.6, 0.9));
+      vec3 c = mix(vec3(0.1, 0.17, 0.36), vec3(0.02, 0.04, 0.12), smoothstep(-2.0, 5.0, p.y)) + vec3(0.7, 0.8, 1.0) * (smoothstep(0.42, 0.4, m) * (0.8 + 0.5 * texture2D(tNoise, p * 0.5).r) + 0.16 * exp(-m * 1.1));
+      if (p.y < hill) { vec2 g = p * vec2(7.0, 11.0), f = fract(g) - 0.5; float h = fract(sin(dot(floor(g), vec2(12.9898, 78.233))) * 43758.5453); c = vec3(0.012, 0.018, 0.035) + mix(vec3(1.0, 0.62, 0.25), vec3(0.9, 0.95, 1.0), fract(h * 7.0)) * step(0.7, h) * smoothstep(0.2, 0.05, length(f)) * smoothstep(0.0, 0.7, hill - p.y); }
+      gl_FragColor = vec4(c, 1.0); ${END} }`,
+  }))
   private readonly booth = booth()
   private readonly hang = new Group()
   private readonly pack: Pack
@@ -164,6 +183,8 @@ export class Heist extends Adventure {
   private crew: { examiner: Person; driver: Person } | null = null
   private told = 0
   private ready = false
+  /** How far the camera is behind the thief: less where a wall is close. */
+  private boom = 2.35
   readonly peek = { yaw: 0, pitch: 0 }
 
   constructor(private readonly people: People, private readonly traffic: Traffic, private readonly show: (thing: Object3D) => Promise<void>, private readonly cast: () => Promise<void>) {
@@ -174,7 +195,12 @@ export class Heist extends Adventure {
     this.solid = [[[PHONE.x - 0.3, PHONE.z - 0.4], [PHONE.x + 0.3, PHONE.z - 0.4], [PHONE.x + 0.3, PHONE.z + 0.4], [PHONE.x - 0.3, PHONE.z + 0.4]]]
     this.hang.visible = false
     this.group.add(this.booth.g, this.hang)
-    this.set.add(this.wall, this.glass.mesh)
+    // Nothing but the dark outside of the walls
+    const dark = new Mesh(new BoxGeometry(60, 30, 60), new ShaderMaterial({ side: BackSide, vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'void main() { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); }' }))
+    dark.position.x = X
+    this.outside.position.set(X + 9, 3, 0)
+    this.outside.rotation.y = -Math.PI / 2
+    this.set.add(dark, this.outside, this.wall, this.glass.mesh)
   }
 
   /* --------------------------------------------------------------- getting it here */
@@ -231,12 +257,19 @@ export class Heist extends Adventure {
       m.material = to
     })
     const b = new Builder()
-    b.add(new SphereGeometry(0.112, 28, 16, 0, Math.PI * 2, 0, 1.62).scale(0.94, 1.05, 1.12), '#15171c', { rough: 0.98 })
-    b.add(new CylinderGeometry(0.114, 0.115, 0.045, 28, 1, true).scale(0.94, 1, 1.12).translate(0, 0.004, 0), '#1c1f26', { rough: 0.98 })
+    // Knitted: ribs all around, a soft tip, and a rolled edge
+    const wool = new SphereGeometry(0.103, 96, 40, 0, Math.PI * 2, 0, 1.75), roll = new TorusGeometry(0.1015, 0.0125, 12, 96).rotateX(Math.PI / 2).scale(1, 1.9, 1)
+    for (const [g, deep] of [[wool, 0.0022], [roll, 0.003]] as const) {
+      const at = g.attributes.position
+      for (let i = 0; i < at.count; i++) { const x = at.getX(i), y = at.getY(i), z = at.getZ(i), k = 1 + (Math.sin(Math.atan2(x, z) * 32) * deep * Math.min(1, Math.hypot(x, z) * 14)) / 0.1; at.setXYZ(i, x * k, y + (g === wool && y > 0.05 ? (y - 0.05) * 0.16 : 0), z * k) }
+      g.computeVertexNormals()
+    }
+    b.add(wool.scale(0.92, 1.06, 1.1), '#2a2d35', { rough: 1 })
+    b.add(roll.scale(0.93, 1, 1.11).translate(0, -0.008, 0), '#31353e', { rough: 1 })
     p.wear('Head', b.mesh(), 0.115, 0.012)
-    this.carried = this.framed(0.86)
+    this.carried = this.framed(0.66)
     this.carried.rotation.z = 0.12
-    p.wear('Spine1', this.carried, 0.06, -0.19)
+    p.wear('Spine1', this.carried, 0.08, -0.25)
     this.carried.visible = false
     p.after = () => { if (this.low > 0.01) this.crouch(p, this.low) }
   }
@@ -256,7 +289,7 @@ export class Heist extends Adventure {
   private hire(): Guard {
     const who = this.people.guest('guard', new Group()), g: Guard = {
       who, torch: flashlight(), cone: new Mesh(new ConeGeometry(Math.tan(0.4) * 5, 5, 40, 1, true).translate(0, -2.5, 0).rotateX(Math.PI / 2), dust()), ring: new Mesh(new PlaneGeometry(0.34, 0.34), notice()),
-      post: { way: [] }, i: 0, rest: 0, due: 0, goal: [0, 0], seen: 0, spot: null, look: 0, mood: 'walk', clock: 0,
+      post: { way: [] }, i: 0, rest: 0, due: 0, goal: [0, 0], seen: 0, spot: null, look: 0, mood: 'walk', clock: 0, late: 0,
     }
     g.ring.renderOrder = 12
     g.ring.frustumCulled = g.cone.frustumCulled = false
@@ -343,8 +376,11 @@ export class Heist extends Adventure {
     this.carried!.visible = this.taken = i > 5
     own.uGone.value = 0
     this.glass.mesh.visible = false
-    for (const g of this.guards.splice(0)) this.spare.push(g)
-    plan.guards.forEach((p) => this.place(p, i > 5 ? 'hunt' : p.doze !== undefined ? 'doze' : 'walk'))
+    own.uSmash.value = 0
+    this.outside.visible = i === 7
+    this.dismiss()
+    // One of those who chase comes in behind the thief, a moment later
+    plan.guards.forEach((p) => { this.place(p, i > 5 ? 'hunt' : p.doze !== undefined ? 'doze' : 'walk').late = i > 5 ? p.wait ?? 0 : 0 })
     this.lasers(plan.beams)
     shared.uAlarm.value = i > 5 ? 1 : 0
     this.rings = i > 5
@@ -359,7 +395,7 @@ export class Heist extends Adventure {
   }
   private place(post: Post, mood: Guard['mood'], from = post.way[0]) {
     const g = this.spare.pop() ?? this.hire(), [x, z] = mood === 'doze' ? from : this.room!.floor.clear(...from), next = post.way[1] ?? post.way[0]
-    Object.assign(g, { post, i: post.way.length > 1 ? 1 : 0, rest: 0, due: 0, goal: [x, z], seen: 0, spot: null, look: 0, mood, clock: this.guards.length * 1.7 })
+    Object.assign(g, { post, i: post.way.length > 1 ? 1 : 0, rest: 0, due: 0, goal: [x, z], seen: 0, spot: null, look: 0, mood, late: 0, clock: mood === 'hunt' ? 0 : this.guards.length * 1.7 })
     g.who.y = mood === 'doze' ? -0.03 : 0
     g.who.place(X + x, z, mood === 'doze' ? post.doze! : mood === 'hunt' ? Math.atan2(X + x - this.hero!.x, z - this.hero!.z) : Math.atan2(x - next[0], z - next[1]))
     g.who.play(mood === 'doze' ? 'sit' : 'walk', GUARD)
@@ -367,6 +403,7 @@ export class Heist extends Adventure {
     this.guards.push(g)
     return g
   }
+  private dismiss() { for (const g of this.guards.splice(0)) { this.spare.push(g); for (const o of [g.who.object, g.torch, g.cone, g.ring]) o.visible = false } }
   private lasers(beams: Beam[]) { this.beams.forEach((b, i) => { b.mesh.visible = i < beams.length; if (beams[i]) b.beam = beams[i] }) }
   /** Moves the beams, and says whether one of them touches the thief. */
   private sweep(time: number) {
@@ -401,6 +438,7 @@ export class Heist extends Adventure {
     for (let i = 0; i < 4; i++) {
       const g = this.guards[i], ring = g?.ring.material as ShaderMaterial
       if (!g) { shared.uTorch.value[i].w = 0; continue }
+      if (g.late > 0) { g.late -= dt; g.clock = 0; for (const o of [g.who.object, g.torch, g.cone, g.ring]) o.visible = g.late <= 0; if (g.late > 0) { shared.uTorch.value[i].w = 0; continue } }
       g.clock += dt
       g.who.object.position.y = g.who.y ?? 0
       g.who.update(dt)
@@ -412,6 +450,8 @@ export class Heist extends Adventure {
     }
     own.uHero.value.set(hero.x, 1.1 - this.low * 0.35 + (hero.y ?? 0), hero.z)
     const plan = PLANS[this.at], out = this.at === 5 && this.taken ? STAIRS : plan.exit
+    // During the jump nothing is cut away for the camera
+    if (this.phase === 'leap' || this.phase === 'drop') own.uHero.value.set(X - 0.3, 1.55, 1.3)
     own.uExit.value.set(X + out.x, out.z, this.phase === 'sneak' && !(this.at === 5 && !this.taken) ? 0.95 : 0)
     this.glass.update(dt)
   }
@@ -443,16 +483,19 @@ export class Heist extends Adventure {
   }
 
   private watchOut(g: Guard, dt: number) {
-    const p = this.hero!, w = g.who, floor = this.room!.floor, d = Math.hypot(p.x - w.x, p.z - w.z), hard = Math.max(0.42, 0.82 ** this.falls)
+    const p = this.hero!, w = g.who, floor = this.room!.floor, d = Math.hypot(p.x - w.x, p.z - w.z), hard = Math.max(0.42, 0.82 ** this.falls) * (this.at ? 1 : 0.65)
+    if (g.late > 0) return false
     if (g.mood === 'hunt') {
       g.due -= dt
-      if (g.due < 0) { g.due = 0.22; g.goal = floor.step(w.x - X, w.z, p.x - X, p.z) }
+      if (g.due < 0) { g.due = 0.3; g.goal = floor.step(w.x - X, w.z, p.x - X, p.z) }
       if (g.clock > 0.2) w.step(dt, X + g.goal[0], g.goal[1], Math.min(HUNT, 1.2 + g.clock * 1.6) * (0.9 + 0.1 * hard))
       return d < 0.75
     }
     const off = Math.abs(turnTo(this.aims(g), Math.atan2(w.x - p.x, w.z - p.z))), awake = g.mood !== 'doze'
     const sees = awake && (d < 0.95 || (d < FAR && off < ANGLE + (d < 2.2 ? 0.25 : 0))) && floor.sees(w.x - X, w.z, p.x - X, p.z, this.low > 0.6), hears = d < this.loud && (awake || d < Math.max(this.loud * 0.75, 1.3))
-    if (sees) { g.seen += dt * hard * (0.55 + 2.4 * (1 - clamp(d / FAR, 0, 1)) ** 1.4) * (this.low > 0.6 ? 0.62 : 1); g.spot = [p.x, p.z] } else if (hears) { g.seen += dt * hard * (awake ? 0.75 : 1.05); g.spot = [p.x, p.z] } else g.seen = Math.max(0, g.seen - dt * 0.3)
+    // Nobody looks at the door in the first moment
+    if (this.t < 1.4) return false
+    if (sees) { g.seen += dt * hard * (0.55 + 2.4 * (1 - clamp(d / FAR, 0, 1)) ** 1.4) * (this.low > 0.6 ? 0.62 : 1); g.spot = [p.x, p.z] } else if (hears) { g.seen += dt * hard * (awake ? 0.75 : 2.3); g.spot = [p.x, p.z] } else g.seen = Math.max(0, g.seen - dt * 0.3)
     if (hears && !sees) g.seen = Math.min(g.seen, awake ? 0.6 : 1)
     if (g.seen >= 1) return true
     if (!awake) return false
@@ -524,16 +567,18 @@ export class Heist extends Adventure {
     own.uGone.value = 1
   }
   private take(dt: number, host: Host) {
-    const hero = this.hero!, held = this.held!, { t } = this
+    const hero = this.hero!, { held, t } = this
     hero.yaw += turnTo(hero.yaw, -Math.PI / 2) * Math.min(1, dt * 6)
     hero.play('idle')
     this.low = Math.max(0, this.low - dt * 3)
     const k = ease((t - 1.6) / 1.1), l = ease((t - 2.7) / 0.7)
-    held.position.x = X + PRIZE.x - 0.02 - k * 0.42 - l * 0.3
-    held.position.y = PRIZE.y - k * 0.45 - l * 0.12
-    held.position.z = PRIZE.z + (hero.z - PRIZE.z) * k
-    held.scale.setScalar(1 - 0.488 * l)
-    held.rotation.y = -Math.PI / 2 - l * Math.PI
+    if (held) {
+      held.position.x = X + PRIZE.x - 0.02 - k * 0.42 - l * 0.3
+      held.position.y = PRIZE.y - k * 0.45 - l * 0.12
+      held.position.z = PRIZE.z + (hero.z - PRIZE.z) * k
+      held.scale.setScalar(1 - 0.607 * l)
+      held.rotation.y = -Math.PI / 2 - l * Math.PI
+    }
     for (const g of this.guards) { g.who.play('idle'); g.seen = 0 }
     if (t > 3.35 && !this.taken) {
       this.taken = true
@@ -546,8 +591,9 @@ export class Heist extends Adventure {
     if (this.taken) shared.uAlarm.value = Math.min(1, shared.uAlarm.value + dt * 2)
     if (t > 4.6) {
       this.go('sneak')
-      for (const g of this.guards) { g.mood = 'hunt'; g.clock = -0.6 }
-      this.place({ way: [[0.5, 8.1]] }, 'hunt').clock = -0.8
+      // They all come from the south, away from the stairs
+      this.dismiss()
+      for (const at of [[-1.9, 4.4], [0.5, 8.1]] as P2[]) this.place({ way: [at] }, 'hunt').late = 0.3
       this.cam = 0.5
       host.film(false)
       host.hint('Run with Shift, to the stairs on the left')
@@ -566,9 +612,9 @@ export class Heist extends Adventure {
     hero.yaw += turnTo(hero.yaw, -Math.PI / 2) * Math.min(1, dt * 14)
     hero.x += dt * 4.4
     hero.z += (0.05 - hero.z) * Math.min(1, dt * 6)
-    hero.y = Math.max(0, Math.sin(clamp((t - 0.05) / 0.66, 0, 1) * Math.PI) * 0.82)
+    hero.y = Math.max(0, Math.sin(clamp((t - 0.05) / 0.66, 0, 1) * Math.PI) * 0.6)
     hero.play('run', 3)
-    if (was < X + 2.75 && hero.x >= X + 2.75) { this.glass.smash(X + 2.85, 1.7, 0.05); this.cry = 'glass'; host.shake(0.5) }
+    if (was < X + 2.75 && hero.x >= X + 2.75) { this.glass.smash(X + 2.85, 1.45, 0.05); own.uSmash.value = 1; this.cry = 'glass'; host.shake(0.5) }
     for (const g of this.guards) { g.mood = 'hunt'; g.who.step(dt, hero.x - 1.6, g.who.z > 0 ? 1.1 : -1.1, 2) }
     if (t > 0.78 && this.phase === 'leap') { this.go('drop'); host.fade(() => this.street(host, 0, true)) }
   }
@@ -593,7 +639,6 @@ export class Heist extends Adventure {
     this.own = this.holds = this.bare = false
     this.pace = 1
     this.still = 0
-    this.ground = [{ ...BAY_FLOOR, x1: CUSTOMS.spot.x + 3 }]
     this.pack.call()
     this.pack.hunt(p, 3, first ? 24 : 14)
     host.guide(WAY)
@@ -637,16 +682,18 @@ export class Heist extends Adventure {
   private film(dt: number, now: Now, host: Host) {
     const d = host.drive, { t } = this
     if (this.phase === 'in') {
-      d.speed = Math.max(0, Math.min(d.speed, (CUSTOMS.spot.x - d.pose.x) * 1.6 + 0.4))
+      d.speed = clamp(d.speed, 2.5, 7)
       const p = d.pose
-      d.pose = { x: Math.min(CUSTOMS.spot.x, p.x + d.speed * dt), z: p.z + (CUSTOMS.door.z - p.z) * Math.min(1, dt * 3), yaw: p.yaw + turnTo(p.yaw, -Math.PI / 2) * Math.min(1, dt * 5) }
+      d.pose = { x: Math.min(27, p.x + d.speed * dt), z: p.z + (CUSTOMS.door.z - p.z) * Math.min(1, dt * 3), yaw: p.yaw + turnTo(p.yaw, -Math.PI / 2) * Math.min(1, dt * 5) }
       this.pack.follow(dt, { x: 5, z: Math.min(-300, -300 - t * 5), yaw: 0 }, 12, null)
-      if (t > 1.5 && !now.veil) {
+      if (d.pose.x > 25.4 && !now.veil) {
         this.go('past')
         host.fade(() => {
           this.t = 0
           this.told = 1
           d.speed = 0
+          // Behind the building, where nobody looks
+          d.place({ x: 74, z: CUSTOMS.door.z, yaw: 0 })
           this.pack.call()
           this.cars = [0, 1, 2, 3].map((k) => { const car = this.pack.unit({ x: k % 2 ? 2.2 : 5.6, z: -232 + k * 9.5, yaw: 0 }); this.traffic.cars.push(car); return car })
           host.wanted(4)
@@ -673,15 +720,15 @@ export class Heist extends Adventure {
     host.paint('#2f6f8f')
     host.drive.place({ x: 30.5, z: -103.4, yaw: -Math.PI / 2 })
     const examiner = this.people.actor('examiner'), driver = this.people.actor('m2')
-    driver.place(HANDOVER.x - 0.75, HANDOVER.z + 0.55, -Math.PI / 2 - 0.45); examiner.place(HANDOVER.x + 0.85, HANDOVER.z + 0.2, Math.PI / 2 - 0.2)
+    driver.place(HANDOVER.x - 0.68, HANDOVER.z - 0.55, 3.45); examiner.place(HANDOVER.x + 0.85, HANDOVER.z + 0.78, 1.25)
     this.crew = { examiner, driver }
     const frame = this.framed(0.86), easel = new Group(), b = new Builder(), wood = { rough: 0.7 }
     for (const s of [-1, 1]) b.beam([s * 0.36, 0, 0.1], [s * 0.12, 1.75, -0.12], 0.018, '#7a5532', wood, 8)
     b.beam([0, 0, -0.62], [0, 1.6, -0.12], 0.018, '#7a5532', wood, 8); b.box(-0.42, 0.42, 0.74, 0.78, -0.02, 0.09, '#7a5532', wood)
     frame.position.set(0, 1.21, 0.045); frame.rotation.x = -0.1
     easel.add(b.mesh(), frame)
-    easel.position.set(HANDOVER.x + 0.1, 0, HANDOVER.z - 0.75)
-    easel.rotation.y = -0.35
+    easel.position.set(HANDOVER.x + 0.3, 0, HANDOVER.z - 0.28)
+    easel.rotation.y = -0.735
     this.wall.add(easel)
     this.group.add(this.wall)
     host.light(5)
@@ -742,10 +789,12 @@ export class Heist extends Adventure {
     } else if (phase === 'leap' || phase === 'drop') shot = { eye: [X - 0.35, 1.55, 1.35], look: [Math.min(hero.x, X + 3), 1.25 + (hero.y ?? 0) * 0.4, 0.1], fov: wide(60) }
     else {
       const a = this.cam + this.peek.yaw, far = tall ? 2.75 : 2.35, high = 1.78 - this.low * 0.42 + clamp(this.peek.pitch * 5, -1.1, 1.3), side = tall ? 0.12 : 0.32, near = phase === 'caught' ? 1 - 0.22 * ease(t / 1.2) : 1
-      const cx = Math.cos(a), sx = Math.sin(a)
-      shot = { eye: [hero.x + (sx * far + cx * side) * near, high, hero.z + (cx * far - sx * side) * near], look: [hero.x - sx * 1.5 + cx * side * 0.6, 1.2 - this.low * 0.36, hero.z - cx * 1.5 - sx * side * 0.6], fov: wide(62) }
+      const cx = Math.cos(a), sx = Math.sin(a), wall = clamp(this.room.floor.reach(hero.x - X, hero.z, sx, cx, far + 0.3) - 0.3, 1.35, far)
+      this.boom += (wall - this.boom) * (wall < this.boom ? 0.16 : 0.05)
+      const back = Math.min(far, this.boom) * near
+      shot = { eye: [hero.x + sx * back + cx * side * near, high, hero.z + cx * back - sx * side * near], look: [hero.x - sx * 1.5 + cx * side * 0.6, 1.2 - this.low * 0.36, hero.z - cx * 1.5 - sx * side * 0.6], fov: wide(62) }
     }
-    film.set(shot.eye[0], shot.eye[1] + 0.5, shot.eye[2], phase === 'take' || phase === 'caught' ? 0.85 : 0.42)
+    film.set(shot.eye[0], shot.eye[1] + 0.5, shot.eye[2], phase === 'take' || phase === 'caught' ? 0.95 : 0.7)
     return shot
   }
 
@@ -755,10 +804,10 @@ export class Heist extends Adventure {
     this.rings = false
     shared.uAlarm.value = shared.uFilm.value.w = 0
     for (const t of shared.uTorch.value) t.w = 0
-    for (const g of this.guards.splice(0)) { this.spare.push(g); for (const o of [g.who.object, g.torch, g.cone, g.ring]) o.visible = false }
+    this.dismiss()
     this.wall.clear()
     this.glass.mesh.visible = false
-    own.uGone.value = 0
+    own.uGone.value = own.uSmash.value = 0
     for (const i of [...this.rooms.keys()]) if (i > 0 || this.phase === null) this.leave(i)
     this.room = null
   }

@@ -93,13 +93,15 @@ export async function photo(name: string) {
 }
 
 let rested = 0
+/** The next picture. A window nobody looks at gets hardly any, and the city should still be ready when they come back. */
+export const nextFrame = () => new Promise<void>((done) => { requestAnimationFrame(() => done()); setTimeout(done, 60) })
 /**
  * Big things are built a little in every frame while the visitor drives by. Ask for a breath between two steps:
  * nothing happens until this frame has given a few milliseconds, then the work goes on in the next one.
  */
 export async function breathe(ms = 4) {
   if (performance.now() - rested < ms) return
-  await new Promise((done) => requestAnimationFrame(done))
+  await nextFrame()
   rested = performance.now()
 }
 

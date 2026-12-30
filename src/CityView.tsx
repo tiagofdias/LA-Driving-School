@@ -95,7 +95,7 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
   const say = examining ? exam!.say : drill?.id && !drill.done ? drill.say : null
 
   return (
-    <div className="city" data-scene={status} data-mode={intro ? 'intro' : mode} data-film={ui?.film || undefined} data-lesson={(!intro && (examining || !!drill?.id)) || undefined}>
+    <div className="city" data-scene={status} data-mode={intro ? 'intro' : mode} data-film={ui?.film || undefined} data-fight={(!!ui?.fight && outside) || undefined} data-lesson={(!intro && (examining || !!drill?.id)) || undefined}>
       <div className="backdrop"><canvas ref={canvas} aria-hidden="true" /></div>
       <div className="stage" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
       <div className="film" data-on={ui?.film || undefined} aria-hidden="true" />
@@ -137,10 +137,20 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
         )}
         {ui?.wanted && outside && !sheet && <Wanted {...ui.wanted} />}
         {ui?.dive && outside && !sheet && !ui.film && <Tank scene={scene} dive={ui.dive} />}
+        {ui?.fight && outside && !sheet && (<>
+          <div className="fight">
+            {([['Your car', ui.fight.me, 'me'], ['Turtle', ui.fight.foe, 'foe'], ['Headlights', ui.fight.beam, 'beam']] as const).map(([name, v, kind]) => (
+              <div key={kind} className={`fight-bar ${kind}${v >= 1 ? ' full' : ''}`} role="meter" aria-label={name} aria-valuenow={Math.round(v * 100)} aria-valuemin={0} aria-valuemax={100}>
+                <span>{name}</span><i style={{ scale: `${v} 1` }} />
+              </div>
+            ))}
+          </div>
+          <ul className="keys fight-keys keys-only"><li><kbd>W</kbd> Fire</li><li><kbd>S</kbd> Brace</li><li><kbd>A</kbd><kbd>D</kbd> Step aside</li><li><kbd>Space</kbd> Fire the headlights</li></ul>
+        </>)}
         {ui?.hint && outside && !sheet && <p className="story-hint" role="status">{ui.hint}</p>}
         {ui?.drill.id && outside && <DrillPanel scene={scene} ui={ui} />}
 
-        {outside && mode === 'drive' && !moved && !drill?.id && !report && (
+        {outside && mode === 'drive' && !moved && !ui?.fight && !drill?.id && !report && (
           <ul className="keys keys-only">
             <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive</li>
             <li><kbd aria-label="Left arrow">←</kbd><kbd aria-label="Right arrow">→</kbd> or <kbd>J</kbd><kbd>L</kbd> Turn signals</li>
@@ -157,7 +167,7 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
         <div className="egg-slot" role="status">{ui?.egg && outside && !sheet && <p key={ui.egg.title} className="egg"><b>{ui.egg.title}</b>{ui.egg.text}</p>}</div>
 
         {ui && mode === 'customs' && !report && !ui.film && <Customs scene={scene} ui={ui} />}
-        {ui && outside && !sheet && !drill?.done && !report && !ui.film && <Pads scene={scene} walking={mode === 'walk'} blink={ui.blink} wet={ui.dive} />}
+        {ui && outside && !sheet && !drill?.done && !report && !ui.film && <Pads scene={scene} walking={mode === 'walk'} fighting={!!ui.fight} blink={ui.blink} wet={ui.dive} />}
 
         {report && !sheet && !ui!.film && (
           <ExamReport

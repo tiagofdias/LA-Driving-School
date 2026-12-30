@@ -33,7 +33,8 @@ export class Blast {
         void main() {
           float r = length(vUv) * 2.0, n = texture2D(tNoise, vUv * 0.13 + vId * 0.37 + vAge * 0.03, 3.6).r, m = texture2D(tNoise, vUv * 0.21 + vId * 0.71 - vAge * 0.05, 3.6).r;
           float body = smoothstep(1.0, 0.25, r + (n - 0.5) * 1.9), heat = vHot * clamp(1.3 - vAge * 3.0 + (m - 0.5) * 3.2 - r * 0.45, 0.0, 1.0);
-          vec3 smoke = mix(vec3(0.05), vec3(0.42, 0.4, 0.38), 1.0 - vHot * 0.75) * (0.35 + 1.3 * m) * ((uMid + uHorizon) * 0.4 + uSun * uSunPower * 0.14);
+          vec3 day = (uMid + uHorizon) * 0.4 + uSun * uSunPower * 0.14; day = mix(day, (dot(day, vec3(0.33)) + 0.05) * vec3(1.0, 0.86, 0.72), uNight * 0.85);
+          vec3 smoke = mix(vec3(0.05), vec3(0.42, 0.4, 0.38), 1.0 - vHot * 0.75) * (0.35 + 1.3 * m) * day;
           vec3 fire = mix(vec3(1.0, 0.16, 0.01), vec3(1.0, 0.8, 0.32), heat * heat) * heat * 5.5;
           gl_FragColor = vec4(mix(haze(smoke, vW), fire, smoothstep(0.02, 0.4, heat)), body * (1.0 - vAge * vAge) * smoothstep(0.0, 0.03, vAge) * mix(0.7, 0.96, heat));
           ${END}

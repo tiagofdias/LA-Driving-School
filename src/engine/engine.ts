@@ -23,6 +23,8 @@ import { sharpenFacades, type Facades } from './buildings'
 import { BIKES, SEAT, SPOTS, type SpotId } from './places'
 import { lotAt, turnIn } from './route'
 import { Fold } from './fold'
+import { Giants, type Fight } from './giants'
+import { loadTitans } from './titans'
 import { shared } from './shared'
 import type { Era } from './era'
 import { nausea, SICK, Sick, type Nausea } from './sick'
@@ -106,6 +108,7 @@ export interface Ui {
   wanted: { stars: number; live?: string } | null
   /** Under water: in the car, or without it. */
   dive: 'sub' | 'swim' | null
+  fight: Fight | null
 }
 export interface EngineOptions {
   canvas: HTMLCanvasElement
@@ -164,6 +167,7 @@ export class Engine {
   private readonly handset = handset()
   private call = 0
   private donut!: Donut
+  private giants!: Giants
   private stories: Adventure[] = []
   private moon!: Moon
   private sunken!: Sunken
@@ -180,7 +184,7 @@ export class Engine {
 
   private readonly ui: Ui = {
     mode: 'drive', intro: true, veil: false, film: false, prompt: null, view: 'chase', vehicle: 'centenario', loading: true, build: { ...STOCK }, doors: false, look: 0, blink: 0,
-    drill: { ...IDLE }, exam: QUIET, waypoint: null, egg: null, era: 'now', hint: null, wanted: null, dive: null,
+    drill: { ...IDLE }, exam: QUIET, waypoint: null, egg: null, era: 'now', hint: null, wanted: null, dive: null, fight: null,
   }
 
   private time = 0
@@ -290,7 +294,8 @@ export class Engine {
     this.donut = new Donut(this.stage.scene.getObjectByName('donut')!, this.traffic)
     this.moon = new Moon((thing) => this.working(this.show(thing, true)))
     this.sunken = new Sunken((thing) => this.working(this.show(thing, true)))
-    this.stories = [new Ufo(), new Movie(this.people, this.traffic), this.moon, new Fold(this.stage.scene, this.stage.sky, this.stage.sun), new Chase(this.traffic), this.sunken]
+    this.giants = new Giants(() => this.working(loadTitans(base).then(async (all) => { for (const g of [all.robot, all.monster]) await this.show(g.object, true); return all })))
+    this.stories = [new Ufo(), new Movie(this.people, this.traffic), this.moon, new Fold(this.stage.scene, this.stage.sky, this.stage.sun), new Chase(this.traffic), this.sunken, this.giants]
     this.exam = new Exam(this.traffic, this.people, this.cones)
     this.times = new Times(base, { assets, people: this.people, show: (thing, big) => this.show(thing, big), swap: (era, start) => this.changeTime(era, start), emit: (change) => this.emit(change), done: (speed) => this.arriveInTime(speed) })
     this.line = new GuideLine(this.stage.ground.guide)
@@ -572,6 +577,13 @@ export class Engine {
     this.horned = 0.32
     if (this.times.era || this.times.trip) return
     this.exam.honk()
+    // The same sign wakes something else at night
+    if (this.free && this.giants.asleep(this.stage.light.night)) {
+      const answer = this.giants.honk(this.time, this.drive.pose)
+      if (answer) this.shake = Math.max(this.shake, answer * 0.3)
+      if (answer === 1) this.host.tell('Something growled', 'That was not a subway. Honk again.', 5)
+      return
+    }
     if (!this.idle || !this.quake.honk(this.time, this.drive.pose)) return
     this.traffic.evacuate()
     this.people.panic = true
@@ -587,6 +599,7 @@ export class Engine {
     film: (on) => { e.held.clear(); e.orbit.yaw = e.orbit.pitch = 0; if (on) { e.roll(99); e.emit({ prompt: null, view: 'chase', blink: 0, egg: null }) } else { e.reel = 0; e.camYaw = e.drive.pose.yaw; e.blend = 1; e.emit({ film: false }) } },
     tell: (title, text, seconds = 7) => { e.eggLeft = seconds; e.emit({ egg: { title, text } }) },
     hint: (hint) => { if (hint !== e.ui.hint) e.emit({ hint }) },
+    fight: (f) => { const g = e.ui.fight; if (!f || !g ? f !== g : f.me !== g.me || f.foe !== g.foe || f.beam !== g.beam) e.emit({ fight: f }) },
     fade: (jump) => { const { story } = e; e.behind(() => { if (e.story === story) jump() }, false, true, true) },
     shake: (force) => { e.shake = Math.max(e.shake, force) },
     bang: (force) => { e.hitNow = Math.max(e.hitNow, force) },
@@ -611,7 +624,7 @@ export class Engine {
     this.camYaw = this.drive.pose.yaw
     this.blend = 1
     this.boom = 1
-    this.emit({ hint: null, film: false, wanted: null })
+    this.emit({ hint: null, fight: null, film: false, wanted: null })
   }
 
   /** What the doughnut does on its way through town. */
@@ -1359,7 +1372,7 @@ export class Engine {
       car.group.rotation.set(-fall * fall * 0.95 + (story?.pitch ?? 0), pose.yaw, fall * 0.35 + (story?.roll ?? 0), 'YXZ')
       if (fall) car.group.position.y -= fall * fall * 9
       const flat = this.squash.k * 0.72
-      car.group.scale.set(1 + flat * 0.12, 1 - flat, 1 + flat * 0.06)
+      car.group.scale.set(1 + flat * 0.12, 1 - flat, 1 + flat * 0.06).multiplyScalar(story?.size ?? 1)
       car.setScan(this.scan)
       car.setDoors(this.doors)
       car.showSign(!car.spec.time || this.exam.state.active || !!this.drill.state.id)
@@ -1434,7 +1447,7 @@ export class Engine {
   private seats(ground: Pose, mode: Mode) {
     const pose = { ...ground, y: this.story?.y ?? 0, pitch: this.story?.pitch, roll: this.story?.roll }
     const { examiner, instructor } = this.people, { nausea } = this, spec = this.car?.spec
-    const cabin = this.scan >= 1 && mode !== 'customs' && !this.quake.fall && Math.abs(this.squash.k) < 0.2 ? spec?.cabin ?? (nausea && nausea.out > 0.05 ? spec?.dark : undefined) : undefined
+    const cabin = this.scan >= 1 && mode !== 'customs' && !this.quake.fall && Math.abs(this.squash.k) < 0.2 && (this.story?.size ?? 1) === 1 ? spec?.cabin ?? (nausea && nausea.out > 0.05 ? spec?.dark : undefined) : undefined
     const { marty, doc } = this.times, crew = !!spec?.time && !!marty && !!doc, driver = crew ? marty : this.people.driver
     const beside = this.exam.state.active ? examiner : this.drill.state.id ? instructor : crew ? doc : null
     const steer = this.drive.steer

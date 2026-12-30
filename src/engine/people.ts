@@ -126,6 +126,14 @@ export class Person {
     if (this.ride) this.sitIn(this.ride)
     else if (this.mount) this.straddle(this.mount)
     else if (this.camera) this.aimCamera()
+    else this.after?.()
+  }
+  /** Bends the body a little more once the clip has moved it. */
+  after: (() => void) | null = null
+  /** The bones that `after` is about to turn. They go back before the next step. */
+  bend(...names: string[]) {
+    for (const n of names) if (this.bones[n]) this.still.push([this.bones[n], this.bones[n].quaternion.clone()])
+    return this.bones
   }
 
   private camera: Object3D | null = null

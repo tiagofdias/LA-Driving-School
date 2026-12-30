@@ -28,11 +28,15 @@ export interface Host {
   wanted(stars: number, live?: string): void
   /** Draws a way on the street and the map. */
   guide(path: P2[] | null): void
+  /** Another light over the city until the story ends, out of LOOKS. */
+  light(look: number): void
+  /** The car gets another color until the story ends. */
+  paint(color: string): void
   /** Everything is as it was before. */
   over(): void
 }
 /** Noises that a story can make. */
-export type Cry = 'meow' | 'hiss' | 'purr' | 'chirp' | 'squeak' | 'boing' | 'beep' | 'snap' | 'growl' | 'whoosh'
+export type Cry = 'meow' | 'hiss' | 'purr' | 'chirp' | 'squeak' | 'boing' | 'beep' | 'snap' | 'growl' | 'whoosh' | 'huh' | 'hey' | 'step' | 'glass' | 'door'
 export interface Now { time: number; blink: number; hit: Impact | null; gas: boolean; brake: boolean; left: boolean; right: boolean; hand: boolean; /** Holds the trigger of the laser. */ fire: boolean; veil: boolean; /** Sits in the time machine. */ timed: boolean }
 export const ease = (k: number) => { k = Math.min(1, Math.max(0, k)); return k * k * (3 - 2 * k) }
 
@@ -62,6 +66,10 @@ export abstract class Adventure {
   roar = 0
   /** A sound to play once. Whoever plays it takes it away. */
   cry: Cry | null = null
+  /** Something rings: a phone, or an alarm. */
+  rings = false
+  /** The driver is on foot, and the car is somewhere else. */
+  bare = false
   /** The F key is a trigger now. */
   armed = false
   /** How much further back the camera stays. */
@@ -86,7 +94,7 @@ export abstract class Adventure {
   abstract update(dt: number, now: Now, host: Host): void
   abstract shot(pose: Pose, tall: boolean): Shot | null
   /** Leaves nothing behind, whenever it ends. */
-  reset() { this.y = this.pitch = this.roll = this.hum = this.rotor = this.gaze = 0; this.pace = this.size = 1; this.holds = this.own = this.armed = false; this.boxes.length = 0 }
+  reset() { this.y = this.pitch = this.roll = this.hum = this.rotor = this.gaze = 0; this.pace = this.size = 1; this.holds = this.own = this.armed = this.rings = this.bare = false; this.boxes.length = 0 }
 }
 
 /** A car that can leave the ground. `ground` is how high the ground is at a place. */

@@ -1,10 +1,11 @@
-import { BoxGeometry, Color, CylinderGeometry, Group, Mesh, PlaneGeometry, SphereGeometry } from 'three'
+import { BoxGeometry, CylinderGeometry, Group, Mesh, PlaneGeometry, SphereGeometry } from 'three'
 import { Adventure, Air, ease, glide, type Host, type Now } from './adventure'
 import { Blast } from './blast'
 import { Builder, canvas, fitText, printed } from './build'
 import { Chopper } from './chopper'
-import { BLOCK_X, DONUT, layLanes, nearest, onRoad, OUTER, ROOFS, type P2, type Rect } from './map'
-import { MPH, placeFrom, type Drive, type Pose, seenFrom } from './physics'
+import { BLOCK_X, DONUT, layLanes, nearest, OUTER, ROOFS, type P2, type Rect } from './map'
+import { Pack, STEP } from './pack'
+import { MPH, placeFrom, type Drive, type Pose } from './physics'
 import type { Shot } from './quake'
 import type { Other, Traffic } from './traffic'
 
@@ -25,9 +26,6 @@ const AGAIN: Pose[] = [{ x: E + 3, z: -70, yaw: 0 }, { x: E + 3, z: -352, yaw: 0
 const { west, east, line } = ROOFS
 const LEAP = { x: west.x1 - 0.4, long: 12, high: 1.5, half: 3.6 }
 const START: Pose = { x: west.x0 + 9, z: line, yaw: -Math.PI / 2 }
-const PAINT = new Color('#ffffff')
-/** Metres between two points of the trail. */
-const STEP = 0.5
 
 /** How high the wheels are: on the street, on the trailer, or on the roofs. */
 const street = (x: number, z: number) => (Math.abs(x - RAMP.x) < RAMP.half && z <= RAMP.z && z > RAMP.z - RAMP.long ? ((RAMP.z - z) / RAMP.long) * RAMP.high : 0)
@@ -157,21 +155,6 @@ function above() {
   return g
 }
 
-/** A police car that follows the trail of the visitor. */
-interface Hunter {
-  car: Other
-  /** Where it is on the trail, in points from its start, and how far to the right of it it wants to be. */
-  at: number
-  side: number
-  clock: number
-  /** How sharply it turns, in radians per metre. */
-  turn: number
-  /** It has only just joined, and drives as fast as everybody else. */
-  fresh: boolean
-}
-/** From the middle of a patrol car to its rear axle, which follows where the car points. */
-const AXLE = 1.35
-
 /** Speed past the patrol car at the doughnut shop, and do not stop. */
 export class Chase extends Adventure {
   private phase: 'tail' | 'news' | 'run' | 'bust' | 'climb' | 'roof' | 'fall' | 'land' | 'end' | null = null
@@ -182,8 +165,7 @@ export class Chase extends Adventure {
   private at = 0
   private tries = 0
   private clock = 0
-  private readonly trail: Pose[] = []
-  private readonly hunters: Hunter[] = []
+  private readonly pack: Pack
   private readonly units: Other[] = []
   private patrol?: Other
   private readonly pair: { car: Other; v: number; side: number }[] = []
@@ -200,15 +182,14 @@ export class Chase extends Adventure {
 
   constructor(private readonly traffic: Traffic) {
     super()
+    this.pack = new Pack(traffic)
     this.group.add(this.set.g, this.set.beside, this.top, this.chopper.group, this.blast.mesh)
     this.reset()
   }
 
-  private unit(pose: Pose, siren = true) { return this.traffic.make({ model: 3, paint: PAINT, police: true, siren, pose: { ...pose } }) }
-
   override present(free: boolean, x: number, z: number) {
     const { parked } = this.traffic, near = free && !this.phase && Math.hypot(x - PATROL.x, z - PATROL.z) < 300
-    if (near && !this.patrol) this.patrol = this.unit(PATROL, false)
+    if (near && !this.patrol) this.patrol = this.pack.unit(PATROL, false)
     if (near && !parked.includes(this.patrol!)) parked.push(this.patrol!)
     else if (!near && this.patrol && !this.phase) { this.drop(parked, this.patrol); this.patrol = undefined }
   }
@@ -226,11 +207,11 @@ export class Chase extends Adventure {
     this.drop(this.traffic.parked, c)
     this.traffic.cars.push(c)
     c.siren = true
-    this.trail.length = 0
+    this.pack.trail.length = 0
     // The trail is the lane of the visitor. The car stands to the right of it, and pulls out on its way after them
-    for (let z = Math.max(p.z, c.pose.z) + 12; z > p.z; z -= STEP) this.trail.push({ x: p.x, z, yaw: 0 })
-    this.trail.push({ ...p })
-    this.hunters.push({ car: c, at: 0, side: c.pose.x - p.x, clock: 0, turn: 0, fresh: false })
+    for (let z = Math.max(p.z, c.pose.z) + 12; z > p.z; z -= STEP) this.pack.trail.push({ x: p.x, z, yaw: 0 })
+    this.pack.trail.push({ ...p })
+    this.pack.hunters.push({ car: c, at: 0, side: c.pose.x - p.x, clock: 0, turn: 0, fresh: false })
     host.wanted(1)
     host.tell('Pull over!', mph > 40 ? `You passed a patrol car at ${mph} miles per hour. The sign says 35.` : 'You drove into a patrol car. That is not how you ask for directions.', 6)
     host.hint('Stop now for a warning. Or keep driving, and see what happens')
@@ -238,80 +219,9 @@ export class Chase extends Adventure {
 
   /* ------------------------------------------------------------ the police */
 
-  /** A place on the trail. Past its end the way goes straight on, from the visitor. */
-  private spot(at: number, p: Pose): Pose {
-    const { trail } = this, end = trail.length - 1, q = trail[end], rest = Math.hypot(p.x - q.x, p.z - q.z) / STEP
-    if (at >= end + rest) { const d = (at - end - rest) * STEP; return { x: p.x - Math.sin(p.yaw) * d, z: p.z - Math.cos(p.yaw) * d, yaw: p.yaw } }
-    const i = Math.max(0, Math.min(end, Math.floor(at))), a = trail[i], b = i < end ? trail[i + 1] : p, k = Math.max(0, Math.min(1, (at - i) / (i < end ? 1 : rest || 1)))
-    return { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k, yaw: a.yaw + Math.atan2(Math.sin(b.yaw - a.yaw), Math.cos(b.yaw - a.yaw)) * k }
-  }
-  /**
-   * They really drive: each one looks at a point of the trail ahead of it, turns its front wheels towards that,
-   * and speeds up or brakes to keep its distance. Nobody is ever just moved.
-   */
-  private follow(dt: number, p: Pose, speed: number, y = 0) {
-    const { trail, hunters } = this
-    if (!trail.length) trail.push({ ...p })
-    for (let last = trail[trail.length - 1], run = Math.hypot(p.x - last.x, p.z - last.z); run >= STEP; run -= STEP) {
-      last = { x: last.x + ((p.x - last.x) / run) * STEP, z: last.z + ((p.z - last.z) / run) * STEP, yaw: p.yaw }
-      trail.push(last)
-    }
-    const old = trail.length - 460
-    if (old > 0) { trail.splice(0, old); for (const h of hunters) h.at = Math.max(0, h.at - old) }
-    const end = trail.length - 1 + Math.hypot(p.x - trail[trail.length - 1].x, p.z - trail[trail.length - 1].z) / STEP
-    hunters.forEach((h, i) => {
-      const { car } = h, { pose } = car
-      h.clock += dt
-      if (h.fresh) { h.fresh = false; car.v = speed }
-      // How far along it has come
-      const off = (at: number) => { const q = this.spot(at, p); return (q.x - pose.x) ** 2 + (q.z - pose.z) ** 2 }
-      let near = off(h.at) - 1e-6
-      for (let n = 1, from = h.at; n <= 80; n++) { const next = off(from + n * 0.25); if (next < near) { near = next; h.at = from + n * 0.25 } }
-      if (near > 144) car.pose = this.spot(h.at, p)
-      const gap = (end - h.at) * STEP, bend = Math.abs(Math.atan2(Math.sin(p.yaw - pose.yaw), Math.cos(p.yaw - pose.yaw)))
-      // Two of them flank the visitor where the street is wide enough. The others stay in line, behind the camera
-      const beat = hunters[0].clock % 11, wing = (o: Hunter) => Math.abs(o.side) > 2, line = hunters.filter((o) => o !== h && !wing(o) && o.at > h.at).length
-      // Now and then one of them comes alongside
-      const bold = speed > 12 && bend < 0.3 && (hunters.length < 2 ? this.phase === 'tail' && h.clock > 3 && h.clock < 8 : this.phase === 'run' && wing(h) && i === 1 + (Math.floor(hunters[0].clock / 11) % 2) && beat > 6)
-      const want = bold ? 0.2 : (wing(h) ? 5.6 + i * 1.7 : 12.5 + line * 7) + Math.sin(h.clock * 0.8 + i) * 0.9
-      let go = Math.max(0, speed + Math.max(-9, Math.min(gap > 45 ? 18 : 11, (gap - want) * 0.8)))
-      // Nobody drives into the one in front, or into the visitor
-      const mind = (o: Pose, v: number, apart = 9) => { const [right, front] = seenFrom(pose, o.x, o.z); if (front > 0 && Math.min(Math.abs(right), Math.abs(apart)) < 2.1) go = Math.min(go, v + Math.sign(front - 5.6) * Math.sqrt(18 * Math.abs(front - 5.6))) }
-      // Of two that are side by side, the one behind gives way
-      for (const o of hunters) if (o !== h && o.at > h.at) mind(o.car.pose, o.car.v, o.side - h.side)
-      mind(p, speed)
-      if (!bold && gap < 4) go = car.v < 3 ? 0 : Math.min(go, speed * 0.78)
-      const push = Math.max(-13, Math.min(10, (Math.max(0, go) - car.v) * 3.5))
-      car.v = Math.max(0, car.v + push * dt)
-      car.brake = car.v < 0.4 || push < -3 ? 1 : 0
-
-      const ahead = 4.5 + car.v * 0.32, to = this.spot(h.at + ahead / STEP, p), beside = (s: number): P2 => [to.x + Math.cos(to.yaw) * s, to.z - Math.sin(to.yaw) * s]
-      let side = hunters.length < 2 ? (bold ? -3 : 0.4) : i ? (i % 2 ? -1 : 1) * (bold && beat > 9 ? 2.2 : 3.3) : 0.3
-      if (!y && !onRoad(...beside(side), -1.4)) side = 0
-      h.side += Math.max(-2.2 * dt, Math.min(2.2 * dt, side - h.side))
-      const [tx, tz] = beside(h.side), rx = pose.x + Math.sin(pose.yaw) * AXLE, rz = pose.z + Math.cos(pose.yaw) * AXLE
-      const turn = Math.sin(Math.atan2(rx - tx, rz - tz) - pose.yaw), curve = Math.max(-0.19, Math.min(0.19, (2 * turn) / Math.max(4, Math.hypot(tx - rx, tz - rz))))
-      h.turn += (curve - h.turn) * Math.min(1, dt * 9)
-      const yaw = pose.yaw + car.v * h.turn * dt, run = car.v * dt
-      car.pose = { x: rx - Math.sin(yaw) * (run + AXLE), z: rz - Math.cos(yaw) * (run + AXLE), yaw }
-      car.y = y
-      car.roll = (car.roll - run / 0.34) % (Math.PI * 2)
-    })
-  }
-  /** Fresh cars right behind the visitor. */
-  private hunt(p: Pose, n: number, gap: number) {
-    this.call()
-    this.trail.length = 0
-    for (let i = 130; i >= 0; i--) { const [x, z] = placeFrom(p, 0, -i * STEP); this.trail.push({ x, z, yaw: p.yaw }) }
-    for (let i = 0; i < n; i++) {
-      const d = gap + i * 8, [x, z] = placeFrom(p, 0, -d), car = this.unit({ x, z, yaw: p.yaw })
-      this.hunters.push({ car, at: this.trail.length - 1 - d / STEP, side: 0, clock: i * 3, turn: 0, fresh: true })
-      this.traffic.cars.push(car)
-    }
-  }
   /** All units off the road. */
   private call() {
-    for (const h of this.hunters.splice(0)) this.drop(this.traffic.cars, h.car)
+    this.pack.call()
     for (const q of this.pair.splice(0)) this.drop(this.traffic.cars, q.car)
     if (this.patrol && this.phase) this.patrol = undefined
   }
@@ -327,7 +237,7 @@ export class Chase extends Adventure {
   /** Puts everything on the street, and the car at one of the places to start again. */
   private ready(host: Host, i: number) {
     const p = AGAIN[i], d = host.drive
-    if (!this.units.length) { this.units.push(...BLOCKS.map((b) => this.unit(b))); this.traffic.cars.push(...this.units) }
+    if (!this.units.length) { this.units.push(...BLOCKS.map((b) => this.pack.unit(b))); this.traffic.cars.push(...this.units) }
     this.traffic.clear(RAMP.x, RAMP.z - 14, 30, 0); this.traffic.clear(GARAGE.x - 6, GARAGE.z, 13, 0)
     for (const b of BLOCKS) this.traffic.clear(b.x, b.z, 5, 0)
     this.set.g.visible = this.set.beside.visible = true
@@ -342,7 +252,8 @@ export class Chase extends Adventure {
     this.road.start(p)
     this.y = this.pitch = this.slow = this.still = 0
     this.pace = 1
-    this.hunt(p, 3, 11)
+    this.call()
+    this.pack.hunt(p, 3, 11)
     this.chopper.put(p.x - Math.sin(p.yaw) * -30, 26, p.z + Math.cos(p.yaw) * 30, p.yaw)
     host.guide(WAY)
   }
@@ -363,7 +274,7 @@ export class Chase extends Adventure {
     this.rotor = this.chopper.group.visible ? 1 / (1 + (Math.hypot(this.chopper.at.x - d.pose.x, this.chopper.at.y - this.y, this.chopper.at.z - d.pose.z) / 22) ** 2) : 0
     const { t } = this
     if (this.phase === 'tail') {
-      this.follow(dt, d.pose, Math.abs(d.speed))
+      this.pack.follow(dt, d.pose, Math.abs(d.speed), 'tail')
       this.still = Math.abs(d.speed) < 0.6 ? this.still + dt : 0
       if (this.still > 1.6) {
         host.over()
@@ -378,7 +289,7 @@ export class Chase extends Adventure {
           this.stars = 2
           this.ready(host, 0)
           d.place({ x: E + 3, z: -12, yaw: 0 })
-          this.hunt(d.pose, 3, 10)
+          this.pack.hunt(d.pose, 3, 10)
           this.own = this.holds = true
           this.chopper.hide()
           host.hint(null)
@@ -391,11 +302,11 @@ export class Chase extends Adventure {
       if (t < 0) return
       d.speed = 19
       glide(d, dt)
-      this.follow(dt, d.pose, d.speed)
+      this.pack.follow(dt, d.pose, d.speed, null)
       if (t > 5.2) { this.chopper.put(E - 6, 30, d.pose.z + 34, 0); this.road.start(d.pose); host.wanted(2); this.go(host, 21) }
     } else if (this.phase === 'run') this.run(dt, now, host)
     else if (this.phase === 'bust') {
-      this.follow(dt, d.pose, 0)
+      this.pack.follow(dt, d.pose, 0, null)
       this.y = Math.max(0, this.y - dt * 5)
       this.pitch *= Math.exp(-dt * 5)
       this.hover(dt, now.time, d.pose, 13, 17)
@@ -404,7 +315,7 @@ export class Chase extends Adventure {
         this.t = 0
         host.fade(() => { this.ready(host, i); this.go(host, 19) })
       }
-    } else if (this.phase === 'climb') { d.speed = 11; if (d.pose.x < GARAGE.x + 3) glide(d, dt); this.follow(dt, d.pose, 4) }
+    } else if (this.phase === 'climb') { d.speed = 11; if (d.pose.x < GARAGE.x + 3) glide(d, dt); this.pack.follow(dt, d.pose, 4, null) }
     else if (this.phase) this.upstairs(dt, now, host)
   }
 
@@ -433,7 +344,7 @@ export class Chase extends Adventure {
     this.pitch = air.pitch
     this.own = air.time > 0.02
     if (landed > 0.5) { host.shake(Math.min(1, landed / 7)); host.bang(Math.min(9, landed + 1)) }
-    this.follow(dt, p, Math.abs(d.speed), 0)
+    this.pack.follow(dt, p, Math.abs(d.speed), 'run')
     const [i, off] = nearest(WAY, p.x, p.z, Math.max(0, this.at - 25), 110)
     this.at = Math.max(this.at, i)
 
@@ -449,7 +360,7 @@ export class Chase extends Adventure {
 
     // Two cars come the other way on 5th Street, and both want the same spot
     if (!spring && !hill && p.x < 118 && !this.pair.length && !this.crashed) for (const s of [-1, 1]) {
-      const car = this.unit({ x: -62, z: TOP + s * 3.4, yaw: -Math.PI / 2 })
+      const car = this.pack.unit({ x: -62, z: TOP + s * 3.4, yaw: -Math.PI / 2 })
       this.pair.push({ car, v: 21, side: s })
       this.traffic.cars.push(car)
     }
@@ -525,13 +436,13 @@ export class Chase extends Adventure {
       if (film) {
         this.chopper.update(dt, now.time, [-66, west.y + 9, line - 26], [p.x, this.y, p.z], 0.9)
         d.speed = Math.max(0, 9 - t * 2.4)
-        if (t > 3.6) { this.own = this.holds = false; host.film(false); host.hint('Foot down, straight over the ramp. You need 55'); this.t = 0; this.hunt({ ...p, x: west.x0 + 2 }, 3, 1); for (const h of this.hunters) { h.at -= 14 / STEP; h.car.pose = { ...h.car.pose, x: h.car.pose.x - 14 } } }
+        if (t > 3.6) { this.own = this.holds = false; host.film(false); host.hint('Foot down, straight over the ramp. You need 55'); this.t = 0; this.pack.hunt({ ...p, x: west.x0 + 2 }, 3, 1); for (const h of this.pack.hunters) { h.at -= 14 / STEP; h.car.pose = { ...h.car.pose, x: h.car.pose.x - 14 } } }
         return
       }
       this.own = air.time > 0.02
       const over = p.x > LEAP.x + 0.5 && p.x < east.x0 + 2
-      if (p.x < LEAP.x - 2) this.follow(dt, p, Math.abs(d.speed), west.y)
-      else for (const h of this.hunters) if (h.car.v > 0) {
+      if (p.x < LEAP.x - 2) this.pack.follow(dt, p, Math.abs(d.speed), null, west.y)
+      else for (const h of this.pack.hunters) if (h.car.v > 0) {
         // They think better of it, just in time
         h.car.v = Math.max(0, h.car.v - 17 * dt)
         h.car.brake = 1
@@ -620,7 +531,7 @@ export class Chase extends Adventure {
     this.patrol = undefined
     for (const c of this.units.splice(0)) this.drop(this.traffic.cars, c)
     this.stars = this.slow = this.still = 0
-    this.trail.length = 0
+    this.pack.trail.length = 0
     this.ground = []
     this.blast.clear()
     this.chopper.hide()

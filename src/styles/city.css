@@ -309,3 +309,8 @@
   .city[data-fight] .egg-slot { top: calc(var(--header) + 7.4rem); }
   .city[data-fight='boat'] .story-hint { bottom: calc(max(1.4rem, env(safe-area-inset-bottom)) + 11rem); width: max-content; }
 }
+/* In the mansion the thief is in the middle, so on small screens everything to read goes to the top */
+@media not ((hover: hover) and (pointer: fine) and (min-width: 60rem)) {
+  .city[data-era] .story-hint { position: absolute; left: var(--gutter); top: calc(var(--header) + 0.5rem); bottom: auto; translate: none; width: max-content; max-width: min(26rem, calc(100% - 2 * var(--gutter) - 6.6rem)); font-size: 0.95rem; text-align: left; }
+  .city[data-era] .egg-slot { top: calc(var(--header) + 5.6rem); }
+}

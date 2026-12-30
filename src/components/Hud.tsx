@@ -45,7 +45,7 @@ export function Hud({ scene, ui, say, map, onMap }: { scene: Scene; ui: Ui; say:
     setAudible(true)
   }
 
-  const driving = ui.mode === 'drive', lesson = ui.exam.active || !!ui.drill.id
+  const driving = ui.mode === 'drive' && ui.era !== 'palace', lesson = ui.exam.active || !!ui.drill.id
   const arrow = (side: number, name: string, d: string) => (
     <button type="button" className="blinker" aria-pressed={ui.blink === side} aria-label={`Signal ${name}`} onClick={() => run((g) => g.signal(side))}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg></button>
   )

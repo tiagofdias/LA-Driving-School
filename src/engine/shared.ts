@@ -31,6 +31,11 @@ export const shared = {
   uSirenAt: { value: new Vector2() },
   /** A lamp next to the camera for close-ups at night: x, y, z, strength. */
   uFilm: { value: new Vector4() },
+  /** The flashlights in the mansion: place and strength, then the way they point and which way that is on the map. */
+  uTorch: { value: Array.from({ length: 4 }, () => new Vector4()) },
+  uBeam: { value: Array.from({ length: 4 }, () => new Vector4(0, 0, -1, 0)) },
+  /** The alarm of the mansion, 0 to 1. */
+  uAlarm: { value: 0 },
   /** Color and strength of the light under the car. */
   uGlow: { value: new Vector4() },
   /** How hard the ground shakes, 0 to 1. */
@@ -146,7 +151,23 @@ ${SIREN}
 /** The visitor's car sets this to 0: its lamps do not light its own body. */
 float others = 1.0;
 float lampAt(vec3 to, vec3 n) { float d2 = dot(to, to); return max(dot(n, to), 0.0) / sqrt(d2) * 34.0 / (d2 + 14.0); }
+uniform vec4 uTorch[4], uBeam[4];
+uniform float uAlarm;
+/** One flashlight in the mansion: a hot middle, a ring, and a soft edge. */
+vec3 torch(int i, vec3 p, vec3 n) {
+  vec3 to = uTorch[i].xyz - p; float d = max(length(to), 0.05), c = dot(-to / d, uBeam[i].xyz), r = acos(clamp(c, -1.0, 1.0)) / 0.5;
+  float spot = 0.75 * exp(-r * r * 9.0) + 0.42 * smoothstep(1.0, 0.72, r) + 0.16 * exp(-pow((r - 0.62) * 9.0, 2.0));
+  return vec3(1.0, 0.94, 0.82) * uTorch[i].w * spot * (0.12 + 0.88 * max(dot(n, to / d), 0.0)) / (0.55 + d * d * 0.085);
+}
+vec3 alarmed(vec3 p, vec3 n) { return vec3(1.0, 0.035, 0.02) * uAlarm * (0.09 + 0.36 * swell(uTime * 0.62, -1.0)) * (0.7 + 0.3 * n.y); }
+/** A little light from the camera, so that nobody gets lost in the dark. */
+vec3 fill(vec3 p, vec3 n) { vec3 to = uFilm.xyz - p; float d2 = dot(to, to); return vec3(0.62, 0.78, 1.0) * uFilm.w * (0.2 + 0.8 * max(dot(n, to), 0.0) / sqrt(d2 + 0.01)) / (1.0 + d2 * 0.6); }
 vec3 lampLight(vec3 p, vec3 n) {
+  if (p.x > 7900.0 && p.x < 8100.0) {
+    vec3 sum = alarmed(p, n) + fill(p, n) + vec3(0.09, 0.12, 0.19) + vec3(0.35, 0.5, 0.85) * pow(1.0 - max(dot(n, normalize(cameraPosition - p)), 0.0), 2.5) * (0.6 + 0.4 * n.y);
+    for (int i = 0; i < 4; i++) if (uTorch[i].w > 0.0) sum += torch(i, p, n);
+    return sum;
+  }
   // Rooms are lit from the ceiling at any hour
   if (p.x > 46.0 && p.x < 66.0 && p.z > -126.0 && p.z < -94.0) return vec3(1.0, 0.93, 0.84) * (0.55 + 0.45 * n.y + 0.12 * n.x);
   if (p.x > 30.0 && p.x < 54.0 && p.z > -305.0 && p.z < -285.0) return vec3(0.88, 0.95, 1.0) * (0.45 + 0.5 * n.y + 0.1 * n.z);

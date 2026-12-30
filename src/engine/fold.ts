@@ -1,10 +1,11 @@
-import { type BufferGeometry, type DirectionalLight, Group, InstancedMesh, Mesh, type Object3D, PlaneGeometry, type Scene, SkinnedMesh } from 'three'
+import { BufferAttribute, BufferGeometry, type DirectionalLight, Group, InstancedMesh, type InterleavedBufferAttribute, Mesh, type Object3D, PlaneGeometry, type Scene, SkinnedMesh } from 'three'
 import { Adventure, ease, type Host, type Now } from './adventure'
-import { angleAt, bend, OVERHEAD, sliced, under } from './bend'
+import { angleAt, bend, OVERHEAD, under } from './bend'
 import { Builder, canvas, fitText, printed } from './build'
 import { BLOCK_X } from './map'
 import type { Drive, Pose } from './physics'
 import type { Shot } from './quake'
+import type { Numbers, Sliced, Whole } from './slices.worker'
 
 /** The corner of Broadway and 8th Street, where nobody should turn backwards. */
 const CORNER = { x: 0, z: 0, near: 24 }, SIGN = { x: 12.2, z: -33 }
@@ -26,6 +27,9 @@ function warning() {
   g.rotation.y = -0.12
   return g
 }
+
+const raw = (a: BufferAttribute | InterleavedBufferAttribute) => ('data' in a && 'offset' in a
+  ? { from: a.data.array as Numbers, step: a.data.stride, at: a.offset, size: a.itemSize, normalized: a.normalized } : { from: (a as BufferAttribute).array as Numbers, step: a.itemSize, at: 0, size: a.itemSize, normalized: a.normalized })
 
 /**
  * Somebody turned the corner backwards, and Broadway curls up into the sky with everything on it.
@@ -74,39 +78,64 @@ export class Fold extends Adventure {
     shadow.getFrameExtents = () => { all(true); return extents.call(shadow) }
   }
 
-  present(free: boolean, x: number, z: number) {
+  present() {
     this.sign.visible = !this.phase
-    // Long walls and roads get their slices near the corner, a few in every frame
-    if (this.phase || (free && Math.hypot(x - CORNER.x, z - CORNER.z) < 90)) this.prepare(4)
     // They look the same until something bends, so they can move in one after the other
     if (this.phase) for (let i = 0; i < 12 && this.shown < this.cuts.length; i++) { const [m, , slices] = this.cuts[this.shown++]; m.geometry = slices }
   }
-  private prepare(ms: number) {
-    if (!this.work) {
-      this.work = []
-      this.scene.traverse((o) => { if (o instanceof Mesh && !(o instanceof SkinnedMesh) && !(o instanceof InstancedMesh) && o !== this.sky) this.work!.push(o) })
+  /** Long walls and roads get their slices as soon as somebody looks like turning backwards. */
+  private prepare() {
+    if (this.work) return
+    const work: Mesh[] = this.work = [], open = new Map<number, Mesh>()
+    this.scene.traverse((o) => { if (o instanceof Mesh && !(o instanceof SkinnedMesh) && !(o instanceof InstancedMesh) && o !== this.sky) work.push(o) })
+    const cutter = new Worker(new URL('./slices.worker.ts', import.meta.url), { type: 'module' })
+    let id = 0
+    const send = () => {
+      for (let m = work.pop(); m; m = work.pop()) {
+        const g = m.geometry as BufferGeometry, P = g.getAttribute('position')
+        if (!g.index && P.count > 200000) continue
+        m.updateWorldMatrix(true, false)
+        // Whatever reaches for miles is far away, and coarse slices do
+        g.computeBoundingBox()
+        const box = g.boundingBox!, wide = box.max.x - box.min.x > 1500 && box.max.y - box.min.y > 30, names = ['position', ...Object.keys(g.attributes).filter((n) => n !== 'position')]
+        open.set(++id, m)
+        const whole: Whole = { id, parts: names.map((n) => raw(g.getAttribute(n))), index: (g.index?.array ?? null) as Whole['index'], count: P.count, groups: g.groups, world: m.matrixWorld.elements, gap: wide ? 40 : 6, long: wide ? 60 : 9 }
+        cutter.postMessage(whole)
+        return
+      }
+      if (!open.size) cutter.terminate()
     }
-    const end = performance.now() + ms
-    while (this.work.length && performance.now() < end) {
-      const m = this.work.pop()!
-      if (!m.geometry.index && m.geometry.getAttribute('position').count > 200000) continue
-      m.updateWorldMatrix(true, false)
-      // Whatever reaches for miles is far away, and coarse slices do
-      m.geometry.computeBoundingBox()
-      const box = m.geometry.boundingBox!, wide = box.max.x - box.min.x > 1500 && box.max.y - box.min.y > 30, g = sliced(m.geometry, m.matrixWorld, wide ? 40 : 6, wide ? 60 : 9)
-      if (g) this.cuts.push([m, m.geometry, g])
+    cutter.onmessage = ({ data: { id, cut } }: MessageEvent<Sliced>) => {
+      const m = open.get(id)!, g = m.geometry as BufferGeometry
+      open.delete(id)
+      if (cut) {
+        const out = new BufferGeometry()
+        ;['position', ...Object.keys(g.attributes).filter((n) => n !== 'position')].forEach((n, i) => out.setAttribute(n, new BufferAttribute(cut.parts[i], g.getAttribute(n).itemSize, g.getAttribute(n).normalized)))
+        out.setIndex(new BufferAttribute(cut.index, 1))
+        for (const p of cut.groups) out.addGroup(p.start, p.count, p.materialIndex)
+        out.boundingBox = g.boundingBox
+        out.boundingSphere = g.boundingSphere
+        Object.assign(out.userData, g.userData)
+        this.cuts.push([m, g, out])
+      }
+      send()
     }
+    // One in the works and one waiting, so that copying never takes long
+    send()
+    send()
   }
 
   watch(_dt: number, d: Drive) {
     const { x, z, yaw } = d.pose, turn = Math.atan2(Math.sin(yaw - this.yaw), Math.cos(yaw - this.yaw))
     this.yaw = yaw
+    if (Math.abs(this.turned) > 0.2) this.prepare()
     if (d.speed > 0.8 || Math.hypot(x - CORNER.x, z - CORNER.z) > CORNER.near) this.turned = 0
     else if (d.speed < -0.5) this.turned += turn
     return Math.abs(this.turned) > 1.15
   }
 
   begin(host: Host) {
+    this.prepare()
     this.phase = 'curl'
     this.t = this.crane = this.said = this.turned = 0
     this.thud = false

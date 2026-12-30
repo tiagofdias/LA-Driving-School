@@ -20,6 +20,7 @@
     "giants": "node scripts/build-giants.mjs",
     "dog": "node scripts/build-dog.mjs",
     "cat": "node scripts/build-cat.mjs",
+    "galaxy": "node scripts/build-galaxy.mjs",
     "traffic": "node scripts/build-traffic.mjs",
     "trees": "node scripts/build-trees.mjs",
     "predeploy": "npm run build",

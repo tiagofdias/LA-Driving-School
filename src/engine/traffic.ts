@@ -4,6 +4,7 @@ import {
 import type { TrafficModel } from './assets'
 import { Builder, pick, seeded } from './build'
 import { BLOCK_X, BLOCK_Z, broken, byHydrant, COLS, DONUT, SET, isClear, layLanes, MID_AVENUE, MID_STREET, offset, PARK_Z, ROWS, SCHOOL, signal, type P2 } from './map'
+import { trafficHalos, trafficPools } from './lamps'
 import { world } from './materials'
 import { corners, seenFrom, type Pose } from './physics'
 import { COMMON, END, FOLD, FOLD_ALONE, shared } from './shared'
@@ -93,6 +94,8 @@ export class Traffic {
   private readonly rand = seeded(991)
   private readonly bodies: { mesh: InstancedMesh; paint: InstancedBufferAttribute; state: InstancedBufferAttribute; n: number }[]
   private readonly flare: InstancedMesh
+  private readonly pool: InstancedMesh
+  private readonly lamps: InstancedBufferAttribute
   private readonly blob: InstancedMesh
   private readonly bar: { body: InstancedMesh; glow: InstancedMesh }
   private readonly m = new Matrix4()
@@ -119,10 +122,14 @@ export class Traffic {
       this.group.add(mesh)
       return { mesh, paint, state, n: 0 }
     })
-    this.flare = this.flares()
+    this.lamps = new InstancedBufferAttribute(new Float32Array(ROOM * 12), 4)
+    this.lamps.setUsage(DynamicDrawUsage)
+    this.flare = trafficHalos(ROOM * 3, this.lamps)
+    this.pool = trafficPools(ROOM * 3, this.lamps)
+    this.pool.instanceMatrix = this.flare.instanceMatrix
     this.blob = this.blobs()
     this.bar = this.lightBar()
-    this.group.add(this.flare, this.blob, this.bar.body, this.bar.glow)
+    this.group.add(this.flare, this.pool, this.blob, this.bar.body, this.bar.glow)
     this.park()
     this.populate()
   }
@@ -145,43 +152,13 @@ export class Traffic {
         // Clear coat
         float edge = pow(1.0 - max(dot(N, normalize(cameraPosition - vW)), 0.0), 5.0);
         reflectedLight.indirectSpecular += mix(uHorizon, uMid, clamp(reflect(normalize(vW - cameraPosition), N).y * 3.0, 0.0, 1.0)) * (0.02 + 0.55 * edge) * vC.a;
-        float blink = step(0.5, fract(uTime * 1.4)), side = vL.x > 0.0 ? vState.w : vState.z;
-        totalEmissiveRadiance += vec3(1.0, 0.03, 0.015) * vFx.z * (0.12 + 0.7 * uNight + 3.2 * vState.y);
-        totalEmissiveRadiance += vec3(1.0, 0.93, 0.8) * vFx.w * (0.5 + 3.0 * uNight);
-        totalEmissiveRadiance += vec3(1.0, 0.42, 0.02) * max(vFx.z, vFx.w) * side * blink * 4.0 * step(0.35, abs(vL.x));`,
+        float beat = fract(uTime * 1.4), blink = smoothstep(0.5, 0.58, beat) * smoothstep(1.0, 0.94, beat), side = vL.x > 0.0 ? vState.w : vState.z;
+        totalEmissiveRadiance += vec3(1.0, 0.016, 0.006) * vFx.z * (0.06 + 0.6 * uNight + 2.6 * vState.y);
+        totalEmissiveRadiance += vec3(1.0, 0.93, 0.8) * vFx.w * (0.15 + 3.0 * uNight);
+        totalEmissiveRadiance += vec3(1.0, 0.26, 0.008) * max(vFx.z, vFx.w) * side * blink * 4.0 * step(0.35, abs(vL.x));`,
     })
   }
 
-  private flares() {
-    const mesh = new InstancedMesh(new PlaneGeometry(1, 1), new ShaderMaterial({
-      uniforms: shared, transparent: true, depthWrite: false, blending: AdditiveBlending,
-      vertexShader: /* glsl */ `
-        ${COMMON} ${FOLD} varying vec2 vUv; varying vec3 vC; varying float vSpread;
-        void main() {
-          vUv = uv - 0.5;
-          vec3 at = (instanceMatrix * vec4(0.0, 0.66, 0.0, 1.0)).xyz, nose = normalize(mat3(instanceMatrix) * vec3(0.0, 0.0, -1.0));
-          vec3 eye = normalize(cameraPosition - at);
-          float face = dot(nose, eye), front = step(0.0, face);
-          at += nose * (front > 0.5 ? 2.2 : -2.3);
-          vec4 v = seen(at);
-          vSpread = 0.7 * abs(face);
-          vC = mix(vec3(0.9, 0.06, 0.05), vec3(1.0, 0.88, 0.7), front) * uNight * exp(v.z * 0.008) * smoothstep(0.25, 0.8, abs(face));
-          v.xy += position.xy * vec2(4.6, 2.4);
-          gl_Position = uNight < 0.05 ? vec4(2.0) : projectionMatrix * v;
-        }`,
-      fragmentShader: /* glsl */ `
-        ${COMMON} varying vec2 vUv; varying vec3 vC; varying float vSpread;
-        void main() {
-          vec2 p = vUv * vec2(4.6, 2.4), o = vec2(vSpread, 0.0);
-          float a = exp(-length(p - o) * 5.0) + exp(-length(p + o) * 5.0);
-          gl_FragColor = vec4(vC * a * smoothstep(0.5, 0.3, max(abs(vUv.x), abs(vUv.y))), 1.0);
-          ${END}
-        }`,
-    }), ROOM * 3)
-    mesh.renderOrder = 6
-    mesh.frustumCulled = false
-    return mesh
-  }
   /** The dark patch under every car that no shadow map gets right. */
   private blobs() {
     const mesh = new InstancedMesh(new PlaneGeometry(2.7, 5.4).rotateX(-Math.PI / 2).translate(0, 0.015, 0), new ShaderMaterial({
@@ -355,7 +332,8 @@ export class Traffic {
       b.paint.setXYZW(i, c.paint.r, c.paint.g, c.paint.b, c.siren || c.police ? 1 : 0)
       b.state.setXYZW(i, c.roll, c.brake, c.blink === 1 || c.blink === 2 ? 1 : 0, c.blink === -1 || c.blink === 2 ? 1 : 0)
       this.blob.setMatrixAt(all++, this.m)
-      if (c.loop || c.siren) this.flare.setMatrixAt(lit++, this.m)
+      const left = c.blink === 1 || c.blink === 2 ? 1 : 0, right = c.blink === -1 || c.blink === 2 ? 1 : 0, on = c.loop || c.siren ? 1 : 0
+      if (on || left || right) { this.lamps.setXYZW(lit, on, c.brake, left, right); this.flare.setMatrixAt(lit++, this.m) }
       if (c.siren || c.police) this.bar.body.setMatrixAt(bars++, this.m)
       if (c.siren) for (let k = 0; k < 2; k++) this.bar.glow.setMatrixAt(sirens++, this.m)
     }
@@ -366,7 +344,8 @@ export class Traffic {
     }
     for (const b of this.bodies) { b.mesh.count = b.n; for (const a of [b.mesh.instanceMatrix, b.paint, b.state]) a.needsUpdate = true }
     this.blob.count = all
-    this.flare.count = lit
+    this.flare.count = this.pool.count = lit
+    this.lamps.needsUpdate = true
     this.bar.body.count = bars
     this.bar.glow.count = sirens
     this.bar.body.instanceMatrix.needsUpdate = this.bar.glow.instanceMatrix.needsUpdate = true

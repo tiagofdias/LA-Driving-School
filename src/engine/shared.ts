@@ -24,6 +24,8 @@ export const shared = {
   uRound: { value: 0 },
   /** x, z, yaw, headlight strength */
   uCar: { value: new Vector4() },
+  /** The car's tail lights, brake lights, and turn signals on the left and on the right. */
+  uSignals: { value: new Vector4() },
   /** A lamp next to the camera for close-ups at night: x, y, z, strength. */
   uFilm: { value: new Vector4() },
   /** Color and strength of the light under the car. */
@@ -66,7 +68,7 @@ uniform vec4 uFold, uSea;
 uniform vec3 uZenith, uMid, uHorizon, uSun, uFog, uGround, uSunDir;
 // Light that bounced off warm walls. It balances the blue of a clear sky, so other skies get none of it.
 vec3 warmed(vec3 tint) { return mix(vec3(1.0), tint, smoothstep(0.02, 0.22, uMid.b - uMid.r)); }
-uniform vec4 uCar, uGlow, uFilm;
+uniform vec4 uCar, uGlow, uFilm, uSignals;
 uniform sampler2D tNoise;
 const float LAMP_GAP = ${LAMP_GAP.toFixed(1)};
 
@@ -101,8 +103,26 @@ vec3 haze(vec3 color, vec3 world) {
   return mix(color, uFog * (0.72 + 0.2 * uSunPower * glow), k);
 }
 `
+/**
+ * Low beams at a point in front of a car: right, up, ahead. Two lamps, a hot spot far down the lane, a wide soft carpet close by,
+ * and the sharp upper edge that rises to the right, so that nobody who comes the other way is blinded.
+ */
+export const BEAM = /* glsl */ `
+float lowBeam(vec3 p) {
+  if (p.z <= 0.05) return 0.0;
+  float sum = 0.0;
+  for (float s = -1.0; s < 2.0; s += 2.0) {
+    float h = (p.x - 0.68 * s) / p.z, v = (p.y - 0.65) / p.z, edge = -0.008 + clamp(h * 0.3, 0.0, 0.035);
+    float hot = exp(-h * h * 22.0) * exp(-pow((v + 0.03) * 17.0, 2.0)), wide = exp(-h * h * 2.6) * exp(-max(-v, 0.0) * 3.4);
+    sum += (hot + 0.42 * wide) * (0.03 + 0.97 * smoothstep(edge + 0.012, edge - 0.006, v));
+  }
+  return sum * smoothstep(0.0, 2.2, p.z) / (1.0 + p.z * 0.035 + p.z * p.z * 0.0011);
+}`
 /** Light from the street lamps and the car's own headlights. Costs nothing by day. */
 export const LAMPS = /* glsl */ `
+${BEAM}
+/** The visitor's car sets this to 0: its lamps do not light its own body. */
+float others = 1.0;
 float lampAt(vec3 to, vec3 n) { float d2 = dot(to, to); return max(dot(n, to), 0.0) / sqrt(d2) * 34.0 / (d2 + 14.0); }
 vec3 lampLight(vec3 p, vec3 n) {
   // Rooms are lit from the ceiling at any hour
@@ -128,12 +148,13 @@ vec3 lampLight(vec3 p, vec3 n) {
   vec3 light = vec3(1.0, 0.72, 0.42) * near * uNight * 1.15;
   vec2 q = p.xz - uCar.xy; float c = cos(uCar.z), s = sin(uCar.z);
   q = vec2(c * q.x - s * q.y, s * q.x + c * q.y);
-  float ahead = -q.y - 1.9;
-  if (ahead > 0.0 && ahead < 70.0) {
-    float w = 0.5 + ahead * 0.2, beam = 0.0;
-    beam += exp(-pow((q.x - 0.7) / w, 2.0)) + exp(-pow((q.x + 0.7) / w, 2.0));
-    beam *= smoothstep(0.0, 3.0, ahead) * exp(-ahead * 0.045) * exp(-max(p.y - 0.5 - ahead * 0.05, 0.0) * 1.4);
-    light += vec3(1.0, 0.95, 0.86) * beam * uCar.w * 1.5 * uNight;
+  float ahead = -q.y - 1.9, back = q.y - 2.0;
+  if (others > 0.5 && ahead > 0.0 && ahead < 90.0) light += vec3(1.0, 0.93, 0.82) * lowBeam(vec3(q.x, p.y, ahead)) * (0.45 + 0.55 * max(dot(n, normalize(vec3(s * -q.y, 0.65 - p.y, c * -q.y))), 0.0)) * uCar.w * uNight * 5.0;
+  // Brake lights turn whatever is behind the car red, and turn signals beat on the corners
+  if (others > 0.5 && dot(q, q) < 90.0 && uCar.w > 0.0) {
+    float side = q.x < 0.0 ? uSignals.z : uSignals.w;
+    light += vec3(1.0, 0.035, 0.015) * (0.28 * uSignals.x + 0.6 * uSignals.y) * exp(-length(vec3(max(abs(q.x) - 0.5, 0.0), (p.y - 0.5) * 0.8, back - 0.5)) * 1.1) * smoothstep(-0.5, 0.5, back) * uNight;
+    if (side > 0.0) light += vec3(1.0, 0.34, 0.03) * side * 0.85 * exp(-length(vec3(abs(q.x) - 1.3, (p.y - 0.4) * 0.8, abs(q.y) - 2.2)) * 1.25) * uNight;
   }
   if (uFilm.w > 0.0) { vec3 to = uFilm.xyz - p; float d2 = dot(to, to); light += vec3(1.0, 0.88, 0.72) * uFilm.w * uNight * max(dot(n, to), 0.0) / sqrt(d2) / (0.6 + d2); }
   return light;

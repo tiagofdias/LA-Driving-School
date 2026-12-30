@@ -32,10 +32,11 @@ export class Meter {
     this.gl.endQuery(this.timer!.TIME_ELAPSED_EXT)
     this.running = false
   }
-  /** Milliseconds for a usual frame since the last call, or null if there is no telling. */
+  /** Milliseconds for one of the longer frames since the last call, or null if there is no telling. Every other frame also draws the shadows. */
   take(): number | null {
     const t = this.times.sort((a, b) => a - b)
     this.times = []
-    return t.length < 5 || t[t.length >> 1] <= 0 ? null : t[t.length >> 1]
+    const usual = t[Math.floor(t.length * 0.7)]
+    return t.length < 5 || usual <= 0 ? null : usual
   }
 }

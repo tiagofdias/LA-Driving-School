@@ -116,7 +116,7 @@ export const cloth = (map: Texture | null, normalMap: Texture | null, roughness:
  * Everything built from simple shapes: rooms, street furniture, cornices. Color, glow and "indoors" come with each corner.
  * Rooms carry their own light, whatever the time of day.
  */
-export const built = world(new MeshStandardMaterial({ roughness: 0.75 }), 'built', {
+const plainly = () => world(new MeshStandardMaterial({ roughness: 0.75 }), 'built', {
   both: 'varying vec3 vC; varying vec4 vFx;',
   vertexHead: 'attribute vec3 aColor; attribute vec4 aFx;',
   vertex: 'vC = aColor; vFx = aFx;',
@@ -133,3 +133,6 @@ export const built = world(new MeshStandardMaterial({ roughness: 0.75 }), 'built
     } else reflectedLight.indirectDiffuse *= 0.62 + 0.38 * smoothstep(0.0, 5.0, vW.y);
     totalEmissiveRadiance += vC * vFx.x;`,
 })
+export const built = plainly()
+/** The same for things drawn many times at once. One material for both would be set up again at every change between them. */
+export const builtMany = plainly()

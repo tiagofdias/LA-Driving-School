@@ -1,4 +1,4 @@
-import { Color, CustomToneMapping, Frustum, type BufferGeometry, type Group, type InstancedMesh, type Material, MathUtils, Matrix4, PCFShadowMap, PerspectiveCamera, Sphere, Vector3, WebGLRenderer, type Light, type Mesh, type Object3D, type Sprite, type Texture } from 'three'
+import { Color, CustomToneMapping, type DepthTexture, Frustum, type BufferGeometry, type Group, type InstancedMesh, type Material, MathUtils, Matrix4, PCFShadowMap, PerspectiveCamera, Sphere, Vector3, WebGLRenderer, type Light, type Mesh, type Object3D, type ShaderMaterial, type Sprite, type Texture } from 'three'
 import type { Review } from '../content'
 import { FLEET, STOCK, type Build, type VehicleId } from '../fleet'
 import { CAST, loadAssets, loadMoves, loadPerson, loadProps } from './assets'
@@ -19,7 +19,7 @@ import { LOOKS, TODAY } from './palette'
 import { People, type Person } from './people'
 import { CAR, corners, Drive, MPH, placeFrom, walkClear, type Impact, type Pose } from './physics'
 import './film'
-import { sharpenFacades, type Facades } from './buildings'
+import { card, sharpenFacades, type Facades } from './buildings'
 import { BIKES, SEAT, SPOTS, type SpotId } from './places'
 import { lotAt, turnIn } from './route'
 import { Fold } from './fold'
@@ -276,6 +276,8 @@ export class Engine {
     this.renderer.setOpaqueSort(this.nearFirst)
     // Asking whether a shader was built right makes the processor wait for the graphics card
     this.renderer.debug.checkShaderErrors = query.get('debug') === 'check'
+    card.renderer = this.renderer
+    card.pause = async () => { await this.frameEnd(); return !this.disposed }
     this.meter = new Meter(this.renderer.getContext() as WebGL2RenderingContext)
 
     this.resizeObserver = new ResizeObserver(() => this.resize())
@@ -428,7 +430,7 @@ export class Engine {
   /** Sends the pictures of a model to the graphics card, one at a time. */
   private async upload(root: Object3D, pause = this.frameEnd as () => Promise<unknown>) {
     const textures = new Set<Texture>()
-    root.traverse((o) => { const m = (o as Mesh).material; if (m) for (const one of [m].flat()) for (const v of Object.values(one)) if ((v as Texture | null)?.isTexture) textures.add(v as Texture) })
+    root.traverse((o) => { const m = (o as Mesh).material; if (m) for (const one of [m].flat()) for (const v of [...Object.values(one), ...Object.values((one as ShaderMaterial).uniforms ?? ({} as Record<string, { value: unknown }>)).map((u) => u?.value)]) if ((v as Texture | null)?.isTexture && !(v as Texture).isRenderTargetTexture && !(v as DepthTexture).isDepthTexture && (v as Texture).image) textures.add(v as Texture) })
     for (const t of textures) { if (this.disposed) return; await pause(); this.renderer.initTexture(t) }
   }
   private readonly prepared = new Map<VehicleId, Promise<Car | null>>()
@@ -1107,11 +1109,12 @@ export class Engine {
     this.took += ms
     if (n < 40 && (n < 12 || this.took < 1500)) return
     this.took = 0
-    const median = this.samples.sort((a, b) => a - b)[n >> 1], { wait } = this, gpu = this.meter.take()
+    // Not the frame in the middle: a picture that hangs every third time has a fine one, and still stutters
+    const usual = this.samples.sort((a, b) => a - b)[Math.floor(n * 0.7)], { wait } = this, gpu = this.meter.take()
     this.samples = []
     if (this.slower) {
       // A screen that shows 50 pictures a second, or a busy processor, gains nothing from a blurry city
-      const vain = median > this.slower * 0.93
+      const vain = usual > this.slower * 0.93
       this.slower = 0
       if (vain) { this.rest = wait.less; wait.less *= 2; this.sharpen(this.before); return }
     }
@@ -1119,19 +1122,19 @@ export class Engine {
       // The graphics card says how long it really needs, so nothing has to be tried out
       const at = (level: number) => gpu * (this.density(level) / this.density(this.level)) ** 2
       this.samples = []
-      if (median > 19.5 && gpu > 12.5) { let l = this.level; while (l < SHARP.length - 1 && at(l) > 12.5) l++; if (l !== this.level) this.sharpen(l) }
+      if (usual > 19.5 && gpu > 12.5) { let l = this.level; while (l < SHARP.length - 1 && at(l) > 12.5) l++; if (l !== this.level) this.sharpen(l) }
       // More than the screen can show only comes from time that is really left over
-      else if (this.level > 0 && this.density(this.level - 1) > this.density(this.level) && at(this.level - 1) < (this.level > USUAL ? 10.5 : Math.min(7, median * 0.6))) this.sharpen(this.level - 1)
+      else if (this.level > 0 && this.density(this.level - 1) > this.density(this.level) && at(this.level - 1) < (this.level > USUAL ? 10.5 : Math.min(7, usual * 0.6))) this.sharpen(this.level - 1)
       return
     }
-    if (median > 19.5) {
+    if (usual > 19.5) {
       // Too slow right after more sharpness: that was too much, and the next try has to wait longer
       if (this.smooth < 0) { wait.more *= 2; this.smooth = 0; this.sharpen(this.level + 1); return }
       this.smooth = 0
       if (this.rest > 0 || this.level === SHARP.length - 1) return
-      this.slower = median
+      this.slower = usual
       this.before = this.level
-      this.sharpen(this.level + (median > 32 ? 2 : 1))
+      this.sharpen(this.level + (usual > 32 ? 2 : 1))
     } else {
       this.smooth = Math.max(0, this.smooth) + 40
       if (this.level > USUAL && this.smooth > wait.more) { this.sharpen(this.level - 1); this.smooth = -1 }
@@ -1411,7 +1414,7 @@ export class Engine {
     const cam = this.camera.position
     if (car) {
       car.group.updateMatrixWorld()
-      car.faceLamps(car.group.worldToLocal(this.eye.copy(cam)).z)
+      car.shareLight()
       this.eye.copy(cam)
     }
     if (!away) this.traffic.draw(cam.x, cam.z)

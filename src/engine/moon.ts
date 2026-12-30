@@ -1,9 +1,10 @@
-import { AdditiveBlending, BufferAttribute, ConeGeometry, CylinderGeometry, DodecahedronGeometry, DoubleSide, Group, LatheGeometry, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, ShaderMaterial, TextureLoader, Vector3, type Texture, SphereGeometry, TorusGeometry, Vector2, type BufferGeometry, type Object3D } from 'three'
+import { AdditiveBlending, BufferAttribute, ConeGeometry, CylinderGeometry, DodecahedronGeometry, DoubleSide, Group, LatheGeometry, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, ShaderMaterial, Vector3, type Texture, SphereGeometry, TorusGeometry, Vector2, type BufferGeometry, type Object3D } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { Adventure, Air, ease, glide, type Host, type Now } from './adventure'
 import { Blast } from './blast'
-import { Builder, canvas, fitText, instanced, place, printed, seeded } from './build'
+import { breathe, Builder, canvas, fitText, instanced, photo, place, printed, seeded } from './build'
 import type { Era } from './era'
+import { galaxy } from './galaxy'
 import { PAD } from './map'
 import { world } from './materials'
 import type { Pose } from './physics'
@@ -116,7 +117,7 @@ const lit = (color: string, a: string) => new ShaderMaterial({
 /** Our own planet, North America first. The maps come from scripts/build-earth.mjs. */
 const EARTH = new Vector3(450, 330, -1600)
 function earth() {
-  const load = (name: string) => new TextureLoader().loadAsync(`${import.meta.env.BASE_URL}textures/${name}.webp`), uniforms = { ...shared, tLand: { value: null as Texture | null }, tAir: { value: null as Texture | null }, uDawn: { value: new Vector3(0.72, 0.2, 0.62).normalize() } }
+  const uniforms = { ...shared, tLand: { value: null as Texture | null }, tAir: { value: null as Texture | null }, uDawn: { value: new Vector3(0.72, 0.2, 0.62).normalize() } }
   const m = new Mesh(new SphereGeometry(1, 96, 64).rotateY((95 / 180) * Math.PI - Math.PI / 2).rotateX((24 / 180) * Math.PI), new ShaderMaterial({
     uniforms,
     vertexShader: 'varying vec3 vN, vV; varying vec2 vUv; void main() { vUv = uv; vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vV = normalize(cameraPosition - w.xyz); gl_Position = projectionMatrix * viewMatrix * w; }',
@@ -138,7 +139,7 @@ function earth() {
   }))
   m.scale.setScalar(210)
   m.lookAt(EARTH.clone().negate())
-  const ready = Promise.all([load('earth'), load('earth-air')]).then(([land, air]) => {
+  const ready = Promise.all([photo('earth'), photo('earth-air')]).then(([land, air]) => {
     land.colorSpace = SRGBColorSpace
     for (const t of [land, air]) t.anisotropy = 4
     uniforms.tLand.value = land
@@ -148,7 +149,7 @@ function earth() {
 }
 
 /** The Moon itself, for as long as the exam takes. */
-function createMoon() {
+async function createMoon() {
   const group = new Group(), still = new Group(), rand = seeded(77)
   const dust = world(new MeshStandardMaterial({ roughness: 1 }), 'moon', {
     dry: true,
@@ -157,20 +158,26 @@ function createMoon() {
       diffuseColor.rgb = vec3(0.27, 0.265, 0.255) * (0.62 + 0.5 * n.b + 0.22 * m.r + 0.2 * (f.r - 0.5));`,
     normal: 'N = normalize(N + vec3(texture2D(tNoise, vW.xz * 0.23).r - 0.5, 0.0, texture2D(tNoise, vW.xz * 0.23 + 0.5).g - 0.5) * 0.5 * exp(-length(cameraPosition - vW) * 0.02)); normal = normalize((viewMatrix * vec4(N, 0.0)).xyz);',
   })
-  const sheet = (w: number, d: number, nx: number, nz: number, cx: number, cz: number, drop: (x: number, z: number) => number) => {
+  const sheet = async (w: number, d: number, nx: number, nz: number, cx: number, cz: number, drop: (x: number, z: number) => number) => {
     const g: BufferGeometry = new PlaneGeometry(w, d, nx, nz).rotateX(-Math.PI / 2).translate(cx, 0, cz), p = g.getAttribute('position') as BufferAttribute
-    for (let i = 0; i < p.count; i++) p.setY(i, terrain(p.getX(i), p.getZ(i)) - drop(p.getX(i), p.getZ(i)))
+    for (let i = 0; i < p.count; i++) {
+      if (i % 2000 === 0) await breathe()
+      p.setY(i, terrain(p.getX(i), p.getZ(i)) - drop(p.getX(i), p.getZ(i)))
+    }
+    await breathe()
     g.computeVertexNormals()
     const m = new Mesh(g, dust)
     m.position.set(O.x, 0, O.z)
     m.receiveShadow = m.castShadow = true
     still.add(m)
   }
-  sheet(860, 640, 286, 213, -210, -150, () => 0)
-  sheet(4400, 4400, 110, 110, -210, -150, (x, z) => (Math.abs(x + 210) < 440 && Math.abs(z + 150) < 330 ? 25 : 0))
+  await sheet(860, 640, 286, 213, -210, -150, () => 0)
+  await sheet(4400, 4400, 110, 110, -210, -150, (x, z) => (Math.abs(x + 210) < 440 && Math.abs(z + 150) < 330 ? 25 : 0))
+  await breathe()
   // Stones
   const stones: Matrix4[] = []
   while (stones.length < 420) {
+    if (stones.length % 60 === 0) await breathe()
     const x = -630 + rand() * 840, z = -460 + rand() * 620
     if (nearWay(x, z) < 9) continue
     const s = 0.12 + rand() ** 6 * 2.4
@@ -179,13 +186,16 @@ function createMoon() {
   const rocks = instanced(new DodecahedronGeometry(1, 1), dust, stones)
   rocks.castShadow = rocks.receiveShadow = true
   still.add(rocks)
+  await breathe()
   const ship = rocket()
   ship.position.set(O.x + 13, terrain(13, 14), O.z + 14)
   still.add(ship)
+  await breathe()
   const lem = lander(), man = examiner(), at = (o: Object3D, x: number, z: number) => o.position.set(O.x + x, terrain(x, z), O.z + z)
   at(lem, SECOND + 11, END_Z - 9); at(man, SECOND + 3.6, END_Z - 3)
   man.rotation.y = 0.9
   still.add(lem, man)
+  await breathe()
   // Flags at the turns, and the signs in front of them
   const b = new Builder(), face = (text: string[], x: number, z: number, yaw: number) => {
     const h = terrain(x, z), m = new Mesh(new PlaneGeometry(4, 2), printed(board(800, 400, '#0f5b38', (c) => { c.fillStyle = '#fff'; text.forEach((t, i) => fitText(c, t, 400, text.length > 1 ? 175 + i * 130 : 240, 720, i ? 84 : 120)) }), 1))
@@ -194,25 +204,30 @@ function createMoon() {
     group.add(m)
     b.at(O.x + x, h, O.z + z, yaw); b.rod(-1.5, 0, -0.08, 0.06, 4.4, '#c9ccd1'); b.rod(1.5, 0, -0.08, 0.06, 4.4, '#c9ccd1'); b.box(-2.05, 2.05, 2.35, 4.45, -0.06, -0.01, '#d8dadd'); b.home()
   }
+  await breathe()
   face(['Tranquility Blvd', 'Left, and signal'], 7.5, FIRST + 34, 0)
+  await breathe()
   face(['Jump ahead', 'Speed limit: escape velocity'], RAMP.from + 26, FIRST - 9.5, Math.PI / 2)
+  await breathe()
   face(['Crater Ave', 'Right, and signal'], SECOND + 44, FIRST - 9.5, Math.PI / 2)
   for (const [x, z] of [[0, FIRST - 9], [SECOND - 9, FIRST], [SECOND - 6, END_Z - 7]]) {
     const h = terrain(x, z)
     b.at(O.x + x, h, O.z + z, -0.4); b.rod(0, 0, 0, 0.05, 4.2, '#d9dce0'); b.box(0, 2.1, 2.9, 4.15, -0.02, 0.02, '#ffb400', { rough: 0.8 }); b.home()
   }
+  await breathe()
   still.add(b.mesh())
-  const { globe, ready } = earth()
-  group.add(still, globe)
+  await breathe()
+  const { globe, ready } = earth(), deep = galaxy()
+  group.add(still, globe, deep.far)
   const start: Pose = { x: O.x, z: O.z, yaw: 0 }
   const era: Era = {
     id: 'moon', year: 1969, look: 8, group, still,
     ground: [{ x0: O.x - 620, x1: O.x + 200, z0: O.z - 450, z1: O.z + 150 }],
     box: { x0: O.x - 640, x1: O.x + 220, z0: O.z - 470, z1: O.z + 170, top: 40 },
     start, stop: start, solids: [], close: [],
-    update(_dt, _time, _car, _speed, eye) { globe.position.copy(EARTH).add(eye) },
+    update(_dt, _time, _car, _speed, eye) { globe.position.copy(EARTH).add(eye); deep.follow(eye) },
   }
-  return { era, ready }
+  return { era, ready: Promise.all([ready, deep.ready]) }
 }
 
 /** A driving exam with a sixth of the weight. The rocket stands behind LA Customs. */
@@ -262,10 +277,8 @@ export class Moon extends Adventure {
     }
   }
   private build() {
-    const { era, ready } = createMoon()
     this.asked = true
-    this.era = era
-    void ready.then(() => this.show(era.group))
+    void createMoon().then(async ({ era, ready }) => { await ready.catch(() => {}); await this.show(era.group); this.era = era })
   }
   watch() { return false }
   begin(host: Host) {
@@ -301,13 +314,13 @@ export class Moon extends Adventure {
           this.smoke.puff(PAD.x, y + 0.4, PAD.z, [Math.cos(a) * 1.4, -15, Math.sin(a) * 1.4], 3.4, 0.75, 1.5)
         }
       }
-      if (t > 7.4 && !now.veil) host.fade(() => {
+      if (t > 7.4 && era && !now.veil) host.fade(() => {
         this.phase = 'arrive'
         this.t = this.hum = 0
         this.ship.visible = false
         this.smoke.clear()
         host.hint(null)
-        host.travel(era!, era!.start)
+        host.travel(era, era.start)
         this.air.start(d.pose)
         this.y = this.air.y
       })

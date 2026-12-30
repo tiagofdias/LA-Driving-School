@@ -199,9 +199,8 @@ export class River extends Adventure {
   }
   private build() {
     this.asked = true
-    const era = createRiver(this.assets)
-    this.era = era
     void (async () => {
+      const era = this.era = await createRiver(this.assets)
       const { scene, animations } = await gltf.loadAsync(`${import.meta.env.BASE_URL}models/river.glb`), world = new Group()
       scene.traverse((o) => { const m = o as Shape; if (!m.isMesh) return; const from = m.material as MeshStandardMaterial; m.material = cloth(from.map, from.normalMap, 0.32); m.castShadow = m.receiveShadow = true })
       const make = (kind: string, reach: number, i: number) => new Creature(clone(scene.getObjectByName(kind)!), animations.find((a) => a.name === kind), reach, (i * 0.37) % 1)

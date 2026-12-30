@@ -161,7 +161,6 @@ function roadMaterial(ground: Ground, asphalt: Texture) {
         float spill = exp(-max(46.0 - vW.x, 0.0) * 0.16) * smoothstep(22.0, 12.0, abs(vW.z - ${f(SCHOOL.door.z)})) * step(20.0, vW.x) * step(vW.x, 46.0);
         reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.0, 0.86, 0.66) * spill * (0.1 + 1.3 * uNight);
         if (uNight * uWet > 0.02) reflectedLight.directSpecular += streaks(vW, N, away.x, away.y) * uNight * uWet * (0.35 + 1.1 * puddle);
-        reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.0, 0.05, 0.03) * exp(-length(vec2(car.x * 0.9, car.y - 2.6)) * 1.5) * uCar.w * uNight * 0.75;
       }
       if (indoor < 0.5) { reflectedLight.indirectDiffuse *= 1.3 * warmed(vec3(1.06, 1.0, 0.88)); reflectedLight.indirectSpecular *= mix(warmed(vec3(1.1, 1.0, 0.86)), vec3(1.0), uWet); }
       float dim = 1.0 - 0.88 * shade;

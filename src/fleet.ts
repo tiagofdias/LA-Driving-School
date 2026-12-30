@@ -104,7 +104,7 @@ export const FLEET: Vehicle[] = [
   {
     id: 'mustang', name: 'Ford Mustang Convertible 1965', licence: 'Class C', file: 'mustang.glb', paintable: false,
     cabin: { x: -0.42, hip: [0.44, 0.07], lean: 0.18, floor: 0.32, wheel: [0.76, -0.42], sill: [0.82, 0.83] }, slide: 0.1,
-    roof: 0.93, roofZ: 1.05, signZ: 1.75, head: [0.67, 0.59, -2.15], tail: [0.6, 0.67, 2.2],
+    roof: 0.93, roofZ: 1.05, signZ: 1.75, head: [0.67, 0.59, -2.15], tail: [0.6, 0.67, 2.2], lens: { head: [0.13, 0.13] },
     credit: { author: 'Kristian LaGrange', url: 'https://sketchfab.com/3d-models/1965-ford-mustang-convertible-05f2a294087541ab82f681136d134344', licence: 'CC BY 4.0' },
   },
   {
@@ -116,13 +116,13 @@ export const FLEET: Vehicle[] = [
   {
     id: 's800', name: 'Honda S800', licence: 'Class C', file: 's800.glb', paintable: true,
     cabin: { x: 0.3, hip: [0.35, 0.34], lean: 0.25, floor: 0.27, wheel: [0.8, -0.02], sill: [0.82, 0.7] },
-    roof: 0.9, roofZ: 0.72, signZ: 1.2, head: [0.59, 0.62, -1.55], tail: [0.4, 0.58, 1.61],
+    roof: 0.9, roofZ: 0.72, signZ: 1.2, head: [0.59, 0.62, -1.55], tail: [0.4, 0.58, 1.61], lens: { head: [0.13, 0.13] },
     credit: { author: 'Alexios Apokaukos', url: 'https://sketchfab.com/3d-models/honda-s800-fa6c6113f1e34d9baaff80b5b586a25d', licence: 'CC BY 4.0' },
   },
   {
     id: 'c10', name: 'Chevrolet C10 Pickup 1963', licence: 'Class C', file: 'c10.glb', paintable: false, hood: [1.5, 1],
     cabin: { x: -0.4, hip: [0.85, -0.2], lean: 0.17, floor: 0.42, wheel: [1.15, -0.48], sill: [1.18, 0.93] },
-    roof: 1.74, roofZ: -0.35, head: [0.78, 0.66, -2.3], tail: [0.74, 0.62, 2.2],
+    roof: 1.74, roofZ: -0.35, head: [0.78, 0.66, -2.3], tail: [0.74, 0.62, 2.2], lens: { head: [0.13, 0.13] },
     credit: { author: 'tedpermana', url: 'https://sketchfab.com/3d-models/low-poly-car-chevrolet-c10-pickup-1963-679354c151984747bb74310ec5af8995', licence: 'CC BY 4.0' },
   },
   {
@@ -134,7 +134,7 @@ export const FLEET: Vehicle[] = [
   {
     id: 'soviet', name: 'ZAZ-965', licence: 'Class C', file: 'soviet.glb', paintable: false, hood: [1.3, 0.75],
     cabin: { x: -0.27, hip: [0.48, -0.2], lean: 0.12, floor: 0.32, wheel: [0.8, -0.63], sill: [0.92, 0.66] },
-    roof: 1.58, roofZ: 0.3, head: [0.48, 0.68, -1.5], tail: [0.6, 0.64, 1.5],
+    roof: 1.58, roofZ: 0.3, head: [0.48, 0.68, -1.5], tail: [0.6, 0.64, 1.5], lens: { head: [0.13, 0.13] },
     credit: { author: 'Serjogasan', url: 'https://sketchfab.com/3d-models/old-soviet-russian-car-4beaecce15ea4647a3b4e838cb51e876', licence: 'CC BY 4.0' },
   },
   {

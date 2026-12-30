@@ -153,7 +153,7 @@ vec3 lampLight(vec3 p, vec3 n) {
   // Brake lights turn whatever is behind the car red, and turn signals beat on the corners
   if (others > 0.5 && dot(q, q) < 90.0 && uCar.w > 0.0) {
     float side = q.x < 0.0 ? uSignals.z : uSignals.w;
-    light += vec3(1.0, 0.035, 0.015) * (0.28 * uSignals.x + 1.25 * uSignals.y) * exp(-length(vec3(max(abs(q.x) - 0.5, 0.0), (p.y - 0.5) * 0.8, back - 0.5)) * 0.95) * smoothstep(-0.5, 0.5, back) * uNight;
+    light += vec3(1.0, 0.035, 0.015) * (0.28 * uSignals.x + 0.6 * uSignals.y) * exp(-length(vec3(max(abs(q.x) - 0.5, 0.0), (p.y - 0.5) * 0.8, back - 0.5)) * 1.1) * smoothstep(-0.5, 0.5, back) * uNight;
     if (side > 0.0) light += vec3(1.0, 0.34, 0.03) * side * 0.85 * exp(-length(vec3(abs(q.x) - 1.3, (p.y - 0.4) * 0.8, abs(q.y) - 2.2)) * 1.25) * uNight;
   }
   if (uFilm.w > 0.0) { vec3 to = uFilm.xyz - p; float d2 = dot(to, to); light += vec3(1.0, 0.88, 0.72) * uFilm.w * uNight * max(dot(n, to), 0.0) / sqrt(d2) / (0.6 + d2); }

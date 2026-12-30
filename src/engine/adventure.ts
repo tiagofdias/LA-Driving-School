@@ -1,6 +1,6 @@
 import { Group } from 'three'
 import type { Era } from './era'
-import type { P2 } from './map'
+import type { P2, Rect } from './map'
 import type { Drive, Impact, Pose } from './physics'
 import type { Shot } from './quake'
 
@@ -21,10 +21,14 @@ export interface Host {
   evacuate(): void
   /** Another world, or the city again with null. */
   travel(era: Era | null, start: Pose): void
+  /** How much the police want this driver, 0 to 5 stars, and what the news calls it. */
+  wanted(stars: number, live?: string): void
+  /** Draws a way on the street and the map. */
+  guide(path: P2[] | null): void
   /** Everything is as it was before. */
   over(): void
 }
-export interface Now { time: number; blink: number; hit: Impact | null; gas: boolean; brake: boolean; left: boolean; right: boolean; hand: boolean; veil: boolean }
+export interface Now { time: number; blink: number; hit: Impact | null; gas: boolean; brake: boolean; left: boolean; right: boolean; hand: boolean; veil: boolean; /** Sits in the time machine. */ timed: boolean }
 export const ease = (k: number) => { k = Math.min(1, Math.max(0, k)); return k * k * (3 - 2 * k) }
 
 /** A story that takes over the car for a while. One at a time, and never during an exam or a lesson. */
@@ -44,9 +48,13 @@ export abstract class Adventure {
   pace = 1
   /** 0 to 1, a humming in the air. */
   hum = 0
+  /** 0 to 1, how close a helicopter is. */
+  rotor = 0
   /** Things in the way, while it is on. */
   readonly boxes: P2[][] = []
 
+  /** Where wheels may go besides the streets. */
+  ground: Rect[] = []
   /** Things in the way at any other time. */
   solid: P2[][] = []
 
@@ -60,7 +68,7 @@ export abstract class Adventure {
   abstract update(dt: number, now: Now, host: Host): void
   abstract shot(pose: Pose, tall: boolean): Shot | null
   /** Leaves nothing behind, whenever it ends. */
-  reset() { this.y = this.pitch = this.roll = this.hum = this.gaze = 0; this.pace = 1; this.holds = this.own = false; this.boxes.length = 0 }
+  reset() { this.y = this.pitch = this.roll = this.hum = this.rotor = this.gaze = 0; this.pace = 1; this.holds = this.own = false; this.boxes.length = 0 }
 }
 
 /** A car that can leave the ground. `ground` is how high the ground is at a place. */

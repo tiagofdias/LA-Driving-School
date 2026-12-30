@@ -103,6 +103,16 @@
 .voice b { display: block; color: var(--signal); font-size: 0.95rem; font-weight: 700; }
 .exam-top { position: absolute; inset: max(1.2rem, env(safe-area-inset-top)) var(--gutter) auto; display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
 .story-hint { position: absolute; left: 50%; bottom: calc(var(--gutter) + 6.5rem); translate: -50% 0; max-width: min(34rem, calc(100% - 2 * var(--gutter))); padding: 0.6rem 1.2rem 0.45rem; border-radius: 0.7rem; background: rgb(12 14 20 / 0.86); color: #fff; font-weight: 700; line-height: 1.3; text-align: center; text-wrap: balance; pointer-events: none; animation: raise 0.35s; }
+.wanted { position: absolute; z-index: 10; top: calc(var(--header) + 0.5rem); left: 50%; translate: -50% 0; display: grid; justify-items: center; gap: 0.5rem; margin: 0; pointer-events: none; }
+.wanted-stars { display: flex; gap: 0.3rem; padding: 0.45rem 0.8rem; border-radius: 0.8rem; background: rgb(12 14 20 / 0.78); }
+.wanted svg { width: 1.9rem; height: 1.9rem; fill: rgb(255 255 255 / 0.16); stroke: rgb(255 255 255 / 0.55); stroke-width: 1.1; stroke-linejoin: round; }
+.wanted svg[data-on] { fill: var(--signal); stroke: #fff3cf; animation: star 1.6s; }
+@keyframes star { 0% { transform: scale(2.3) rotate(-40deg); opacity: 0; } 22% { transform: none; opacity: 1; } 40%, 70% { opacity: 0.25; } 55%, 85% { opacity: 1; } }
+.wanted-live { display: flex; align-items: stretch; border-radius: 0.35rem; overflow: hidden; background: rgb(12 14 20 / 0.86); font-weight: 700; line-height: 1; }
+.wanted-live b { padding: 0.55rem 0.7rem 0.4rem; background: #c4161c; font-weight: 850; }
+.wanted-live span { padding: 0.55rem 0.8rem 0.4rem; }
+.city:has(.wanted) .egg-slot { top: calc(var(--header) + 4.1rem); }
+.city:has(.wanted-live) .egg-slot { top: auto; bottom: calc(10svh + 1.2rem); }
 .exam-hush { position: absolute; left: 0; top: calc(100% + 0.6rem); padding: 0.6rem 1.1rem 0.45rem; border-radius: 0.7rem; background: var(--signal); color: #221405; font-weight: 700; line-height: 1.25; animation: raise 0.35s; }
 .errors { padding: 0.75rem 1.2rem 0.55rem; border-radius: 1rem; background: rgb(12 14 20 / 0.8); font-weight: 600; line-height: 1.15; text-align: right; white-space: nowrap; }
 .errors b { font-size: 2.5rem; font-weight: 850; font-variant-numeric: tabular-nums; line-height: 1; letter-spacing: -0.03em; }
@@ -199,7 +209,12 @@
   .gauges { flex-direction: row-reverse; }
   .speed { min-width: 0; }
   .prompt { bottom: 12.5rem; }
-  .egg-slot { top: 37%; }
+  .egg-slot, .city:has(.wanted) .egg-slot { top: 37%; }
+  .city:has(.wanted-live) .egg-slot { top: auto; }
+  /* The stars take the place of the map. The line on the street shows the way */
+  .city:has(.wanted) .minimap { display: none; }
+  .wanted { left: var(--gutter); translate: none; justify-items: start; }
+  .wanted svg { width: 1.45rem; height: 1.45rem; }
   .lesson-leave { top: 11.5rem; bottom: auto; }
   [data-lesson] .dash { top: 8.6rem; }
 }

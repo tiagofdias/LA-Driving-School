@@ -24,6 +24,8 @@ export class EngineSound {
   private readonly horns = this.ctx.createGain()
   private readonly rumble = this.ctx.createGain()
   private readonly nose = this.ctx.createGain()
+  /** The blades of a helicopter: deep noise, chopped into pieces. */
+  private readonly rotor = this.ctx.createGain()
   private tick = false
   private readonly bell = this.ctx.createGain()
   private readonly bass = this.ctx.createOscillator()
@@ -71,6 +73,14 @@ export class EngineSound {
     this.rumble.gain.value = 0
     roar.connect(low).connect(this.rumble).connect(this.out)
     roar.start()
+    const wash = this.ctx.createBufferSource(), deep = this.ctx.createBiquadFilter(), chop = this.ctx.createGain(), beat = this.ctx.createOscillator(), depth = this.ctx.createGain()
+    wash.buffer = this.noise; wash.loop = true; wash.playbackRate.value = 0.8
+    deep.type = 'lowpass'; deep.frequency.value = 240
+    chop.gain.value = 0.5; depth.gain.value = 0.5; beat.type = 'sawtooth'; beat.frequency.value = 13
+    beat.connect(depth).connect(chop.gain)
+    this.rotor.gain.value = 0
+    wash.connect(deep).connect(chop).connect(this.rotor).connect(this.out)
+    wash.start(); beat.start()
     this.horns.gain.value = 0
     for (const f of [415, 522]) { const o = this.ctx.createOscillator(), soft = this.ctx.createBiquadFilter(); o.type = 'sawtooth'; o.frequency.value = f; soft.type = 'lowpass'; soft.frequency.value = 2600; o.connect(soft).connect(this.horns); o.start() }
     this.horns.connect(this.out)
@@ -104,7 +114,7 @@ export class EngineSound {
     this.wail.start()
   }
 
-  update({ mph, throttle, slip, hit, walking, blink, siren, sick, charge, bang, horn, quake, snore, ring, music }: Telemetry) {
+  update({ mph, throttle, slip, hit, walking, blink, siren, rotor, sick, charge, bang, horn, quake, snore, ring, music }: Telemetry) {
     const t = this.ctx.currentTime
     // Six gears: the note climbs, drops and climbs again.
     const gear = Math.min(5, Math.floor(mph / 17)), climb = (mph - gear * 17) / 17
@@ -144,6 +154,7 @@ export class EngineSound {
     // A siren rises and falls. The turn signal clicks twice per blink.
     this.wail.frequency.setTargetAtTime(820 + 340 * Math.sin(t * 2.4), t, 0.05)
     this.siren.gain.setTargetAtTime(siren * siren * 0.09, t, 0.1)
+    this.rotor.gain.setTargetAtTime(rotor * 1.1, t, 0.1)
     const on = !!blink && (t * 1.5) % 1 < 0.5
     if (on !== this.tick) { this.tick = on; if (blink) this.click(on ? 2300 : 1700) }
   }

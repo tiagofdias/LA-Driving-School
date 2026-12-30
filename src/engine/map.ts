@@ -55,6 +55,9 @@ export const PAD = { x: 84, z: -285, sign: { x: 12.4, z: -322 } }
 /** Where a film is being made: a piece of the parking lane on Hill Street. */
 export const SET = { x: -151.7, z0: -446, z1: -418 }
 
+/** Two flat roofs on both sides of Broadway, with nothing in the way between them. `line` runs from one to the other. */
+export const ROOFS = { west: { ...rect(-144, -15, -231, -215.8), y: 53.7 }, east: { ...rect(15, 70, -230.6, -215.6), y: 50.4 }, line: -223 }
+
 /** Stretches of roadside with no trees, lamps or shops. */
 export const CLEAR: { r: Rect; tall: boolean }[] = [
   { r: rect(8, 72, -142, -78), tall: true },

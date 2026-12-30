@@ -2,6 +2,7 @@ import { Color, CustomToneMapping, Frustum, type BufferGeometry, type Group, typ
 import type { Review } from '../content'
 import { FLEET, STOCK, type Build, type VehicleId } from '../fleet'
 import { CAST, loadAssets, loadMoves, loadPerson, loadProps } from './assets'
+import { Chase } from './chase'
 import { Car } from './car'
 import { Cones } from './cones'
 import { Eggs, type Found, type Trick } from './eggs'
@@ -66,6 +67,8 @@ export interface Telemetry {
   music: number
   /** 0 to 1, how close a siren is. */
   siren: number
+  /** 0 to 1, how close a helicopter is. */
+  rotor: number
   /** The way to the marked spot, and how far along it the car is. */
   route: P2[] | null
   at: number
@@ -94,6 +97,8 @@ export interface Ui {
   era: Where
   /** What to do now, in the middle of a story. */
   hint: string | null
+  /** How much the police want this driver, in stars, and what the news calls it. */
+  wanted: { stars: number; live?: string } | null
 }
 export interface EngineOptions {
   canvas: HTMLCanvasElement
@@ -167,7 +172,7 @@ export class Engine {
 
   private readonly ui: Ui = {
     mode: 'drive', intro: true, veil: false, film: false, prompt: null, view: 'chase', vehicle: 'centenario', loading: true, build: { ...STOCK }, doors: false, look: 0, blink: 0,
-    drill: { ...IDLE }, exam: QUIET, waypoint: null, egg: null, era: 'now', hint: null,
+    drill: { ...IDLE }, exam: QUIET, waypoint: null, egg: null, era: 'now', hint: null, wanted: null,
   }
 
   private time = 0
@@ -208,6 +213,8 @@ export class Engine {
   private readonly drill = new DrillRun()
   private coneHits = 0
   private route: P2[] = []
+  /** A story has laid out the way, and nobody else changes it. */
+  private guided = false
   private routeAt = 0
   private routeAge = 9
 
@@ -274,7 +281,7 @@ export class Engine {
     this.people = new People(assets, coarse ? 8 : 20)
     this.donut = new Donut(this.stage.scene.getObjectByName('donut')!, this.traffic)
     this.moon = new Moon((thing) => this.working(this.show(thing, true)))
-    this.stories = [new Ufo(), new Movie(this.people, this.traffic), this.moon, new Fold(this.stage.scene, this.stage.sky, this.stage.sun)]
+    this.stories = [new Ufo(), new Movie(this.people, this.traffic), this.moon, new Fold(this.stage.scene, this.stage.sky, this.stage.sun), new Chase(this.traffic)]
     this.exam = new Exam(this.traffic, this.people, this.cones)
     this.times = new Times(base, { assets, people: this.people, show: (thing, big) => this.show(thing, big), swap: (era, start) => this.changeTime(era, start), emit: (change) => this.emit(change), done: (speed) => this.arriveInTime(speed) })
     this.line = new GuideLine(this.stage.ground.guide)
@@ -576,10 +583,12 @@ export class Engine {
     bang: (force) => { e.hitNow = Math.max(e.hitNow, force) },
     evacuate: () => { e.traffic.evacuate(); e.people.away = true; e.setWaypoint(null) },
     travel: (era, start) => e.times.visit(era, start),
+    wanted: (stars, live) => e.emit({ wanted: { stars, live } }),
+    guide: (path) => { e.setWaypoint(null); if (path) { const [x, z] = path[path.length - 1]; e.guided = true; e.route = path; e.emit({ waypoint: { x, z } }) } },
     over: () => e.endStory(),
   } satisfies Host))(this)
   private narrate(dt: number, hit: Impact | null) {
-    const { held } = this, now: Now = { time: this.time, blink: this.ui.blink, hit, gas: held.has('gas'), brake: held.has('brake'), left: held.has('left'), right: held.has('right'), hand: held.has('hand'), veil: this.ui.veil }
+    const { held } = this, now: Now = { time: this.time, blink: this.ui.blink, hit, gas: held.has('gas'), brake: held.has('brake'), left: held.has('left'), right: held.has('right'), hand: held.has('hand'), veil: this.ui.veil, timed: !!this.car?.spec.time }
     if (this.story) this.story.update(dt, now, this.host)
     else if (this.free && this.ui.mode === 'drive') for (const s of this.stories) if (s.watch(dt, this.drive, now, this.stage.light.night)) { this.story = s; s.begin(this.host); break }
   }
@@ -587,12 +596,13 @@ export class Engine {
     if (!this.story) return
     this.story.reset()
     this.story = null
+    if (this.guided) this.setWaypoint(null)
     this.people.away = false
     this.reel = 0
     this.camYaw = this.drive.pose.yaw
     this.blend = 1
     this.boom = 1
-    this.emit({ hint: null, film: false })
+    this.emit({ hint: null, film: false, wanted: null })
   }
 
   /** What the doughnut does on its way through town. */
@@ -860,6 +870,8 @@ export class Engine {
 
   /** Marks a spot on the map, or clears it. */
   setWaypoint(to: { x: number; z: number } | null) {
+    if (this.guided && to) return
+    this.guided = false
     this.routeAge = 9
     this.route = []
     this.emit({ waypoint: to && { x: clamp(to.x, -BLOCK_X - 9, BLOCK_X + 9), z: clamp(to.z, -3 * BLOCK_Z - 9, 9) } })
@@ -1209,10 +1221,10 @@ export class Engine {
       const throttle = (h.has('gas') ? 1 : 0) - (h.has('brake') ? 1 : 0), steer = (h.has('left') ? 1 : 0) - (h.has('right') ? 1 : 0)
       const halt = this.paused || this.ui.veil || this.ui.intro || this.drill.state.done || report || this.exam.boarding || this.exam.ill !== null || this.quake.holds || this.donut.holds || !!this.story?.holds
       // Someone who walks into a standing car does not push it away
-      const folk = Math.abs(d.speed) < 0.2 ? [] : this.folk.filter((p) => Math.abs(p.x - d.pose.x) < 5 && Math.abs(p.z - d.pose.z) < 5).map((p): P2[] => [[p.x - 0.25, p.z - 0.25], [p.x + 0.25, p.z - 0.25], [p.x + 0.25, p.z + 0.25], [p.x - 0.25, p.z + 0.25]])
+      const folk = Math.abs(d.speed) < 0.2 || (this.story?.y ?? 0) > 20 ? [] : this.folk.filter((p) => Math.abs(p.x - d.pose.x) < 5 && Math.abs(p.z - d.pose.z) < 5).map((p): P2[] => [[p.x - 0.25, p.z - 0.25], [p.x + 0.25, p.z - 0.25], [p.x + 0.25, p.z + 0.25], [p.x - 0.25, p.z + 0.25]])
       const v = d.speed
       // A key is either up or down. During the exam it presses the pedal only halfway, or 35 would be gone in two seconds.
-      const hit: Impact | null = this.story?.own ? null : d.step(dt, halt ? { throttle: Math.abs(d.speed) > 0.6 ? -Math.sign(d.speed) : 0, steer: 0, hand: true } : { throttle: throttle > 0 && this.exam.state.active && !this.careful ? 0.6 : throttle, steer, hand: h.has('hand') }, era?.ground ?? [], era?.close ?? [...this.traffic.boxes, ...this.stories.flatMap((s) => (s === this.story ? s.boxes : s.solid)), ...this.exam.solid.map((o) => o.box)], folk, this.careful && Math.abs(d.speed) < 3.2)
+      const hit: Impact | null = this.story?.own ? null : d.step(dt, halt ? { throttle: Math.abs(d.speed) > 0.6 ? -Math.sign(d.speed) : 0, steer: 0, hand: true } : { throttle: throttle > 0 && this.exam.state.active && !this.careful ? 0.6 : throttle, steer, hand: h.has('hand') }, era?.ground ?? this.story?.ground ?? [], era?.close ?? [...((this.story?.y ?? 0) > 20 ? [] : this.traffic.boxes), ...this.stories.flatMap((s) => (s === this.story ? s.boxes : s.solid)), ...this.exam.solid.map((o) => o.box)], folk, this.careful && Math.abs(d.speed) < 3.2)
       if (hit?.what === 'car') this.traffic.bump(d.pose)
       if (hit) { this.shake = Math.min(1, hit.speed / 6); this.hitNow = Math.max(this.hitNow, hit.speed) }
       this.coneHits = this.cones.update(dt, d.pose, v)
@@ -1378,11 +1390,11 @@ export class Engine {
     for (const b of this.bikes) b.visible = b.position.distanceToSquared(cam) < 55 * 55
 
     const mph = Math.abs(d.speed) * MPH, walking = mode === 'walk'
-    const police = this.traffic.cars.find((c) => c.siren)
+    const loud = this.traffic.cars.reduce((d, c) => (c.siren ? Math.min(d, Math.hypot(c.pose.x - pose.x, c.pose.z - pose.z)) : d), Infinity)
     this.options.events.telemetry({
       mph, over: !away && mph > LIMIT + 4, charge: Math.max(times.charge, this.story?.hum ?? 0), bang: times.fx.flash, x: walking ? this.foot.x : pose.x, z: walking ? this.foot.z : pose.z, yaw: walking ? this.foot.yaw : pose.yaw,
       throttle: this.held.has('gas') && mode === 'drive' && this.ill === null ? 1 : 0, sick: this.nausea?.flow ?? 0, horn: this.horned > 0 ? 1 : 0, quake: this.quake.force, ring: this.exam.rings ? 1 : 0, music: this.exam.loud, snore: this.exam.sleep > 0.6 ? Math.max(0, Math.sin(this.time * 1.9)) : 0, slip: this.slip, hit: this.hitNow, walking, blink: this.ui.blink,
-      siren: police ? clamp(1 - Math.hypot(police.pose.x - pose.x, police.pose.z - pose.z) / 110, 0, 1) : 0,
+      siren: clamp(1 - loud / 110, 0, 1), rotor: this.story?.rotor ?? 0,
       route: this.ui.waypoint && this.route.length ? this.route : null, at: this.routeAt,
     })
     this.hitNow = 0
@@ -1448,14 +1460,14 @@ export class Engine {
       this.routeAge += dt
       const [i, off] = nearest(this.route, pose.x, pose.z, this.routeAt, 60)
       if (off < 10) this.routeAt = i
-      if (!this.route.length || (off > 10 && this.routeAge > 0.8)) {
+      if (!this.guided && (!this.route.length || (off > 10 && this.routeAge > 0.8))) {
         const lot = lotAt(to.x, to.z)
         this.route = lot ? turnIn(findRoute(pose.x, pose.z, pose.yaw, { x: 9, z: lot.end.z + 11 }), lot.end) : findRoute(pose.x, pose.z, pose.yaw, to)
         this.routeAt = 0
         this.routeAge = 0
       }
       const end = this.route[this.route.length - 1]
-      if (Math.hypot(end[0] - pose.x, end[1] - pose.z) < 9) this.setWaypoint(null)
+      if (!this.guided && Math.hypot(end[0] - pose.x, end[1] - pose.z) < 9) this.setWaypoint(null)
       else { show = 1; this.line.update(this.route, this.routeAt + 3) }
     }
     if (!maneuver && !this.ui.waypoint) this.routeAt = 0

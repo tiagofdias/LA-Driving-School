@@ -30,6 +30,10 @@ export interface Other {
   cruise: number
   /** -1 blinks right, 1 blinks left, 2 is the hazard lights. */
   blink: number
+  /** Black and white, with a bar of lights on the roof. */
+  police?: boolean
+  /** How high it stands. */
+  y?: number
   /** Emergency cars stop for nobody. */
   siren?: boolean
   /** Told to stand still by an event. */
@@ -90,7 +94,7 @@ export class Traffic {
   private readonly bodies: { mesh: InstancedMesh; paint: InstancedBufferAttribute; state: InstancedBufferAttribute; n: number }[]
   private readonly flare: InstancedMesh
   private readonly blob: InstancedMesh
-  private readonly bar: Group
+  private readonly bar: { body: InstancedMesh; glow: InstancedMesh }
   private readonly m = new Matrix4()
   private readonly size = new Vector3()
 
@@ -118,7 +122,7 @@ export class Traffic {
     this.flare = this.flares()
     this.blob = this.blobs()
     this.bar = this.lightBar()
-    this.group.add(this.flare, this.blob, this.bar)
+    this.group.add(this.flare, this.blob, this.bar.body, this.bar.glow)
     this.park()
     this.populate()
   }
@@ -190,21 +194,21 @@ export class Traffic {
     return mesh
   }
   private lightBar() {
-    const g = new Group(), b = new Builder()
+    const b = new Builder()
     b.box(-0.56, 0.56, 1.2, 1.26, -0.14, 0.14, '#15161a')
     b.box(-0.55, -0.1, 1.26, 1.36, -0.12, 0.12, '#1030ff', 1.6)
     b.box(0.1, 0.55, 1.26, 1.36, -0.12, 0.12, '#ff1408', 1.6)
     b.box(-0.1, 0.1, 1.26, 1.34, -0.11, 0.11, '#dfe3e8')
     const glow = new InstancedMesh(new PlaneGeometry(1, 1), new ShaderMaterial({
       uniforms: shared, transparent: true, depthWrite: false, blending: AdditiveBlending,
-      vertexShader: `${COMMON} ${FOLD} varying vec2 vUv; varying vec3 vC; void main() { vUv = uv - 0.5; float s = float(gl_InstanceID) * 2.0 - 1.0; float on = step(0.5, fract(uTime * 2.6 + s * 0.25)) * step(0.35, fract(uTime * 10.4)); vC = (s < 0.0 ? vec3(0.1, 0.25, 1.0) : vec3(1.0, 0.08, 0.05)) * on * 2.0; vec4 v = seen((modelMatrix * vec4(s * 0.33, 1.32, 0.0, 1.0)).xyz); v.xy += position.xy * 2.6; gl_Position = projectionMatrix * v; }`,
+      vertexShader: `${COMMON} ${FOLD} varying vec2 vUv; varying vec3 vC; void main() { vUv = uv - 0.5; float n = floor(float(gl_InstanceID) * 0.5), s = float(gl_InstanceID) - n * 2.0, beat = uTime + n * 0.37; s = s * 2.0 - 1.0; float on = step(0.5, fract(beat * 2.6 + s * 0.25)) * step(0.35, fract(beat * 10.4)); vC = (s < 0.0 ? vec3(0.1, 0.25, 1.0) : vec3(1.0, 0.08, 0.05)) * on * 2.0; vec4 v = seen((instanceMatrix * vec4(s * 0.33, 1.32, 0.0, 1.0)).xyz); v.xy += position.xy * 2.6; gl_Position = projectionMatrix * v; }`,
       fragmentShader: `${COMMON} varying vec2 vUv; varying vec3 vC; void main() { float d = length(vUv) * 2.0; gl_FragColor = vec4(vC * (exp(-d * 6.0) + smoothstep(0.12, 0.0, d)) * smoothstep(1.0, 0.7, d), 1.0); ${END} }`,
-    }), 2)
+    }), ROOM * 2)
     glow.frustumCulled = false
     glow.renderOrder = 7
-    g.add(b.mesh(), glow)
-    g.visible = false
-    return g
+    const { geometry, material } = b.mesh(), body = new InstancedMesh(geometry, material, ROOM)
+    body.frustumCulled = false
+    return { body, glow }
   }
 
   make(change: Partial<Other>): Other {
@@ -330,15 +334,14 @@ export class Traffic {
   /** Hands the cars around a point to the renderer. */
   draw(x: number, z: number) {
     for (const b of this.bodies) b.n = 0
-    let all = 0, lit = 0
-    this.bar.visible = false
+    let all = 0, lit = 0, bars = 0, sirens = 0
     // The nearest come first, in case there are more than the renderer has room for
     const seen: { c: Other; d: number }[] = []
     for (const list of [this.cars, this.parked]) for (const c of list) {
       const d = Math.hypot(c.pose.x - x, c.pose.z - z)
       // A car right behind the visitor's would fill the picture
       // Cars out of the picture only matter for the shadows they throw into it
-      if (d < SEEN && d > 3.4 && (d < 24 || this.seen(c.pose.x, c.pose.z))) seen.push({ c, d })
+      if (d < SEEN && d > (c.police ? 1.6 : 3.4) && (d < 24 || this.seen(c.pose.x, c.pose.z))) seen.push({ c, d })
     }
     seen.sort((a, b) => a.d - b.d)
     for (const { c, d } of seen) {
@@ -346,14 +349,15 @@ export class Traffic {
       const b = this.bodies[c.model + (d > NEAR ? this.bodies.length / 2 : 0)], i = b.n
       if (i >= ROOM) continue
       b.n++
-      this.m.makeRotationY(pose.yaw).setPosition(pose.x, 0, pose.z)
+      this.m.makeRotationY(pose.yaw).setPosition(pose.x, c.y ?? 0, pose.z)
       if (c.flat) { c.flat = Math.min(1, c.flat + 0.2); this.m.scale(this.size.set(1 + c.flat * 0.13, 1 - c.flat * 0.8, 1 + c.flat * 0.06)) }
       b.mesh.setMatrixAt(i, this.m)
-      b.paint.setXYZW(i, c.paint.r, c.paint.g, c.paint.b, c.siren ? 1 : 0)
+      b.paint.setXYZW(i, c.paint.r, c.paint.g, c.paint.b, c.siren || c.police ? 1 : 0)
       b.state.setXYZW(i, c.roll, c.brake, c.blink === 1 || c.blink === 2 ? 1 : 0, c.blink === -1 || c.blink === 2 ? 1 : 0)
       this.blob.setMatrixAt(all++, this.m)
-      if (c.loop) this.flare.setMatrixAt(lit++, this.m)
-      if (c.siren) { this.bar.visible = true; this.bar.position.set(pose.x, 0, pose.z); this.bar.rotation.y = pose.yaw }
+      if (c.loop || c.siren) this.flare.setMatrixAt(lit++, this.m)
+      if (c.siren || c.police) this.bar.body.setMatrixAt(bars++, this.m)
+      if (c.siren) for (let k = 0; k < 2; k++) this.bar.glow.setMatrixAt(sirens++, this.m)
     }
     const half = this.bodies.length / 2
     for (let k = 0; k < half; k++) {
@@ -363,6 +367,9 @@ export class Traffic {
     for (const b of this.bodies) { b.mesh.count = b.n; for (const a of [b.mesh.instanceMatrix, b.paint, b.state]) a.needsUpdate = true }
     this.blob.count = all
     this.flare.count = lit
+    this.bar.body.count = bars
+    this.bar.glow.count = sirens
+    this.bar.body.instanceMatrix.needsUpdate = this.bar.glow.instanceMatrix.needsUpdate = true
     this.blob.instanceMatrix.needsUpdate = this.flare.instanceMatrix.needsUpdate = true
   }
 

@@ -5,6 +5,7 @@ import { Hud } from './components/Hud'
 import { DrillPanel, Errors, ExamReport, Voice } from './components/Lesson'
 import { Pads } from './components/Pads'
 import { Panel } from './components/Panel'
+import { Wanted } from './components/Wanted'
 import { Written } from './components/Written'
 import type { Sheet as Paper } from './written'
 import type { PlaceId } from './engine/engine'
@@ -133,6 +134,7 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
             <button type="button" className="text-button exam-end" onClick={() => run((g) => g.stopExam())}>End the exam</button>
           </div>
         )}
+        {ui?.wanted && outside && !sheet && <Wanted {...ui.wanted} />}
         {ui?.hint && outside && !sheet && <p className="story-hint" role="status">{ui.hint}</p>}
         {ui?.drill.id && outside && <DrillPanel scene={scene} ui={ui} />}
 

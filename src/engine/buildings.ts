@@ -3,7 +3,7 @@ import {
 } from 'three'
 import { Builder, instanced, pick, place, printed, seeded } from './build'
 import { roofOf, type House, type Wall } from './downtown'
-import { BLOCK_X, BLOCK_Z, BOARDS, CLEAR, NORTH, type Rect } from './map'
+import { BLOCK_X, BLOCK_Z, BOARDS, CLEAR, inside, NORTH, ROOFS, type Rect } from './map'
 import { crown } from './landmarks'
 import { built, world } from './materials'
 import { tiled } from './shared'
@@ -682,9 +682,11 @@ export function createBuildings(facades: Facades, solids: Rect[], houses: House[
       const size = Math.abs((h.roof[i * 3 + 3] - h.roof[i * 3]) * (h.roof[i * 3 + 8] - h.roof[i * 3 + 2]) - (h.roof[i * 3 + 6] - h.roof[i * 3]) * (h.roof[i * 3 + 5] - h.roof[i * 3 + 2])) / 2
       if (size < 60) continue
       const t = 0.9 + rand() * 1.4
+      left--
+      // Two roofs along Broadway stay empty: somebody may want to land there
+      if ([ROOFS.west, ROOFS.east].some((r) => inside(r, x, z, 2))) continue
       b.box(x - 1, x + 1, y, y + t, z - 0.8, z + 0.8, '#a9adb0', { rough: 0.5, metal: 0.4 })
       b.rod(x, y + t, z, 0.42, 0.14, '#4c5054', { rough: 0.6, metal: 0.4 }, 12)
-      left--
     }
   }
 

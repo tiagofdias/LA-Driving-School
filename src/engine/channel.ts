@@ -2,7 +2,7 @@ import { BoxGeometry, BufferAttribute, BufferGeometry, CircleGeometry, CylinderG
 import { ease } from './adventure'
 import type { Assets } from './assets'
 import { Backdrop } from './backdrop'
-import { Builder, canvas, fitText, pick, place, printed, seeded } from './build'
+import { breathe, Builder, canvas, fitText, pick, place, printed, seeded } from './build'
 import { facadeMaterial, T, Walls } from './buildings'
 import type { Era } from './era'
 import { block } from './landmarks'
@@ -260,8 +260,9 @@ function nose(b: Builder, p: Pier, y: number, high: number, color: string) {
   for (const e of [-1, 1]) b.add(new CylinderGeometry(p.half, p.half, high + 1, 18).scale(1, 1, 1.5).translate(p.u, y + (high - 1) / 2, e * (p.long - 1.6)), color, { rough: 0.9 })
 }
 
-function bridges(g: Group) {
+async function bridges(g: Group) {
   const at = (s: number) => { const b = new Builder(); b.at(O.x + bend(s), 0, -s, down(s)); return b }, feet = (s: number) => PIERS.filter((p) => p.s === s)
+  await breathe()
   // Sixth Street: ribbons of white concrete that lean outwards
   for (const [s, far] of [[118, 0], [-215, 1], [1088, 1]]) {
     const b = at(s), y = rim(s) + 3.4
@@ -280,10 +281,13 @@ function bridges(g: Group) {
       }
       for (const u of [-27, 27]) b.beam([u, bed(s) + 4, side * 5], [u, y - 1.4, side * 8.4], 1.35, '#dedad0', { rough: 0.7 }, 12)
     }
+    await breathe()
     g.add(b.mesh())
   }
+  await breathe()
   // Fourth Street: arches from 1931
   { const s = 345, b = at(s), y = rim(s) + 2.6, w = bed(s); arches(b, 60, w - 1, y, [{ u: 0, half: 6.2, foot: w - 0.9, spring: y - 6.4, crown: y - 1.5 }, ...[-1, 1].map((e) => ({ u: e * 17, half: 8, foot: w - 0.9, spring: y - 6.6, crown: y - 1.5 })), ...[-1, 1].map((e) => ({ u: e * 33, half: 5.6, foot: w + 7, spring: y - 5, crown: y - 1.6 }))], 13, STONE); deck(b, y, 6.6); for (const p of feet(s)) nose(b, p, w, 8.4, STONE); g.add(b.mesh()) }
+  await breathe()
   // The railway: old steel, and a freight train that has been waiting for years
   {
     const s = 640, b = at(s), y = rim(s) + 1.6, steel = '#4b3a30', f = { rough: 0.8, metal: 0.3 }
@@ -296,21 +300,25 @@ function bridges(g: Group) {
     for (let i = 0; i < 4; i++) { const u = -45 + i * 17.5; b.box(u, u + 15.6, y + 0.7, y + 4.6, -1.5, 1.5, colors[i], { rough: 0.7, metal: 0.2 }); for (let k = 1; k < 15; k++) b.box(u + k * 1.04 - 0.07, u + k * 1.04 + 0.07, y + 0.8, y + 4.5, -1.6, 1.6, colors[i], { rough: 0.7, metal: 0.2 }); b.box(u + 1, u + 3.5, y, y + 0.6, -1.1, 1.1, '#26221f', f); b.box(u + 12, u + 14.5, y, y + 0.6, -1.1, 1.1, '#26221f', f) }
     for (const p of feet(s)) nose(b, p, bed(s), y - bed(s) - 0.9, '#9d9486')
     for (const e of [-1, 1]) b.box(e * 31 - 3, e * 31 + 3, bed(s), y - 0.9, -5, 5, '#9d9486')
+    await breathe()
     g.add(b.mesh())
   }
+  await breathe()
   // Three feet in the worst of the rapids
   { const s = 905, b = at(s), y = rim(s) + 3, w = bed(s); b.box(-60, 60, y - 2.1, y, -7, 7, STONE); for (let u = -44; u <= 44; u += 4) b.box(u - 0.35, u + 0.35, y - 3, y - 2, -6.6, 6.6, STONE); deck(b, y, 7); for (const p of feet(s)) nose(b, p, w, y - w - 2, STONE); for (const e of [-1, 1]) b.box(e * 26 - 1.2, e * 26 + 1.2, w, y - 2, -6, 6, STONE); g.add(b.mesh()) }
+  await breathe()
   // Behind the start the river comes out of a bridge as well
   { const s = -385, b = at(s), y = rim(s) + 3, w = bed(s); arches(b, 70, w - 1, y, [-1, 0, 1].map((e) => ({ u: e * 15, half: 6.4, foot: w - 0.9, spring: y - 6, crown: y - 1.6 })), 16, STONE); deck(b, y, 8); g.add(b.mesh()) }
 }
 
 /** The last wall: three tunnels, and only the one in the middle is wide enough. */
 export const GATE = { half: 7, high: 9.4 }
-function tunnel(g: Group) {
+async function tunnel(g: Group) {
   const b = new Builder(), s = HEAD, y = rim(s), w = bed(s)
   b.at(O.x + bend(s), 0, -s - 2.5)
   arches(b, 62, w - 1.5, y + 2.4, [{ u: 0, half: GATE.half, foot: w - 1.4, spring: w + 4.6, crown: w + GATE.high }, ...[-1, 1].map((e) => ({ u: e * 15.5, half: 4.4, foot: w - 1.4, spring: w + 4, crown: w + 7 }))], 5, '#b9b1a1')
   b.box(-62, 62, y + 2.4, y + 3.1, -3, 3, PALE); b.box(-9.6, 9.6, w + 10.4, w + 11.1, 2.4, 3.1, PALE)
+  await breathe()
   // Dark, wet and long
   const dark = '#5d5548', long = LAST - HEAD
   for (const [u, half, high] of [[0, GATE.half, GATE.high], [-15.5, 4.4, 7], [15.5, 4.4, 7]]) {
@@ -331,7 +339,7 @@ const painted = (map: Texture) => world(new MeshStandardMaterial({ map, transpar
   albedo: 'diffuseColor.a *= 0.55 + 0.6 * smoothstep(0.25, 0.6, texture2D(tNoise, vW.xz * 0.19).r);',
 })
 /** Pictures on the slopes. Somebody has painted a cat on the cover of every storm drain. */
-function murals(g: Group) {
+async function murals(g: Group) {
   const lay = (m: Mesh, s: number, side: number, up: number) => {
     const y0 = bed(s), y1 = rim(s), lean = Math.atan2(y1 - y0, BANK - FLOOR), u = side * (FLOOR + (BANK - FLOOR) * up)
     m.position.set(O.x + bend(s) + u, y0 + (y1 - y0) * up + 0.04, -s)
@@ -343,8 +351,11 @@ function murals(g: Group) {
   }
   const words = (w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) => painted(canvas(w, h, (c) => { c.textAlign = 'center'; draw(c) }))
   lay(new Mesh(new PlaneGeometry(46, 11.5), words(2048, 512, (c) => { c.lineJoin = 'round'; c.lineWidth = 34; c.strokeStyle = '#13265c'; c.font = '900 400px "Overpass Variable", sans-serif'; c.strokeText('LA RIVER', 1024, 400, 1900); const f = c.createLinearGradient(0, 60, 0, 440); f.addColorStop(0, '#ffcf3f'); f.addColorStop(0.55, '#ff7a3c'); f.addColorStop(1, '#d63b6b'); c.fillStyle = f; c.fillText('LA RIVER', 1024, 400, 1900) })), 190, 1, 0.52)
+  await breathe()
   lay(new Mesh(new PlaneGeometry(26, 8), words(1300, 400, (c) => { c.fillStyle = '#f1ede2'; fitText(c, 'WATER MAY RISE', 650, 170, 1240, 170, 900); fitText(c, 'WITHOUT WARNING', 650, 330, 1240, 150, 900) })), 66, -1, 0.5)
+  await breathe()
   lay(new Mesh(new PlaneGeometry(20, 6), words(1000, 300, (c) => { c.fillStyle = '#f1ede2'; fitText(c, 'TOLD YOU', 500, 215, 900, 230, 900) })), 560, -1, 0.72)
+  await breathe()
   const cat = (fur: string, eye: string, kind: number) => printed(canvas(512, 512, (c) => {
     c.fillStyle = '#77736b'; c.fillRect(0, 0, 512, 512); c.fillStyle = '#8d8980'; c.beginPath(); c.arc(256, 256, 246, 0, 7); c.fill(); c.strokeStyle = '#5a564f'; c.lineWidth = 14; c.beginPath(); c.arc(256, 256, 236, 0, 7); c.stroke()
     c.fillStyle = fur; c.beginPath(); c.moveTo(92, 230); c.lineTo(110, 60); c.lineTo(212, 132); c.lineTo(300, 132); c.lineTo(402, 60); c.lineTo(420, 230); c.quadraticCurveTo(430, 420, 256, 440); c.quadraticCurveTo(82, 420, 92, 230); c.fill()
@@ -356,11 +367,12 @@ function murals(g: Group) {
     c.lineWidth = 4; for (const s of [-1, 1]) for (const k of [-1, 0, 1]) { c.beginPath(); c.moveTo(256 + s * 60, 344 + k * 12); c.lineTo(256 + s * 178, 336 + k * 30); c.stroke() }
   }), 0.2)
   const cats = [cat('#d98a3a', '#7fd06a', 0), cat('#3a3a40', '#ffd24a', 1), cat('#a9a6a0', '#6ac1e8', 0)]
+  await breathe()
   ;[[-60, -1], [22, 1], [96, -1], [150, -1], [255, 1], [298, -1], [480, 1], [585, 1], [690, -1], [735, 1], [845, -1], [960, 1], [1120, -1], [1190, 1]].forEach(([s, side], i) => lay(new Mesh(new CircleGeometry(2.1, 40), cats[i % 3]), s, side, 0.62))
 }
 
 /** Warehouses of the Arts District, palm trees, power lines, and downtown behind the west bank. */
-function banks(g: Group, assets: Assets) {
+async function banks(g: Group, assets: Assets) {
   const rand = seeded(1938), near = new Walls(), far = new Walls(), b = new Builder(), trees: Matrix4[] = []
   const tints = [[1, 0.92, 0.85], [1.15, 1.05, 0.95], [0.85, 0.8, 0.78], [1.1, 1.1, 1.08]], roofs = ['#77736c', '#8b867c', '#5f5b55']
   let id = 5000
@@ -371,23 +383,27 @@ function banks(g: Group, assets: Assets) {
     for (let i = 0; i < 3; i++) { const ax = x + (rand() - 0.5) * w * 1.3, az = z + (rand() - 0.5) * d * 1.3, r = 0.7 + rand() * 1.5; b.box(ax - r, ax + r, y + h - 0.4, y + h + 0.8 + rand() * 1.6, az - r, az + r, '#9a9c9c') }
   }
   for (const side of [-1, 1]) for (let s = -400; s < 1420;) {
+    await breathe()
     const d = 11 + rand() * 20, tall = rand() < 0.16, crossing = [118, -215, 1088, 345, 640, 905, -385].some((at) => Math.abs(at - s - d) < d + 13)
     if (!crossing) house(near, O.x + bend(s + d) + side * (61 + rand() * 12), -s - d, 13 + rand() * 4, d, rim(s + d), tall ? 24 + rand() * 20 : 7 + rand() * 9, tall ? pick([T.office, T.ribbon, T.slab], rand) : pick([T.loft, T.arch, T.slim, T.blankBrick, T.loft, T.long], rand))
     if (rand() < 0.8) house(near, O.x + bend(s + d) + side * (105 + rand() * 20), -s - d, 14, d, rim(s + d), 10 + rand() * 22, pick([T.pair, T.loft, T.office, T.slab, T.blank], rand))
     for (let k = 0; k < 3; k++) { const at = s + rand() * d * 2; if (rand() < 0.62) trees.push(place(O.x + bend(at) + side * (41.5 + rand() * 3), rim(at) - 0.1, -at, rand() * 6, 0.9 + rand() * 0.7)) }
     s += d * 2 + 2 + rand() * 9
   }
+  await breathe()
   // Downtown, where it really is: behind the west bank
   for (let i = 0; i < 46; i++) { const s = 60 + rand() * 1250, away = Math.abs(s - 640) / 620, h = 45 + rand() * 190 * (1 - away * 0.75); house(far, O.x - 230 - rand() * 330, -s, 13 + rand() * 11, 13 + rand() * 11, 10, h, pick([T.glass, T.ribbon, T.grid, T.fins, T.office, T.slab], rand)) }
   for (let i = 0; i < 18; i++) house(far, O.x + 190 + rand() * 260, -rand() * 1400, 16 + rand() * 10, 16 + rand() * 10, 10, 14 + rand() * 38, pick([T.office, T.slab, T.ribbon], rand))
+  await breathe()
   // Fence and lamps along the rim, pylons behind it
   for (const side of [-1, 1]) {
     const at = (s: number, u: number, y: number): [number, number, number] => [O.x + bend(s) + side * u, rim(s) + y, -s]
-    for (let s = -400; s < HEAD; s += 4) { const [x, y, z] = at(s, 36.4, 0); b.rod(x, y - 0.1, z, 0.045, 1.9, '#8f9492', undefined, 5); b.beam(at(s, 36.4, 1.75), at(s + 4, 36.4, 1.75), 0.03, '#8f9492', undefined, 4); b.beam(at(s, 36.4, 0.9), at(s + 4, 36.4, 0.9), 0.02, '#8f9492', undefined, 4) }
+    for (let s = -400; s < HEAD; s += 4) { if (s % 80 === 0) await breathe(); const [x, y, z] = at(s, 36.4, 0); b.rod(x, y - 0.1, z, 0.045, 1.9, '#8f9492', undefined, 5); b.beam(at(s, 36.4, 1.75), at(s + 4, 36.4, 1.75), 0.03, '#8f9492', undefined, 4); b.beam(at(s, 36.4, 0.9), at(s + 4, 36.4, 0.9), 0.02, '#8f9492', undefined, 4) }
     for (let s = -405; s < HEAD; s += 45) { const [x, y, z] = at(s, 38, 0); b.rod(x, y, z, 0.13, 7.2, '#4a4d4c', undefined, 8, 0.08); b.beam([x, y + 7.1, z], [x - side * 2.6, y + 7.4, z], 0.06, '#4a4d4c'); b.box(x - side * 2.6 - 0.45, x - side * 2.6 + 0.45, y + 7.2, y + 7.36, z - 0.18, z + 0.18, '#ffd9a0', 2.6) }
   }
   let last: [number, number, number][] = []
   for (let s = -380; s <= 1420; s += 150) {
+    await breathe()
     const x = O.x + bend(s) + 47, y = rim(s), z = -s, now: [number, number, number][] = []
     for (const [e, f] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) { b.beam([x + e * 2.6, y, z + f * 2.6], [x + e * 0.5, y + 33, z + f * 0.5], 0.13, '#8c9296'); for (let k = 0; k < 6; k++) { const a = 1 - k / 6.4, c = 1 - (k + 1) / 6.4; b.beam([x + e * 2.6 * a, y + k * 5.2, z + f * 2.6 * a], [x - e * 2.6 * c, y + (k + 1) * 5.2, z + f * 2.6 * c], 0.06, '#8c9296', undefined, 4) } }
     for (const [k, w] of [[21, 6], [26, 5], [31, 4]]) { b.beam([x - w, y + k, z], [x + w, y + k, z], 0.13, '#8c9296'); for (const e of [-1, 1]) now.push([x + e * w, y + k - 1.1, z]) }
@@ -395,8 +411,13 @@ function banks(g: Group, assets: Assets) {
     last.forEach((a, i) => { const c = now[i]; for (let k = 0; k < 8; k++) { const p = (q: number): [number, number, number] => [a[0] + (c[0] - a[0]) * q, a[1] + (c[1] - a[1]) * q - 16 * q * (1 - q), a[2] + (c[2] - a[2]) * q]; b.beam(p(k / 8), p((k + 1) / 8), 0.035, '#202225', undefined, 3) } })
     last = now
   }
+  await breathe()
   const close = near.mesh(facadeMaterial(assets.facades)), away = far.mesh(facadeMaterial(assets.facades, 0.42))
-  g.add(close, away, b.mesh())
+  await breathe()
+  g.add(close, away)
+  await breathe()
+  g.add(b.mesh())
+  await breathe()
   const palms = palmTrees(rand, assets.frond, trees)
   g.add(palms)
 }
@@ -405,9 +426,11 @@ function banks(g: Group, assets: Assets) {
 
 /** Everything the river is made of. The start is the tunnel that comes from 6th Street. */
 export const START: Pose = { ...toWorld(8, -13.5), yaw: -Math.PI / 2 }
-export function createRiver(assets: Assets): Era {
+export async function createRiver(assets: Assets): Promise<Era> {
+  await breathe()
   const group = new Group(), still = new Group(), backdrop = new Backdrop(assets.facades), steps: number[] = []
   for (let s = FROM; s <= LAST; s += WEIRS.some((w) => s > w.s - 8 && s < w.s + w.long + 5) ? 1 : 5) steps.push(s)
+  await breathe()
   const c = new Strips()
   c.add(steps, (s) => [-1.9, bed(s) - 0.2], (s) => [1.9, bed(s) - 0.2], 0)
   for (const e of [-1, 1]) {
@@ -418,11 +441,12 @@ export function createRiver(assets: Assets): Era {
     two((s) => side(BANK, rim(s)), (s) => side(39, rim(s)), 1)
     two((s) => side(39, rim(s) - 0.02), (s) => side(900, rim(s) - 0.02), 2)
   }
+  await breathe()
   still.add(c.mesh(concreteMaterial(assets.concrete)))
-  bridges(still)
-  tunnel(still)
-  banks(still, assets)
-  murals(still)
+  await bridges(still)
+  await tunnel(still)
+  await banks(still, assets)
+  await murals(still)
   // The way in: a storm drain in the west bank, tall enough for a car
   const b = new Builder(), y = bed(8), at = toWorld(8, -16)
   b.at(at.x, 0, at.z, -Math.PI / 2)

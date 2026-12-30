@@ -4,6 +4,7 @@ import type { Assets } from './assets'
 import type { Era } from './era'
 import { Backdrop } from './backdrop'
 import { createBuildings, type Relief } from './buildings'
+import { quickMatrices } from './matrices'
 import { FILM } from './film'
 import { Ground } from './ground'
 import { landmarks } from './landmarks'
@@ -61,6 +62,8 @@ export class Stage {
     this.relief = relief
     this.city = [this.backdrop.group, buildings, this.street.group, landmarks(this.solids)]
     this.scene.add(this.sky, ...this.city, this.places.group, this.props.group, this.ground.group, this.sun, this.sun.target)
+
+    quickMatrices(this.scene, [buildings, this.street.group])
 
     const s = this.sun.shadow
     this.sun.castShadow = true

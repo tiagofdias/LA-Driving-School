@@ -1,7 +1,7 @@
 import {
   BufferAttribute, BufferGeometry, CylinderGeometry, DataArrayTexture, Group, InstancedBufferAttribute, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshStandardMaterial, Quaternion, RepeatWrapping, SRGBColorSpace, TextureLoader, Vector2, Vector3, type Texture, type WebGLRenderer,
 } from 'three'
-import { Builder, instanced, pick, place, printed, seeded } from './build'
+import { Builder, instanced, pick, place, printed, scattered, seeded } from './build'
 import { roofOf, type House, type Wall } from './downtown'
 import { BLOCK_X, BLOCK_Z, BOARDS, CLEAR, inside, NORTH, ROOFS, type Rect } from './map'
 import { crown } from './landmarks'
@@ -62,37 +62,51 @@ export async function draft(url: string, color: boolean, across = ACROSS) {
   image.close()
   return { value: layers(data, n, color, count) }
 }
-/** Swaps the drafts for the full pictures while the visitor is already driving. One tile per frame goes straight to the graphics card. */
-export async function sharpenFacades(base: string, [color, shape]: Facades, renderer: WebGLRenderer, pause: () => Promise<boolean>) {
-  const gl = renderer.getContext() as WebGL2RenderingContext, { state, properties } = renderer, full: DataArrayTexture[] = []
-  const sheets = ['color', 'shape'].map((name) => sheet(`${base}textures/facade-${name}.webp`))
-  for (const [k, job] of sheets.entries()) {
-    const image = await job, n = image.width / ACROSS, t = layers(null, n, k === 0)
-    if (!await pause()) return
-    // Only makes room. Three.js would send all layers at once.
-    t.source.dataReady = false
-    renderer.initTexture(t)
-    const { __webglTexture: tex } = properties.get(t) as { __webglTexture: WebGLTexture }
-    const bind = () => state.bindTexture(gl.TEXTURE_2D_ARRAY, tex)
-    for (let i = 0; i < TILES; i++) {
-      const one = await createImageBitmap(image, (i % ACROSS) * n, Math.floor(i / ACROSS) * n, n, n, RAW)
-      if (!await pause()) return
-      bind()
-      state.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
-      state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
-      state.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE)
-      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, n, n, 1, gl.RGBA, gl.UNSIGNED_BYTE, one)
-      one.close()
-    }
-    if (!await pause()) return
+type Pause = () => Promise<boolean>
+/** Sends a sheet to the graphics card without a detour, one tile per frame. Null if the page is gone by then. */
+async function streamed(image: ImageBitmap, color: boolean, across: number, renderer: WebGLRenderer, pause: Pause) {
+  const gl = renderer.getContext() as WebGL2RenderingContext, { state, properties } = renderer, count = across * across, n = image.width / across, t = layers(null, n, color, count)
+  if (!await pause()) return null
+  // Only makes room. Three.js would send all layers at once.
+  t.source.dataReady = false
+  renderer.initTexture(t)
+  const { __webglTexture: tex } = properties.get(t) as { __webglTexture: WebGLTexture }
+  const bind = () => state.bindTexture(gl.TEXTURE_2D_ARRAY, tex)
+  for (let i = 0; i < count; i++) {
+    const one = await createImageBitmap(image, (i % across) * n, Math.floor(i / across) * n, n, n, RAW)
+    if (!await pause()) return null
     bind()
-    gl.generateMipmap(gl.TEXTURE_2D_ARRAY)
-    state.unbindTexture()
-    image.close()
+    state.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+    state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+    state.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE)
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, n, n, 1, gl.RGBA, gl.UNSIGNED_BYTE, one)
+    one.close()
+  }
+  if (!await pause()) return null
+  bind()
+  gl.generateMipmap(gl.TEXTURE_2D_ARRAY)
+  state.unbindTexture()
+  image.close()
+  return t
+}
+/** Swaps the drafts for the full pictures while the visitor is already driving. */
+export async function sharpenFacades(base: string, [color, shape]: Facades, renderer: WebGLRenderer, pause: Pause) {
+  const sheets = ['color', 'shape'].map((name) => sheet(`${base}textures/facade-${name}.webp`)), full: DataArrayTexture[] = []
+  for (const [k, job] of sheets.entries()) {
+    const t = await streamed(await job, k === 0, ACROSS, renderer, pause)
+    if (!t) return
     full.push(t)
   }
   if (!await pause()) return;
   [color, shape].forEach((u, k) => { const old = u.value; u.value = full[k]; old.dispose() })
+}
+/** The graphics card, for worlds that arrive while somebody drives. The engine fills this in. */
+export const card: { renderer?: WebGLRenderer; pause: Pause } = { pause: async () => true }
+/** A sheet of colors for such a world. */
+export async function late(url: string, across: number) {
+  const value = await streamed(await sheet(url), true, across, card.renderer!, card.pause)
+  if (!value) throw new Error('The page is gone.')
+  return { value }
 }
 /** The real shape of the first eight tiles, one unit across and one up, for the walls near the car. */
 async function shapes(url: string) {
@@ -473,7 +487,7 @@ export function createBuildings(facades: Facades, solids: Rect[], houses: House[
   const rand = seeded(20413), group = new Group(), relief = new Relief(), material = facadeMaterial(facades), names = printed(signs, 0.9)
   const cells = new Map<string, { walls: Walls; trim: Builder; names: Names; named: boolean }>()
   const cell = (x: number, z: number) => {
-    const key = `${Math.floor(x / 80)}|${Math.floor(z / 100)}`
+    const key = `${Math.floor((x + 80) / 160)}|${Math.floor(z / 130)}`
     if (!cells.has(key)) cells.set(key, { walls: new Walls(), trim: new Builder(), names: new Names(), named: false })
     return cells.get(key)!
   }
@@ -788,7 +802,7 @@ export function createBuildings(facades: Facades, solids: Rect[], houses: House[
     if (!c.trim.empty) group.add(c.trim.mesh())
     if (c.named) { const m = new Mesh(c.names.geometry(), names); m.receiveShadow = true; group.add(m) }
   }
-  for (const [g, list] of [[fireEscape(), escapes], [cooler(), coolers]] as const) { const m = instanced(g, built, list); m.castShadow = m.receiveShadow = true; group.add(m) }
+  for (const [g, list] of [[fireEscape(), escapes], [cooler(), coolers]] as const) group.add(scattered(list, (cell) => [instanced(g, built, cell)]))
   // These can wait: nobody misses faded paint in the first second
   const paint = tiled(new TextureLoader().load(`${import.meta.env.BASE_URL}textures/paint.webp`), true)
   for (const [names, m] of [[ghosts, faded(paint)], [talls, printed(paint, 0.8)]] as const) { const o = new Mesh(names.geometry(), m); o.receiveShadow = true; group.add(o) }

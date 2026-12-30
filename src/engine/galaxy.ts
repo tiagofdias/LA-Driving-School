@@ -1,4 +1,5 @@
-import { AdditiveBlending, DoubleSide, Mesh, PlaneGeometry, ShaderMaterial, SRGBColorSpace, TextureLoader, Vector3, type Texture } from 'three'
+import { AdditiveBlending, DoubleSide, Mesh, PlaneGeometry, ShaderMaterial, SRGBColorSpace, Vector3, type Texture } from 'three'
+import { photo } from './build'
 import { COMMON, END, shared } from './shared'
 
 /** Where it stands, from the eye: left of the Earth and clear of the mountains, but low enough for the camera behind the car. */
@@ -20,7 +21,7 @@ export function galaxy() {
   m.lookAt(AT.clone().negate())
   // Seen at an angle, but not so flat that the arms are gone
   m.rotateZ(0.3).rotateX(-1.02)
-  const ready = new TextureLoader().loadAsync(`${import.meta.env.BASE_URL}textures/galaxy.webp`).then((t) => {
+  const ready = photo('galaxy').then((t) => {
     t.colorSpace = SRGBColorSpace
     t.anisotropy = 4
     uniforms.tGlow.value = t

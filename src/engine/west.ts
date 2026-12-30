@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import rye from '@fontsource/rye/files/rye-latin-400-normal.woff2?url'
 import { gltf, loadPerson, type Traveler } from './assets'
 import { canvas, instanced, pick, place, seeded, type Rand } from './build'
-import { draft } from './buildings'
+import { late } from './buildings'
 import type { Era } from './era'
 import { Horse, loadHorses, type Stable } from './horses'
 import type { P2, Rect } from './map'
@@ -367,7 +367,7 @@ export async function createWest(base: string, people: People): Promise<Era> {
   const rand = seeded(1879), group = new Group(), still = new Group()
   group.position.x = X
   const roles: Traveler[] = ['c2', 'c3', 'c5', 'c6']
-  const [sheet, props, stable, signs, ...cast] = await Promise.all([draft(`${base}textures/west.webp`, true, 4), gltf.loadAsync(`${base}models/west.glb`), loadHorses(base), boards(seeded(7)), ...roles.map((r) => loadPerson(base, r))])
+  const [sheet, props, stable, signs, ...cast] = await Promise.all([late(`${base}textures/west.webp`, 4), gltf.loadAsync(`${base}models/west.glb`), loadHorses(base), boards(seeded(7)), ...roles.map((r) => loadPerson(base, r))])
   const wood = timber(sheet), solids: Rect[] = [], furniture = new Props([])
   const block = (x: number, z: number, w: number, d: number) => solids.push({ x0: X + x - w / 2, x1: X + x + w / 2, z0: z - d / 2, z1: z + d / 2 })
   const want = (name: PropName, x: number, y: number, z: number, yaw = rand() * 6.3, size = 1) => furniture.want(name, X + x, y, z, yaw, 0, undefined, size)

@@ -5,6 +5,7 @@ import {
 import { STOCK, type Build, type Vehicle } from '../fleet'
 import { gltf } from './assets'
 import { channelOf, complete, coordinates, isPlain, world } from './materials'
+import { fuse } from './fuse'
 import { HOLES, plateTextures } from './plate'
 import fits from './fit.json'
 
@@ -148,6 +149,10 @@ export class Car {
     this.holo.visible = false
     this.group.add(this.holo)
     this.wheelRadius = this.wheels[0]?.position.y || 0.34
+
+    // What changes its look later has to stay on its own
+    const special = new Set<Material>([...this.red, ...this.white, ...this.rims, ...this.trim, ...this.coils])
+    fuse(Object.values(this.parts), (m) => special.has(m), (m) => paintwork(m, false, 0, this.scan, this.pane))
 
     this.sign = studentSign()
     this.fit = (!MEASURE && FITS[spec.id]) || this.measure()

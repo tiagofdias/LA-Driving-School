@@ -1,10 +1,10 @@
 import {
-  BoxGeometry, BufferAttribute, CanvasTexture, Color, CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SRGBColorSpace, Vector3,
-  type BufferGeometry, type Material, type Texture,
+  BoxGeometry, BufferAttribute, CanvasTexture, Color, CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SRGBColorSpace, Texture, Vector3,
+  type BufferGeometry, type Material,
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { KERB } from './ground'
-import { built, world } from './materials'
+import { built, builtMany, world } from './materials'
 
 /** Small seeded generator, so the city looks the same on every visit. */
 export function seeded(seed: number) {
@@ -21,7 +21,7 @@ export const place = (x: number, y: number, z: number, yaw = 0, sx = 1, sy = sx,
   new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromAxisAngle(UP, yaw), new Vector3(sx, sy, sz))
 
 export function instanced(geometry: BufferGeometry, material: Material, matrices: Matrix4[]) {
-  const mesh = new InstancedMesh(geometry, material, matrices.length)
+  const mesh = new InstancedMesh(geometry, material === built ? builtMany : material, matrices.length)
   matrices.forEach((m, i) => mesh.setMatrixAt(i, m))
   mesh.computeBoundingSphere()
   return mesh
@@ -75,12 +75,43 @@ export class Builder {
 export class Chunks {
   private readonly cells = new Map<string, Builder>()
   at(x: number, z: number, yaw = 0, y = KERB) {
-    const key = `${Math.floor((x + 40) / 80)}|${Math.floor(z / 100)}`
+    const key = `${Math.floor((x + 80) / 160)}|${Math.floor(z / 130)}`
     let b = this.cells.get(key)
     if (!b) this.cells.set(key, b = new Builder())
     return b.at(x, y, z, yaw)
   }
   group() { const g = new Group(); for (const b of this.cells.values()) if (!b.empty) g.add(b.mesh()); return g }
+}
+
+/** A picture that is opened away from the game, so that it costs nothing until it goes to the graphics card. */
+export async function photo(name: string) {
+  const file = new Blob([await (await fetch(`${import.meta.env.BASE_URL}textures/${name}.webp`)).arrayBuffer()], { type: 'image/webp' })
+  const t = new Texture(await createImageBitmap(file, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }))
+  t.flipY = false
+  t.needsUpdate = true
+  return t
+}
+
+let rested = 0
+/**
+ * Big things are built a little in every frame while the visitor drives by. Ask for a breath between two steps:
+ * nothing happens until this frame has given a few milliseconds, then the work goes on in the next one.
+ */
+export async function breathe(ms = 4) {
+  if (performance.now() - rested < ms) return
+  await new Promise((done) => requestAnimationFrame(done))
+  rested = performance.now()
+}
+
+/** The same idea for things drawn many times. */
+export function scattered(list: Matrix4[], make: (cell: Matrix4[]) => (Mesh | InstancedMesh)[]) {
+  const cells = new Map<string, Matrix4[]>(), group = new Group()
+  for (const m of list) {
+    const key = `${Math.floor((m.elements[12] + 80) / 160)}|${Math.floor(m.elements[14] / 100)}`
+    cells.set(key, [...(cells.get(key) ?? []), m])
+  }
+  for (const cell of cells.values()) for (const m of make(cell)) { m.castShadow = m.receiveShadow = true; group.add(m) }
+  return group
 }
 
 /* ------------------------------------------------------------ painted signs */

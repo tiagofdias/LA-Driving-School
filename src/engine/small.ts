@@ -1,9 +1,9 @@
-import { AdditiveBlending, CylinderGeometry, DoubleSide, Mesh, PlaneGeometry, ShaderMaterial, TextureLoader, Vector3, SRGBColorSpace, type Group, type Object3D } from 'three'
+import { AdditiveBlending, CylinderGeometry, DoubleSide, Mesh, PlaneGeometry, ShaderMaterial, Vector3, SRGBColorSpace, type Group, type Object3D } from 'three'
 import { Adventure, Air, ease, type Host, type Now } from './adventure'
 import { gltf } from './assets'
 import { Blast } from './blast'
-import { draft } from './buildings'
-import { seeded } from './build'
+import { late } from './buildings'
+import { photo, seeded } from './build'
 import { Cat } from './cat'
 import { inside, SCHOOL, type P2, type Rect } from './map'
 import type { Drive, Pose } from './physics'
@@ -115,9 +115,9 @@ export class Small extends Adventure {
   private build() {
     this.asked = true
     void (async () => {
-      const base = import.meta.env.BASE_URL, [sheet, models, body, street] = await Promise.all([draft(`${base}textures/room.webp`, true, 2), gltf.loadAsync(`${base}models/small.glb`), gltf.loadAsync(`${base}models/cat.glb`), new TextureLoader().loadAsync(`${base}textures/outside.webp`)])
+      const base = import.meta.env.BASE_URL, [sheet, models, body, street] = await Promise.all([late(`${base}textures/room.webp`, 2), gltf.loadAsync(`${base}models/small.glb`), gltf.loadAsync(`${base}models/cat.glb`), photo('outside')])
       street.colorSpace = SRGBColorSpace
-      const room = createRoom(sheet, models.scene as unknown as Group, street), cat = new Cat(body.scene, K)
+      const room = await createRoom(sheet, models.scene as unknown as Group, street), cat = new Cat(body.scene, K)
       this.near = room.blocks.map((b) => { const xs = b.box.map((p) => p[0]), zs = b.box.map((p) => p[1]); return { ...b, rect: { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) } } })
       this.room = room
       this.cat = cat

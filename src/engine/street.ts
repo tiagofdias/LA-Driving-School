@@ -4,7 +4,7 @@ import {
   Vector3,
 } from 'three'
 import type { Review } from '../content'
-import { Builder, canvas, Chunks, fitText, FONT, instanced, pick, place, printed, seeded, wrapText, type Rand } from './build'
+import { Builder, canvas, Chunks, fitText, FONT, instanced, pick, place, printed, scattered, seeded, wrapText, type Rand } from './build'
 import { KERB } from './ground'
 import { BLOCK_X, BLOCK_Z, BOARDS, broken, COLS, CROSS_STREETS, HYDRANTS, isClear, LAMP_GAP, MID_AVENUE, MID_STREET, NORTH, PARK_Z, ROWS, signal, YARD, type Lamp, type Rect } from './map'
 import { built, world } from './materials'
@@ -24,17 +24,6 @@ function alongStreets(gap: number, start: number, off: number, visit: (x: number
   for (const r of ROWS) for (const side of [-1, 1]) for (let x = -BLOCK_X + start; x < BLOCK_X; x += gap) {
     if (near(x, BLOCK_X) > 19 && !MID_STREET.some((m) => Math.abs(x - m) < 6)) visit(x, r * BLOCK_Z + side * off, side > 0 ? Math.PI : 0, false, r, side)
   }
-}
-
-/** The same idea for things drawn many times. */
-function scattered(list: Matrix4[], make: (cell: Matrix4[]) => (Mesh | InstancedMesh)[]) {
-  const cells = new Map<string, Matrix4[]>(), group = new Group()
-  for (const m of list) {
-    const key = `${Math.floor((m.elements[12] + 80) / 160)}|${Math.floor(m.elements[14] / 100)}`
-    cells.set(key, [...(cells.get(key) ?? []), m])
-  }
-  for (const cell of cells.values()) for (const m of make(cell)) { m.castShadow = m.receiveShadow = true; group.add(m) }
-  return group
 }
 
 /* --------------------------------------------------------------- furniture */
@@ -243,7 +232,8 @@ export function palmTrees(rand: Rand, frond: Texture, list: Matrix4[]) {
     albedo: 'diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.66, 0.66, 0.46), vec3(0.24, 0.17, 0.1) * (0.5 + diffuseColor.g), vDry);',
     light: THROUGH,
   })
-  return scattered(list, (cell) => [instanced(trunk, bark, cell), instanced(crown, leaves, cell)])
+  const thin = lightShadow(crown, 0.7, false, 80, 0.55, SEG * 12)
+  return scattered(list, (cell) => [instanced(trunk, bark, cell), thin(instanced(crown, leaves, cell))])
 }
 function palms(rand: Rand, frond: Texture, solids: Rect[]) {
   const list: Matrix4[] = []
@@ -257,18 +247,18 @@ function palms(rand: Rand, frond: Texture, solids: Rect[]) {
   return palmTrees(rand, frond, list)
 }
 
-/** Puts the largest triangles first, then lets the shadow draw only that share of them, and so does the picture beyond `far` metres. */
-function lightShadow(geometry: BufferGeometry, share: number, bySize: boolean, far: number, left: number) {
-  const index = geometry.index!.array, p = geometry.attributes.position, step = bySize ? 3 : 6, n = Math.floor(index.length / step)
+/** Puts the largest triangles first, then lets the shadow draw only that share of them, and so does the picture beyond `far` metres. `step` corners stay together. */
+function lightShadow(geometry: BufferGeometry, share: number, bySize: boolean, far: number, left: number, step = bySize ? 3 : 6) {
+  const index = geometry.index!.array, p = geometry.attributes.position, n = Math.floor(index.length / step)
   const a = new Vector3(), b = new Vector3(), c = new Vector3(), v = (i: number, out: Vector3) => out.fromBufferAttribute(p, index[i])
   const size = (k: number) => v(k * step, a).sub(v(k * step + 1, b)).cross(v(k * step + 2, c).sub(b)).lengthSq()
   const order = Array.from({ length: n }, (_, k) => ({ k, rank: bySize ? -size(k) : (k * 0.618034) % 1 })).sort((x, y) => x.rank - y.rank)
   geometry.setIndex(order.flatMap(({ k }) => Array.from(index.slice(k * step, k * step + step))))
-  const few = Math.round(n * share) * step, away = Math.round(n * left) * step, at = new Vector3()
+  const few = Math.round(n * share) * step, away = Math.round(n * left) * step, last = Math.round(n * left * 0.7) * step, at = new Vector3()
   return (mesh: Mesh) => {
     mesh.onBeforeShadow = () => geometry.setDrawRange(0, few)
     mesh.onAfterShadow = () => geometry.setDrawRange(0, Infinity)
-    mesh.onBeforeRender = (_, __, camera) => { const ball = (mesh as InstancedMesh).boundingSphere; if (ball && at.copy(ball.center).distanceTo(camera.position) - ball.radius > far) geometry.setDrawRange(0, away) }
+    mesh.onBeforeRender = (_, __, camera) => { const ball = (mesh as InstancedMesh).boundingSphere; const d = ball ? at.copy(ball.center).distanceTo(camera.position) - ball.radius : 0; if (d > far) geometry.setDrawRange(0, d > far * 2.2 ? last : away) }
     mesh.onAfterRender = () => geometry.setDrawRange(0, Infinity)
     return mesh
   }

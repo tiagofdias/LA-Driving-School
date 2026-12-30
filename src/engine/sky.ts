@@ -67,6 +67,7 @@ export function createSky() {
           c = mix(c, house, smoothstep(roof + 0.01, roof - 0.01, d.y) * step(0.0, d.y));
         }
 
+        if (uSea.y > 0.0 && cameraPosition.y < uSea.x) c = abyss(d, cameraPosition.y);
         c = mix(c, vec3(0.012, 0.05, 0.053) * exp(-h * 5.0) * smoothstep(0.0, 0.3, h) + 0.02, uStudio);
         gl_FragColor = vec4(c, 1.0);
         ${END}

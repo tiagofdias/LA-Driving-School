@@ -4,6 +4,8 @@ import type { Telemetry } from './engine'
 export class EngineSound {
   private readonly ctx = new AudioContext()
   private readonly out = this.ctx.createGain()
+  private readonly ears = this.ctx.createBiquadFilter()
+  private readonly flood = this.ctx.createGain()
   private readonly gain = this.ctx.createGain()
   private readonly filter = this.ctx.createBiquadFilter()
   private readonly voices: OscillatorNode[] = []
@@ -34,7 +36,10 @@ export class EngineSound {
   private step = 0
 
   constructor() {
-    this.out.connect(this.ctx.destination)
+    // Under water only the deep notes are left
+    this.ears.type = 'lowpass'
+    this.ears.frequency.value = 20000
+    this.out.connect(this.ears).connect(this.ctx.destination)
     this.filter.type = 'lowpass'
     this.filter.Q.value = 3
     this.gain.gain.value = 0
@@ -66,6 +71,7 @@ export class EngineSound {
     hiss(420, 0.6, this.wind)
     hiss(1250, 0.8, this.splash)
     hiss(330, 3, this.nose)
+    hiss(620, 0.35, this.flood)
     // The ground: noise with everything taken out that is not deep
     const roar = this.ctx.createBufferSource(), low = this.ctx.createBiquadFilter()
     roar.buffer = this.noise; roar.loop = true; roar.playbackRate.value = 0.5
@@ -114,7 +120,7 @@ export class EngineSound {
     this.wail.start()
   }
 
-  update({ mph, throttle, slip, hit, walking, blink, siren, rotor, sick, charge, bang, horn, quake, snore, ring, music }: Telemetry) {
+  update({ mph, throttle, slip, hit, walking, blink, siren, rotor, sick, charge, bang, horn, quake, snore, ring, music, roar, deep }: Telemetry) {
     const t = this.ctx.currentTime
     // Six gears: the note climbs, drops and climbs again.
     const gear = Math.min(5, Math.floor(mph / 17)), climb = (mph - gear * 17) / 17
@@ -123,6 +129,10 @@ export class EngineSound {
     for (const v of this.voices) v.frequency.setTargetAtTime(pitch, t, 0.05)
     this.filter.frequency.setTargetAtTime(190 + this.rev * 420 + throttle * 700 + mph * 7, t, 0.08)
     this.gain.gain.setTargetAtTime(walking ? 0.006 : 0.03 + throttle * 0.03 + Math.min(mph, 90) * 0.0003, t, 0.09)
+    this.ears.frequency.setTargetAtTime(deep ? 520 : 20000, t, 0.12)
+    this.flood.gain.setTargetAtTime(roar * (0.5 + Math.random() * 0.14) + (deep ? 0.05 : 0), t, 0.1)
+    // Bubbles
+    if (deep && Math.random() < 0.05) this.click(180 + Math.random() * 260)
     this.squeal.gain.setTargetAtTime(walking ? 0 : Math.max(0, slip - 0.12) * 0.5, t, 0.05)
     this.wind.gain.setTargetAtTime(walking ? 0 : Math.min(0.09, mph * mph * 0.000018), t, 0.2)
     this.throat.frequency.setTargetAtTime(72 + sick * 46 + Math.random() * 26, t, 0.03)

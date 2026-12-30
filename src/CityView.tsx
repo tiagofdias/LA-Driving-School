@@ -145,6 +145,12 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
               </div>
             ))}
           </div>
+          {ui.fight.arms && (
+            <div className="arms" data-jammed={ui.fight.arms.jammed || undefined}>
+              <span className="arms-tubes" role="img" aria-label={`${ui.fight.arms.ready} of 2 torpedoes ready`}>{[0, 1].map((i) => <svg key={i} viewBox="0 0 64 20" data-ready={i < ui.fight!.arms!.ready || undefined} aria-hidden="true"><path d="M2 3l8 4v6l-8 4zM10 4h40c7 0 12 3 12 6s-5 6-12 6H10z" /></svg>)}</span>
+              <span className="arms-heat" role="meter" aria-label="Laser heat" aria-valuenow={Math.round(ui.fight.arms.heat * 100)} aria-valuemin={0} aria-valuemax={100}><span>{ui.fight.arms.jammed ? 'Laser too hot' : 'Laser'}</span><i style={{ scale: `${ui.fight.arms.heat} 1` }} /></span>
+            </div>
+          )}
           {ui.fight.beam !== undefined && <ul className="keys fight-keys keys-only"><li><kbd>W</kbd> Fire</li><li><kbd>S</kbd> Brace</li><li><kbd>A</kbd><kbd>D</kbd> Step aside</li><li><kbd>Space</kbd> Fire the headlights</li></ul>}
         </>)}
         {ui?.hint && outside && !sheet && <p className="story-hint" role="status">{ui.hint}</p>}

@@ -33,7 +33,6 @@ const BODIES = { sea: {
   rainbow: { long: 1.5, was: 0.68, mid: [0, 0, 0.047], turn: 0, map: 1024, bump: 512, clip: 'Casual_Swim', skip: /Young/ },
   cutthroat: { long: 1.3, was: 0.246, mid: [0, 0.007, -0.045], turn: Math.PI, keep: 0.7, map: 1024, bump: 512, rate: 10 },
   carp: { long: 1.6, was: 0.296, mid: [-0.004, 0.003, 0.002], turn: -Math.PI / 2, keep: 0.16, map: 1024, rate: 10 },
-  prawn: { long: 17, was: 3.4, mid: [2.12, -9.6, -7.17], turn: 0, keep: 0.75, map: 2048, bump: 1024 },
 } }[SET]
 await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready, MeshoptSimplifier.ready])
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder, 'meshopt.decoder': MeshoptDecoder })

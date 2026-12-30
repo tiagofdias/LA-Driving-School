@@ -177,6 +177,8 @@
 .pad-signal[aria-pressed='true'] { color: #46f07a; box-shadow: inset 0 0 0 2px #46f07a; }
 .pad-left, .pad-right, .pad-hand, .pad-brake, .pad-gas { grid-row: 2; }
 .pad-hand { grid-column: 4; }
+.pad-run { grid-row: 1; grid-column: 6; height: 3.6rem; }
+.pads:has(.pad-run) .pad-hand { grid-row: 1; grid-column: 4 / 6; height: 3.6rem; }
 .pad-brake { grid-column: 5; }
 .pad-gas { grid-column: 6; }
 
@@ -289,7 +291,21 @@
 .fight-bar.foe i { background: #e5484d; transform-origin: 100% 50%; }
 .fight-bar.beam i { background: #9fdcff; }
 .fight-bar.beam.full i { box-shadow: 0 0 14px #9fdcff; }
+.arms { position: absolute; right: var(--gutter); bottom: max(1.4rem, env(safe-area-inset-bottom)); display: grid; gap: 0.6rem; width: 11rem; font-weight: 700; color: #fff; text-shadow: 0 1px 6px rgb(0 0 0 / 0.7); }
+.arms-tubes { display: flex; gap: 0.6rem; }
+.arms-tubes svg { flex: 1; fill: rgb(12 14 24 / 0.65); transition: fill 0.2s; }
+.arms-tubes svg[data-ready] { fill: #ffc629; }
+.arms-heat { position: relative; padding-bottom: 0.9rem; }
+.arms-heat::after, .arms-heat i { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 0.6rem; border-radius: 0.15rem; background: rgb(12 14 24 / 0.65); }
+.arms-heat i { z-index: 1; background: #ff5a3c; transform-origin: 0 50%; }
+.arms[data-jammed] .arms-heat i { background: #fff; }
 .fight-keys { top: auto; bottom: max(1.4rem, env(safe-area-inset-bottom)); }
 .city[data-fight] :is(.header nav, .minimap, .minimap-bar, .gauges, .tool + .tool) { display: none; }
 .city[data-fight] .egg-slot { top: calc(var(--header) + 7.4rem); }
 @media (hover: none), (max-width: 60rem) { .city[data-fight] .tools { display: none; } }
+/* Where fingers steer the boat, the weapons are shown at the top and the hint stays above both rows of buttons */
+@media not ((hover: hover) and (pointer: fine) and (min-width: 60rem)) {
+  .arms { inset: calc(var(--header) + 3rem) var(--gutter) auto; grid-template-columns: 1fr 1fr; align-items: end; gap: 1.4rem; width: auto; max-width: 40rem; margin-inline: auto; }
+  .city[data-fight] .egg-slot { top: calc(var(--header) + 7.4rem); }
+  .city[data-fight='boat'] .story-hint { bottom: calc(max(1.4rem, env(safe-area-inset-bottom)) + 11rem); width: max-content; }
+}

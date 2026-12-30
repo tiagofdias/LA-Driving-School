@@ -202,6 +202,8 @@ export class EngineSound {
     else if (what === 'chirp') this.sing('sawtooth', [520, 610, 760], 0.24, 0.24, [1200, 1700, 2300])
     else if (what === 'hiss') this.hush(4200, 0.75, 0.55)
     else if (what === 'purr') this.hush(150, 2.2, 1.3, 23)
+    else if (what === 'growl') { this.sing('sawtooth', [52, 74, 88, 70, 44], 1.7, 0.5, [240, 420, 520, 340, 180]); this.hush(130, 1.7, 1.5, 31) }
+    else if (what === 'whoosh') this.hush(900, 0.5, 0.6)
     else if (what === 'squeak') this.sing('sine', [320, 520, 900, 1500], 0.9, 0.12)
     else if (what === 'boing') this.sing('triangle', [170, 90, 240, 120, 210, 150], 0.55, 0.3)
     else if (what === 'beep') { this.sing('sine', [880, 880, 1320, 1320, 1760, 1760], 0.5, 0.12) }

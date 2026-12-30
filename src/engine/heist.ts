@@ -230,9 +230,9 @@ export class Heist extends Adventure {
       extra.add(this.hero.object, ...this.spare.flatMap((g) => [g.who.object, g.torch, g.cone, g.ring]))
       for (let i = 0; i < 8; i++) this.beams.push({ mesh: new Mesh(new CylinderGeometry(0.024, 0.024, 1, 10, 1, true), laser()), beam: { a: [0, 0, 0], b: [0, 0, 0] }, a: new Vector3(), b: new Vector3() })
       extra.add(...this.beams.map((b) => b.mesh))
-      const frame = this.framed(1.12)
+      const frame = this.framed(1.45)
       this.hang.add(frame)
-      this.hang.position.set(SCHOOL.hall.x1 - 0.32, 2.05, -112.6)
+      this.hang.position.set(SCHOOL.hall.x1 - 0.32, 1.95, -117.2)
       this.hang.rotation.y = -Math.PI / 2
       await this.show(extra)
       this.set.add(...extra.children)

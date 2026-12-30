@@ -1,7 +1,8 @@
-import { CylinderGeometry, Group, type Object3D, SphereGeometry, TorusGeometry, Vector3, Mesh, PlaneGeometry, CircleGeometry } from 'three'
+import { CylinderGeometry, Group, type Object3D, SphereGeometry, TorusGeometry, Vector3, Mesh, PlaneGeometry, CircleGeometry, RingGeometry, Quaternion } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { Adventure, ease, type Host, type Now } from './adventure'
 import { Builder, canvas, fitText, printed } from './build'
+import { lay, reach, twist } from './limbs'
 import { BLOCK_X, HYDRANTS, offset, type P2 } from './map'
 import { placeFrom, seenFrom, type Drive, type Pose } from './physics'
 import type { Shot } from './quake'
@@ -12,7 +13,7 @@ import { Water } from './water'
 /** How high the water stands, in metres. */
 const DEEP = 34
 /** Where the car surfaces as a submarine, where its battery gives up, and where somebody left the plug of the ocean. */
-const DOWN: Pose = { x: 1.85, z: -62, yaw: 0 }, FLAT = { x: 2.6, z: -302 }, PLUG = { x: 0, z: -400, y: 2.3 }
+const DOWN: Pose = { x: 1.85, z: -62, yaw: 0 }, FLAT = { x: 2.6, z: -302 }, PLUG = { x: 0, z: -400, y: 1.7 }
 /** Seconds of battery, and of air. */
 const BATTERY = 75, AIR = 95
 /** Bubbles rise from these holes in the street. A diver can breathe there. */
@@ -88,25 +89,30 @@ class Kit {
     this.screw.rotation.z = this.spin = (this.spin + dt * (2 + Math.abs(speed) * 3.2)) % (Math.PI * 2)
   }
 }
-/** A bath plug for an ocean. */
+/** A bath plug for an ocean, in a drain of polished steel. The ring stands on the plug, with its middle this high. */
+const RING = { y: 0.98, r: 0.42 }
 function plug() {
-  const lid = new Group(), b = new Builder(), rubber = { rough: 0.6 }, steel = { rough: 0.2, metal: 0.95 }
-  b.add(new CylinderGeometry(3.15, 2.7, 0.55, 64).translate(0, 0.28, 0), '#17191c', rubber); b.add(new CylinderGeometry(2.5, 3.0, 0.24, 64).translate(0, 0.66, 0), '#17191c', rubber)
-  b.add(new TorusGeometry(2.95, 0.09, 12, 72).rotateX(Math.PI / 2).translate(0, 0.56, 0), '#c9ced3', steel); b.rod(0, 0.7, 0, 0.5, 0.2, '#c9ced3', steel, 32); b.add(new TorusGeometry(0.62, 0.1, 14, 40).translate(0, 1.4, 0), '#c9ced3', steel)
+  const lid = new Group(), b = new Builder(), rubber = { rough: 0.55 }, steel = { rough: 0.2, metal: 0.95 }
+  b.add(new CylinderGeometry(0.66, 0.55, 0.34, 56).translate(0, 0.16, 0), '#17191c', rubber); b.add(new CylinderGeometry(0.5, 0.63, 0.08, 56).translate(0, 0.37, 0), '#17191c', rubber)
+  b.add(new TorusGeometry(0.6, 0.028, 12, 64).rotateX(Math.PI / 2).translate(0, 0.345, 0), '#c9ced3', steel); b.rod(0, 0.4, 0, 0.13, 0.1, '#c9ced3', steel, 28); b.rod(0, 0.5, 0, 0.07, 0.1, '#c9ced3', steel, 20)
   // The handle, painted so that nobody can miss it
-  b.add(new TorusGeometry(0.42, 0.075, 14, 36).translate(0, PLUG.y, 0), '#ff6a14', { rough: 0.35, glow: 0.35 })
+  b.add(new TorusGeometry(RING.r, 0.042, 18, 56).translate(0, RING.y, 0), '#ff6a14', { rough: 0.35, glow: 0.35 })
   lid.add(b.mesh())
-  const chain = new Builder()
-  for (let y = PLUG.y + 0.65, i = 0; y < DEEP; y += 0.5, i++) chain.add(new SphereGeometry(0.17, 10, 8).translate(Math.sin(i * 0.35) * 0.25, y, Math.cos(i * 0.31) * 0.25 - 0.25), '#c9ced3', steel)
+  const rim = new Builder(), chain = new Builder()
+  for (let y = RING.y + RING.r + 0.05, i = 0; y < DEEP; y += 0.24, i++) { const k = Math.min(1, i / 9); chain.add(new SphereGeometry(0.085, 10, 8).translate(Math.sin(i * 0.19) * 0.22 * k, y, Math.cos(i * 0.16) * 0.2 * k - 0.24 * k), '#c9ced3', steel) }
   lid.add(chain.mesh())
-  const rim = new Builder()
-  rim.add(new TorusGeometry(3.35, 0.16, 12, 72).rotateX(Math.PI / 2).translate(0, 0.08, 0), '#c9ced3', steel); rim.add(new CircleGeometry(3.3, 48).rotateX(-Math.PI / 2).translate(0, 0.06, 0), '#020304', { rough: 1 })
+  // The drain: a dish with a rolled edge and a dark hole
+  rim.add(new TorusGeometry(2.6, 0.11, 14, 80).rotateX(Math.PI / 2).translate(0, 0.07, 0), '#c9ced3', steel); rim.add(new RingGeometry(0.62, 2.6, 80, 1).rotateX(-Math.PI / 2).translate(0, 0.1, 0), '#9aa1a7', { rough: 0.34, metal: 0.9 })
+  rim.add(new TorusGeometry(0.68, 0.035, 12, 64).rotateX(Math.PI / 2).translate(0, 0.105, 0), '#c9ced3', steel); rim.add(new CircleGeometry(0.66, 48).rotateX(-Math.PI / 2).translate(0, 0.085, 0), '#020304', { rough: 1 })
+  for (let i = 0; i < 8; i++) { const a = (i / 8 + 1 / 16) * Math.PI * 2; rim.add(new CylinderGeometry(0.075, 0.085, 0.035, 6).translate(Math.cos(a) * 2.2, 0.115, Math.sin(a) * 2.2), '#c9ced3', steel) }
   const all = new Group()
   all.add(rim.mesh(), lid)
   all.position.set(PLUG.x, 0, PLUG.z)
   all.visible = false
   return { all, lid }
 }
+/** Three hard pulls, seconds after somebody took hold of the ring, and the moment it gives way. */
+const PULLS = [1.5, 2.55, 3.6], POP = 4.25, LET = 5.7, GONE = 8
 
 /**
  * Somebody hit a fire hydrant, and the water never stopped. The car grows fins, the city belongs to the whales,
@@ -140,7 +146,7 @@ export class Sunken extends Adventure {
   private turning = 0
   /** The diver. */
   private readonly me = { x: 0, y: 2, z: 0, yaw: 0, pitch: 0, roll: 0, v: 0, up: 0, w: 0 }
-  private grip = 0
+  private hold: { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; side: 0 | 1 } | null = null
   private sting = 0
   private said = 0
   private breath = 0
@@ -283,7 +289,7 @@ export class Sunken extends Adventure {
     this.water.level = DEEP
     this.plug.all.visible = this.sea!.group.visible = true
     this.sea!.diver.object.visible = this.sea!.rider.object.visible = false
-    this.plug.lid.position.y = 0
+    this.plug.lid.position.set(0, 0, 0)
     this.loose.visible = false
     this.empty = false
     this.tank = 1
@@ -369,17 +375,18 @@ export class Sunken extends Adventure {
     }
   }
   /** Puts the body where the diver is. */
-  private pose(dt: number) {
+  private pose(dt: number, act?: (bone: (name: string) => Object3D) => void) {
     const { me } = this, { diver } = this.sea!, o = diver.object
     o.visible = true
     o.position.set(me.x, me.y, me.z)
     o.rotation.set(me.pitch, me.yaw, me.roll, 'YXZ')
     diver.mixer.update(dt * (0.32 + Math.min(1, Math.hypot(me.v, me.up) / 4.6) * 1.1))
+    if (act) { o.updateMatrixWorld(true); act((name) => diver.bone(name)) }
     diver.settle()
   }
 
   private swim(dt: number, now: Now, host: Host) {
-    const { me } = this, live = !now.veil, handle = Math.hypot(me.x - PLUG.x, me.z - PLUG.z, (me.y - PLUG.y) * 1.2), at = handle < 2.7
+    const { me } = this, live = !now.veil, handle = Math.hypot(me.x - PLUG.x, me.z - PLUG.z, (me.y - PLUG.y) * 0.8), at = handle < 4.2
     this.y = 0.35
     host.drive.speed = 0
     this.tank = Math.max(0, this.tank - dt / AIR)
@@ -408,21 +415,17 @@ export class Sunken extends Adventure {
       this.fizz(me.x, me.y, me.z, 40, 0.6, 0.08)
       host.tell('Sharks do not yield', 'It took a bite out of your air tank.', 5)
     }
-    // At the handle
-    this.grip = at && now.hand && live ? this.grip + dt : Math.max(0, this.grip - dt * 2)
-    if (at) host.hint(touch() ? 'Hold Rise and pull the plug' : 'Hold Space and pull the plug')
-    else if (this.t > 8) host.hint(handle > 40 ? 'Follow the line north to the plug' : 'Swim to the orange handle on the plug')
-    if (this.grip) { me.x += (PLUG.x + Math.sin(me.yaw) * 1.05 - me.x) * Math.min(1, dt * 4); me.z += (PLUG.z + Math.cos(me.yaw) * 1.05 - me.z) * Math.min(1, dt * 4); me.y += (PLUG.y - me.y) * Math.min(1, dt * 4); host.shake(this.grip * 0.25); this.plug.lid.position.y = this.grip * 0.12; if (this.often(dt, 0.05)) this.fizz(PLUG.x, 0.6, PLUG.z, 4, 2.4, 0.12) }
-    else this.plug.lid.position.y = 0
+    if (at) host.hint(touch() ? 'Press Rise to pull the plug' : 'Press Space to pull the plug')
+    else if (this.t > 8) host.hint(handle > 40 ? 'Follow the line north to the plug' : 'Swim to the orange ring on the plug')
     this.pose(dt)
-    if (this.grip > 1.7) {
+    if (at && now.hand && live) {
       this.phase = 'pull'
-      this.t = this.grip = 0
+      this.t = 0
+      // From the side where the diver is anyway
+      this.hold = { ...me, side: me.z < PLUG.z ? 1 : 0 }
       host.hint(null)
       host.film(true)
-      host.bang(9)
       host.guide(null)
-      this.fizz(PLUG.x, 1, PLUG.z, 160, 2.6, 0.2)
       return
     }
     if (this.tank <= 0 && live) {
@@ -440,23 +443,83 @@ export class Sunken extends Adventure {
     }
   }
 
+  /** Both hands on the ring, both fins on the steel, and three hard pulls. Then the plug gives way, all at once. */
+  private heave(dt: number, t: number, passed: (s: number) => boolean, host: Host) {
+    const { me, water, plug: { lid } } = this, from = this.hold
+    if (!from) return
+    const out = Math.max(0, t - POP), away = Math.max(0, t - LET), yaw = from.side * Math.PI, c = Math.cos(yaw), near = ease(t / 1.05)
+    // How hard the pull is: up quickly, held for a moment, and back down
+    const pull = PULLS.reduce((sum, s, i) => sum + (i === 2 ? ease((t - s) / 0.4) : ease((t - s) / 0.3) * (1 - ease((t - s - 0.62) / 0.3))), 0), shiver = out ? 0 : pull * Math.sin(t * 47) * 0.006
+    // The plug: it gives a little with each pull, jumps, and sinks next to the drain
+    const jump = 2.5 * ease(out / 1.1), fall = ease(away / 1.7)
+    lid.position.set(-1.9 * fall * c, (out ? 0.09 + jump * (1 - fall) + 0.5 * fall : pull * (0.03 + 0.03 * PULLS.filter((s) => t > s).length)), 0.5 * fall * c)
+    lid.rotation.set((out ? 0.5 * ease(out / 0.8) + 1.2 * fall : pull * -0.05) * c, 0, out ? 0.35 * Math.sin(out * 3) * (1 - fall) + 1.3 * fall : shiver)
+    lid.updateMatrixWorld(true)
+    const ring = (x: number, y: number, z: number) => new Vector3(x * c, y, z * c).applyMatrix4(lid.matrixWorld)
+    const spot = (x: number, y: number, z: number) => new Vector3(PLUG.x + x * c, y, PLUG.z + z * c), way = (x: number, y: number, z: number) => new Vector3(x * c, y, z * c).normalize()
+
+    // Where the hips are, and how upright the back is
+    const grip = ring(0, RING.y, 0), stand = spot(0, 0.72 + pull * 0.24, 0.7 - pull * 0.05), lean = 1.0 + pull * 0.42, float = ease(out / 0.35)
+    const hip = stand.lerp(new Vector3(grip.x, grip.y - 0.42, grip.z).add(way(0, 0, 1).multiplyScalar(0.5)), float), up = lean + (1.25 - lean) * float
+    const s = Math.sin(up), k = Math.cos(up), pose = { x: hip.x, y: hip.y - (0.08 * k + 0.2 * s), z: hip.z - (0.08 * s - 0.2 * k) * c }
+    if (!away) {
+      Object.assign(me, { v: 1.2 * (1 - near) + float * 4, up: 0, pitch: from.pitch + (up - from.pitch) * near, roll: from.roll * (1 - near) + shiver, yaw: from.yaw + turnTo(from.yaw, yaw) * near })
+      for (const n of ['x', 'y', 'z'] as const) me[n] = from[n] + (pose[n] - from[n]) * near
+    } else {
+      // The water takes the diver along, round and round
+      const a = 0.9 + 1.4 * away * away, r = 0.75 + 1.5 * ease(away / 0.8) - 0.9 * ease((away - 0.9) / 1.4), l = ease(away / 0.5)
+      const goal = { x: PLUG.x + Math.sin(a) * r * c, y: 2.5 - 1.1 * ease((away - 0.5) / 1.8), z: PLUG.z + Math.cos(a) * r * c }
+      for (const n of ['x', 'y', 'z'] as const) me[n] = pose[n] + (goal[n] - pose[n]) * l
+      Object.assign(me, { v: 5, up: 0, pitch: up + (0.15 - up) * l, yaw: yaw + (a - 0.9 - Math.PI / 2 * l), roll: 0.7 * l + Math.sin(away * 9) * 0.25 * l })
+    }
+    const arms = ease((t - 0.45) / 0.6) * (1 - ease(away / 0.25)), legs = ease((t - 0.55) / 0.6) * (1 - float)
+    this.pose(dt, (bone) => {
+      // Eyes on the ring
+      twist(bone('neck'), new Quaternion().setFromAxisAngle(way(-1, 0, 0), 0.4 * arms)); twist(bone('head'), new Quaternion().setFromAxisAngle(way(-1, 0, 0), 0.35 * arms))
+      for (const [n, side] of [['l', -1], ['r', 1]] as const) {
+        const part = (name: string) => bone(`${n}_${name}`), at = (name: string) => new Vector3().setFromMatrixPosition(part(name).matrixWorld)
+        // Feet flat on the steel, turned out so that the fins pass the plug
+        const ankle = part('ankle'), flat = me.yaw, wide = new Vector3(Math.cos(flat), 0, -Math.sin(flat)).applyQuaternion(ankle.getWorldQuaternion(new Quaternion()).invert())
+        reach(part('leg'), part('knee'), part('ankle'), spot(side * 0.34, 0.24, 0.86), way(side * 0.75, 0.25, -0.8), legs)
+        if (legs) lay(ankle, at('toe').sub(at('ankle')), wide.applyQuaternion(ankle.getWorldQuaternion(new Quaternion())), way(side * 0.72, -0.12, -0.7), way(0.7, 0, side * 0.72), legs)
+        // Hands over the top of the ring, with the fingers around it
+        const a = 0.56, bar = ring(side * Math.sin(a) * RING.r, RING.y + Math.cos(a) * RING.r, 0), tube = ring(side * Math.cos(a), -Math.sin(a), 0).sub(ring(0, 0, 0)).normalize(), ahead = ring(0, 0, -1).sub(ring(0, 0, 0)).addScaledVector(new Vector3(0, 1, 0), -0.25).normalize()
+        reach(part('shoulder'), part('elbow'), part('wrist'), bar.clone().addScaledVector(ahead, -0.1).add(new Vector3(0, 0.045, 0)), way(side, -0.55, 0.35), arms)
+        if (!arms) continue
+        lay(part('wrist'), at('middle').sub(at('wrist')), at('pinky').sub(at('index')), ahead, tube, arms)
+        const curl = new Quaternion().setFromAxisAngle(way(-1, 0, 0), 0.75 * arms)
+        for (const f of ['index', 'middle', 'ring', 'pinky']) for (const j of ['', '1', '2']) twist(part(f + j), curl)
+      }
+    })
+
+    // Every pull squeezes some air out under the edge
+    for (const s of PULLS) {
+      if (passed(s + 0.12)) { host.bang(2.5); host.shake(0.3) }
+      if (t > s + 0.1 && t < s + 0.6 && this.often(dt, 0.03)) { const a = Math.random() * Math.PI * 2; this.fizz(PLUG.x + Math.cos(a) * 0.66, 0.3, PLUG.z + Math.sin(a) * 0.66, 3, 0.12, 0.05) }
+    }
+    if (passed(POP)) {
+      host.bang(9)
+      host.shake(0.8)
+      this.fizz(PLUG.x, 0.5, PLUG.z, 130, 0.9, 0.1)
+      host.tell('You pulled the plug', 'On all of Los Angeles.', 4.5)
+    }
+    if (out && this.often(dt, 0.03)) this.fizz(PLUG.x, 0.4 + jump * 0.6, PLUG.z, 2, 0.8, 0.07)
+    if (out > 0.6) host.shake(0.2)
+    water.whirl(ease((out - 0.3) / 2.2), PLUG.x, PLUG.z)
+  }
+
   /** The plug is out: first a pop, then the whole ocean. */
   private unplug(dt: number, passed: (s: number) => boolean, now: Now, host: Host) {
-    const { me, t, water, plug: { lid } } = this
+    const { t, water, plug: { lid } } = this
     if (this.phase === 'pull') {
-      lid.position.y = 7 * ease(t / 2.4)
-      lid.rotation.set(0.5 * ease(t / 2), 0, 0.25 * Math.sin(t * 2))
-      Object.assign(me, { y: PLUG.y + 7 * ease(t / 2.4), pitch: 0.7 * ease(t), v: 4 })
-      this.pose(dt)
-      water.whirl(ease((t - 0.8) / 2), PLUG.x, PLUG.z)
-      host.shake(0.25)
-      if (passed(0.5)) host.tell('You pulled the plug', 'On all of Los Angeles.', 4.5)
-      if (t > 3 && !now.veil) {
+      this.heave(dt, Math.max(0, t), passed, host)
+      if (t > GONE && !now.veil) {
         this.t = -9
         host.fade(() => {
           this.phase = 'drain'
           this.t = 0
           this.empty = false
+          this.hold = null
           this.sea!.diver.object.visible = false
           lid.visible = false
           this.from = { x: 1.85, z: -366, yaw: 0 }
@@ -535,7 +598,14 @@ export class Sunken extends Adventure {
       const [ex, ez] = placeFrom(from, -4.4 * wide + ease((t - 3) / 3) * 0.6, 4.4 * wide - ease((t - 3.4) / 3) * 5.5), [lx, lz] = placeFrom(from, -0.6, 0.3), k = ease((t - 2.8) / 2)
       return { eye: [ex, 1.5 + ease((t - 3) / 3) * 1.3, ez], look: [lx + (me.x - lx) * k * (this.empty ? 1 : 0), 0.95 + (Math.max(0, me.y) - 0.95) * k * (this.empty ? 1 : 0), lz + (me.z - lz) * k * (this.empty ? 1 : 0)], fov: tall ? 68 : 52 }
     }
-    if (this.phase === 'pull') { const a = 0.7 + t * 0.12; return { eye: [PLUG.x + Math.sin(a) * 11 * wide, 4.5 + t * 0.6, PLUG.z + Math.cos(a) * 11 * wide], look: [PLUG.x, 2.5 + Math.min(1, t / 2.4) * 4, PLUG.z], fov: tall ? 72 : 58 } }
+    if (this.phase === 'pull' && this.hold) {
+      const c = this.hold.side ? -1 : 1, out = Math.max(0, t - POP - 0.15), at = (x: number, y: number, z: number): [number, number, number] => [PLUG.x + x * c, y, PLUG.z + z * c]
+      // Close, from across the ring. Then back, when the plug comes out
+      if (t < PULLS[2] - 0.1) { const k = ease(t / 3.4); return { eye: at((2.5 - k * 0.5) * wide, 1.35 + k * 0.25, (-1.25 - k * 0.35) * wide), look: at(0, 1.0, 0.42), fov: tall ? 62 : 48 } }
+      if (!out) return { eye: at(1.35 * wide, 0.75, -1.75 * wide), look: at(0, 1.15, 0.4), fov: tall ? 66 : 52 }
+      const k = ease(out / 3.4)
+      return { eye: at((4.6 + k * 1.4) * wide, 2.2 + k * 2.3, (-3.4 - k) * wide), look: at(0, 1.9 - k * 0.3, 0.2), fov: tall ? 72 : 58 }
+    }
     if (this.phase === 'drain') {
       if (t < DRAIN - 4.9) { const k = ease(t / 7); return { eye: [PLUG.x + 7 - k * 3, 21 - k * 12, PLUG.z + 31 - k * 5], look: [PLUG.x, 9 - k * 6, PLUG.z], fov: fov + 14 } }
       const k = ease((t - DRAIN + 4.9) / 4.6), [x, z] = placeFrom(from, 1.9 * wide, 4.4 * wide - k * 0.9)
@@ -548,13 +618,14 @@ export class Sunken extends Adventure {
     super.reset()
     this.phase = null
     this.empty = false
-    this.fold = this.doors = this.roar = this.grip = this.breath = 0
+    this.fold = this.doors = this.roar = this.breath = 0
+    this.hold = null
     this.tank = 1
     shared.uFilm.value.w = 0
     this.water.off()
     this.kit.group.visible = this.loose.visible = this.plug.all.visible = false
     this.plug.lid.visible = true
-    this.plug.lid.position.y = 0
+    this.plug.lid.position.set(0, 0, 0)
     this.plug.lid.rotation.set(0, 0, 0)
     if (this.sea) { this.sea.group.visible = false; this.sea.diver.object.visible = this.sea.rider.object.visible = false }
   }

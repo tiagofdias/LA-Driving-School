@@ -59,6 +59,12 @@ export class Creature {
     })
   }
   private readonly back = new Matrix4()
+  private readonly bones = new Map<string, Object3D>()
+  /** A bone by its name, without the number that every name in the file ends with. */
+  bone(name: string) {
+    if (!this.bones.size) this.object.traverse((o) => { const n = o.name.replace(/_0?\d+(_\d+)?$/, ''); if (!this.bones.has(n)) this.bones.set(n, o) })
+    return this.bones.get(name)!
+  }
   /** After the animal has moved. */
   settle() { this.object.updateMatrixWorld(true); this.object.traverse((o) => { if ((o as SkinnedMesh).isSkinnedMesh) (o as SkinnedMesh).computeBoundingSphere() }) }
 }

@@ -4,10 +4,11 @@ import {
 } from 'three'
 import { STOCK, type Build, type Vehicle } from '../fleet'
 import { gltf } from './assets'
-import { channelOf, complete, coordinates, isPlain, world } from './materials'
+import { channelOf, complete, coordinates, world } from './materials'
+import { breathe } from './build'
 import { fuse } from './fuse'
 import { Halos } from './lamps'
-import { HOLES, plateTextures } from './plate'
+import { borrowPlate, HOLES, returnPlate } from './plate'
 import { shared } from './shared'
 import fits from './fit.json'
 
@@ -102,7 +103,7 @@ export interface Fit { sign: number; deck: number; plate: [z: number, lean: numb
 const FITS = fits as unknown as Record<string, Fit | undefined>, MEASURE = new URLSearchParams(location.search).get('debug') === 'check'
 
 export class Car {
-  readonly fit: Fit
+  fit!: Fit
   readonly group = new Group()
   readonly spec: Vehicle
   private readonly parts: Record<string, Object3D> = {}
@@ -121,7 +122,7 @@ export class Car {
   /** The front window next to the driver: side, z of the middle, height of its upper edge. */
   private readonly pane = { value: new Vector3(1, 0, 9) }
   private readonly holo = new Group()
-  private readonly sign: ReturnType<typeof studentSign>
+  private readonly sign = studentSign()
   private readonly trim: MeshStandardMaterial[] = []
   private readonly rims: MeshStandardMaterial[] = []
   private readonly model: Object3D
@@ -132,11 +133,19 @@ export class Car {
   private spin = 0
   readonly wheelRadius: number
   /** Height of the student driver sign. */
-  private readonly signAt: number
+  private signAt = 0
 
   static async load(spec: Vehicle, base: string) {
     const file = await gltf.loadAsync(`${base}models/${spec.file}`)
-    return new Car(spec, file.scene)
+    await breathe()
+    const car = new Car(spec, file.scene)
+    await breathe()
+    // What changes its look later has to stay on its own
+    const special = new Set<Material>([...car.red, ...car.white, ...car.rims, ...car.trim, ...car.coils])
+    await fuse(Object.values(car.parts), (m) => special.has(m), (m) => paintwork(m, false, 0, car.scan, car.pane, { ...car.lit, uLens: { value: OTHER } }))
+    await breathe()
+    car.finish()
+    return car
   }
 
   private constructor(spec: Vehicle, scene: Object3D) {
@@ -178,11 +187,11 @@ export class Car {
     this.group.add(this.holo)
     this.wheelRadius = this.wheels[0]?.position.y || 0.34
 
-    // What changes its look later has to stay on its own
-    const special = new Set<Material>([...this.red, ...this.white, ...this.rims, ...this.trim, ...this.coils])
-    fuse(Object.values(this.parts), (m) => special.has(m), (m) => paintwork(m, false, 0, this.scan, this.pane, { ...this.lit, uLens: { value: OTHER } }))
+  }
 
-    this.sign = studentSign()
+  /** What is mounted on the finished body. */
+  private finish() {
+    const { spec } = this
     this.fit = (!MEASURE && FITS[spec.id]) || this.measure()
     this.signAt = this.fit.sign
     this.sign.sign.position.set(0, this.signAt, spec.signZ ?? spec.roofZ)
@@ -351,10 +360,10 @@ export class Car {
     for (const n in this.rest) this.parts[n].position.y = this.rest[n] + lift
     this.sign.sign.position.y = this.signAt + lift
     if (b.plate !== this.plateText) {
-      this.plateText = b.plate
       const m = this.plate.material
-      for (const t of [m.map, m.normalMap]) if (!isPlain(t)) t?.dispose()
-      Object.assign(m, plateTextures(b.plate))
+      if (this.plateText) returnPlate(this.plateText)
+      Object.assign(m, borrowPlate(b.plate))
+      this.plateText = b.plate
       m.emissiveMap = m.map
       complete(m)
     }

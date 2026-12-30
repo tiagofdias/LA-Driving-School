@@ -1,7 +1,7 @@
 import {
   BufferAttribute, BufferGeometry, CylinderGeometry, DataArrayTexture, Group, InstancedBufferAttribute, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshStandardMaterial, Quaternion, RepeatWrapping, SRGBColorSpace, TextureLoader, Vector2, Vector3, type Texture, type WebGLRenderer,
 } from 'three'
-import { Builder, instanced, pick, place, printed, scattered, seeded } from './build'
+import { breathe, Builder, instanced, pick, place, printed, scattered, seeded } from './build'
 import { roofOf, type House, type Wall } from './downtown'
 import { BLOCK_X, BLOCK_Z, BOARDS, CLEAR, inside, NORTH, ROOFS, type Rect } from './map'
 import { crown } from './landmarks'
@@ -483,7 +483,7 @@ function tidy(houses: House[]) {
   for (const h of houses) h.walls = h.walls.filter((w) => !gone.has(w))
 }
 
-export function createBuildings(facades: Facades, solids: Rect[], houses: House[], signs: Texture) {
+export async function createBuildings(facades: Facades, solids: Rect[], houses: House[], signs: Texture) {
   const rand = seeded(20413), group = new Group(), relief = new Relief(), material = facadeMaterial(facades), names = printed(signs, 0.9)
   const cells = new Map<string, { walls: Walls; trim: Builder; names: Names; named: boolean }>()
   const cell = (x: number, z: number) => {
@@ -759,7 +759,7 @@ export function createBuildings(facades: Facades, solids: Rect[], houses: House[
   // Otherwise both would show through each other, and flicker.
   tidy(houses.filter((h) => h.near))
   tidy(houses.filter((h) => !h.near))
-  for (const h of houses) if (h.near) real(h)
+  for (const h of houses) if (h.near) { real(h); await breathe(12) }
 
   // Where the real blocks have a car park or a street that ends at ours, low shops close the row
   const close = (north: boolean, face: number, out: number, from: number, to: number) => {
@@ -772,6 +772,7 @@ export function createBuildings(facades: Facades, solids: Rect[], houses: House[
     const x0 = (c - 1) * BLOCK_X + S, x1 = c * BLOCK_X - S, z1 = -BLOCK_Z * k - S, z0 = -BLOCK_Z * (k + 1) + S
     close(true, x0, 1, z0, z1); close(true, x1, -1, z0, z1)
     close(false, z1, -1, x0, x1); close(false, z0, 1, x0, x1)
+    await breathe(12)
   }
   for (const side of [-1, 1]) {
     close(true, side * (BLOCK_X + S), side, NORTH - S, S)
@@ -786,6 +787,7 @@ export function createBuildings(facades: Facades, solids: Rect[], houses: House[
     const best = h.height > 300, layer = best ? T.slab : h.height > 45 ? pick(TALL, rand) : pick([T.slab, T.office, T.grid, T.ribbon], rand), light = 1.3 + rand() * 1.2, tint = best ? [2.5, 2.4, 2.2] : pick(STONE, rand).map((v) => v * light)
     id++
     for (const w of h.walls) plainWall(far, w, w.y0, w.y1, layer, tint, id)
+    await breathe(12)
     for (const v of h.roof) roofs.push(v)
     if (best) {
       const top = h.walls.filter((w) => w.y1 > h.height - 1), middle = (list: number[]) => (Math.min(...list) + Math.max(...list)) / 2
@@ -798,14 +800,17 @@ export function createBuildings(facades: Facades, solids: Rect[], houses: House[
   for (const m of distant) { m.castShadow = m.receiveShadow = false; group.add(m) }
 
   for (const c of cells.values()) {
+    await breathe(12)
     if (!c.walls.empty) group.add(c.walls.mesh(material))
     if (!c.trim.empty) group.add(c.trim.mesh())
     if (c.named) { const m = new Mesh(c.names.geometry(), names); m.receiveShadow = true; group.add(m) }
   }
+  await breathe(12)
   for (const [g, list] of [[fireEscape(), escapes], [cooler(), coolers]] as const) group.add(scattered(list, (cell) => [instanced(g, built, cell)]))
   // These can wait: nobody misses faded paint in the first second
   const paint = tiled(new TextureLoader().load(`${import.meta.env.BASE_URL}textures/paint.webp`), true)
   for (const [names, m] of [[ghosts, faded(paint)], [talls, printed(paint, 0.8)]] as const) { const o = new Mesh(names.geometry(), m); o.receiveShadow = true; group.add(o) }
+  await breathe(12)
   group.add(relief.build(facades).group)
   return { group, relief }
 }

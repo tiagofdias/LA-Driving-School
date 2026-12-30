@@ -33,10 +33,10 @@ export class Meter {
     this.running = false
   }
   /** Milliseconds for one of the longer frames since the last call, or null if there is no telling. Every other frame also draws the shadows. */
-  take(): number | null {
+  take(least = 5): number | null {
     const t = this.times.sort((a, b) => a - b)
     this.times = []
     const usual = t[Math.floor(t.length * 0.7)]
-    return t.length < 5 || usual <= 0 ? null : usual
+    return t.length < least || usual <= 0 ? null : usual
   }
 }

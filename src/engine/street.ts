@@ -4,7 +4,7 @@ import {
   Vector3,
 } from 'three'
 import type { Review } from '../content'
-import { Builder, canvas, Chunks, fitText, FONT, instanced, pick, place, printed, scattered, seeded, wrapText, type Rand } from './build'
+import { breathe, Builder, canvas, Chunks, fitText, FONT, instanced, pick, place, printed, scattered, seeded, wrapText, type Rand } from './build'
 import { KERB } from './ground'
 import { BLOCK_X, BLOCK_Z, BOARDS, broken, COLS, CROSS_STREETS, HYDRANTS, isClear, LAMP_GAP, MID_AVENUE, MID_STREET, NORTH, PARK_Z, ROWS, signal, YARD, type Lamp, type Rect } from './map'
 import { built, world } from './materials'
@@ -449,19 +449,25 @@ function rain() {
 
 export class Street {
   readonly group = new Group()
-  private readonly signals: Signals
+  private signals!: Signals
   private readonly rain = rain()
-  readonly greenery: Group[] = []
+  greenery: Group[] = []
 
-  constructor(reviews: Review[], assets: StreetAssets, solids: Rect[], props: Props) {
+  async build(reviews: Review[], assets: StreetAssets, solids: Rect[], props: Props) {
     const rand = seeded(7331), { group, lamps } = furniture(rand, solids, props)
+    await breathe(12)
     this.signals = new Signals(solids)
     this.greenery = [trees(rand, assets.trees, solids)]
-    this.group.add(group, lampGlow(lamps), palms(rand, assets.frond, solids), ...this.greenery, this.signals.group, roadSigns(), this.rain)
+    await breathe(12)
+    const row = palms(rand, assets.frond, solids)
+    await breathe(12)
+    const signs = roadSigns()
+    await breathe(12)
+    this.group.add(group, lampGlow(lamps), row, ...this.greenery, this.signals.group, signs, this.rain)
     const stand = (o: Group, x: number, z: number, yaw = 0) => { o.position.set(x, 0, z); o.rotation.y = yaw; o.traverse((m) => { m.receiveShadow = true }); this.group.add(o) }
     stand(gantry('LA Customs', 'NEXT RIGHT', true), 0, -236)
     stand(gantry(CROSS_STREETS[3].name.replace(/ St$/, ' Street'), 'NEXT SIGNAL'), 0, -440)
-    reviews.slice(0, BOARDS.length).forEach((r, i) => stand(billboard(r, i), BOARDS[i].x, BOARDS[i].z, BOARDS[i].yaw))
+    for (const [i, r] of reviews.slice(0, BOARDS.length).entries()) { await breathe(12); stand(billboard(r, i), BOARDS[i].x, BOARDS[i].z, BOARDS[i].yaw) }
   }
 
   update(time: number) {

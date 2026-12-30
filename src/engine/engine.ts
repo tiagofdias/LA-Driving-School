@@ -30,7 +30,9 @@ import type { Era } from './era'
 import { nausea, SICK, Sick, type Nausea } from './sick'
 import { Stage } from './stage'
 import { Times, type Where } from './times'
+import { breathe } from './build'
 import { Meter } from './meter'
+import { Pace } from './pace'
 import { River } from './river'
 import { Small } from './small'
 import { Quake } from './quake'
@@ -253,6 +255,7 @@ export class Engine {
   private readonly locked?: number
   private samples: number[] = []
   private readonly meter: Meter
+  private readonly pace = new Pace()
   /** Things that are being loaded, and until when that may still slow the picture down. */
   private busy = 0
   private calmAt = 0
@@ -296,14 +299,22 @@ export class Engine {
     const [assets, car] = await Promise.all([loadAssets(base, (share) => events.progress(share * 0.8)), this.load('centenario')])
     if (this.disposed) return
     this.facades = assets.facades
-    this.stage = new Stage(this.renderer, assets, reviews)
+    const stage = new Stage(this.renderer)
+    await stage.build(assets, reviews)
     this.traffic = new Traffic(assets.traffic)
+    await breathe()
     this.people = new People(assets, coarse ? 8 : 20)
+    await breathe()
+    if (this.disposed) return stage.dispose()
+    this.stage = stage
     this.donut = new Donut(this.stage.scene.getObjectByName('donut')!, this.traffic)
+    await breathe()
     this.moon = new Moon((thing) => this.working(this.show(thing, true)))
     this.sunken = new Sunken((thing) => this.working(this.show(thing, true)))
     this.giants = new Giants(() => this.working(loadTitans(base).then(async (all) => { for (const g of [all.robot, all.monster]) await this.show(g.object, true); return all })))
+    await breathe()
     this.stories = [new Ufo(), new Movie(this.people, this.traffic), this.moon, new Fold(this.stage.scene, this.stage.sky, this.stage.sun), new Chase(this.traffic), this.sunken, this.giants, new River(assets, (thing) => this.working(this.show(thing, true)), () => this.ui.build.paint), new Small((thing) => this.working(this.show(thing, true)), (open) => { this.gate = open })]
+    await breathe()
     this.exam = new Exam(this.traffic, this.people, this.cones)
     this.times = new Times(base, { assets, people: this.people, show: (thing, big) => this.show(thing, big), swap: (era, start) => this.changeTime(era, start), emit: (change) => this.emit(change), done: (speed) => this.arriveInTime(speed) })
     this.line = new GuideLine(this.stage.ground.guide)
@@ -311,6 +322,8 @@ export class Engine {
     const { scene } = this.stage
     this.traffic.seen = (x, z) => { this.ball.center.set(x, 0.7, z); return this.frustum.intersectsSphere(this.ball) }
     scene.add(this.traffic.group, this.people.group, this.tyres.group, this.cones.mesh, this.line.mesh, this.mark.group, this.exam.props, this.eggs.group, this.sick.group, this.quake.group, this.snore.group, this.handset, this.donut.shade, this.times.fx.group, ...this.stories.map((s) => s.group))
+    await breathe()
+    if (this.disposed) return
     car.setBuild(this.ui.build)
     scene.add(car.group)
     this.car = car
@@ -321,6 +334,15 @@ export class Engine {
     if (this.disposed) return
     events.progress(1)
     this.resize()
+    // The first pictures in full size take longer, so nobody sees them yet
+    for (let i = 0; i < 3; i++) {
+      this.step(1 / 60)
+      this.present(1 / 60)
+      this.renderer.shadowMap.needsUpdate = this.stage.shadows && !(i % 2)
+      this.renderer.render(this.stage.scene, this.camera)
+      await this.calm()
+      if (this.disposed) return
+    }
     this.ready = true
     this.emit({ loading: false })
     this.frame = requestAnimationFrame(this.tick)
@@ -397,10 +419,31 @@ export class Engine {
     this.renderer.shadowMap.needsUpdate = true
     scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true } if (o.frustumCulled) { culled.push(o); o.frustumCulled = false } })
     await this.renderer.compileAsync(scene, this.camera)
+    await this.upload(scene, breathe)
     if (this.disposed) return
     // On the canvas itself, behind the loading screen: another target would need its own set of shaders
     this.renderer.setPixelRatio(1)
     this.renderer.setSize(64, 64, false)
+    // The first use of a shader waits until it is built, so each has a turn before everything is drawn at once
+    const seen = new Set<unknown>(), meshes: Object3D[] = [], first: Object3D[] = []
+    scene.traverse((o) => {
+      const m = (o as Mesh).material
+      if (!m || (o as unknown as Light).isLight) return
+      meshes.push(o)
+      if (![m].flat().every((one) => seen.has(one))) { first.push(o); for (const one of [m].flat()) seen.add(one) }
+    })
+    const layers = meshes.map((o) => o.layers.mask)
+    for (const o of meshes) o.layers.mask = 0
+    for (let i = 0; i < first.length && !this.disposed; i += 8) {
+      const some = first.slice(i, i + 8)
+      for (const o of some) o.layers.mask = 1
+      this.renderer.render(this.stage.scene, this.camera)
+      for (const o of some) o.layers.mask = 0
+      await breathe(12)
+    }
+    meshes.forEach((o, i) => { o.layers.mask = layers[i] })
+    if (this.disposed) return
+    this.renderer.shadowMap.needsUpdate = true
     this.renderer.render(this.stage.scene, this.camera)
     for (const o of hidden) o.visible = false
     for (const o of culled) o.frustumCulled = true
@@ -1096,12 +1139,23 @@ export class Engine {
   private took = 0
   private readonly wait = { less: 900, more: 1500 }
   /** Watches real frame times and gives up sharpness, never smoothness. */
+  private loaded = false
   private watch(ms: number) {
     // The workshop says nothing about how the street will run
     if (this.locked !== undefined || ms > 1500) return
     // While something loads, slow frames say nothing about how the game will run
-    if (this.busy || performance.now() < this.calmAt) return this.forget()
     if (this.ui.mode === 'customs' || this.studio > 0.01) return this.forget()
+    const loading = this.busy > 0 || performance.now() < this.calmAt
+    if (loading !== this.loaded) { this.loaded = loading; this.forget() }
+    if (loading) {
+      // Only the graphics card can tell what a picture costs it, whatever else is going on
+      this.samples.push(ms)
+      if (this.samples.length < 90) return
+      const gpu = this.meter.take(12)
+      this.samples = []
+      if (gpu !== null && gpu > Math.max(this.pace.due, 14)) this.fit(gpu, Math.max(this.pace.due, 14))
+      return
+    }
     this.rest--
     this.samples.push(ms)
     // Very slow devices do not have to suffer through 40 frames first
@@ -1109,6 +1163,7 @@ export class Engine {
     this.took += ms
     if (n < 40 && (n < 12 || this.took < 1500)) return
     this.took = 0
+    const { pace } = this, now = performance.now(), late = this.samples.filter((t) => t > pace.due * 1.5).length / n
     // Not the frame in the middle: a picture that hangs every third time has a fine one, and still stutters
     const usual = this.samples.sort((a, b) => a - b)[Math.floor(n * 0.7)], { wait } = this, gpu = this.meter.take()
     this.samples = []
@@ -1118,13 +1173,17 @@ export class Engine {
       this.slower = 0
       if (vain) { this.rest = wait.less; wait.less *= 2; this.sharpen(this.before); return }
     }
+    // A fast screen that is missed now and then: first the extra sharpness goes, then every second picture, evenly
+    if (late > 0.15 && pace.due < 12) {
+      if (gpu !== null && this.level < USUAL && this.cost(gpu, USUAL) < pace.due * 0.75) return this.fit(gpu, pace.due * 0.75)
+      if (pace.ease(now)) return this.forget()
+    }
+    if (late < 0.03 && pace.hurry(now, gpu)) return this.forget()
     if (gpu !== null) {
       // The graphics card says how long it really needs, so nothing has to be tried out
-      const at = (level: number) => gpu * (this.density(level) / this.density(this.level)) ** 2
-      this.samples = []
-      if (usual > 19.5 && gpu > 12.5) { let l = this.level; while (l < SHARP.length - 1 && at(l) > 12.5) l++; if (l !== this.level) this.sharpen(l) }
-      // More than the screen can show only comes from time that is really left over
-      else if (this.level > 0 && this.density(this.level - 1) > this.density(this.level) && at(this.level - 1) < (this.level > USUAL ? 10.5 : Math.min(7, usual * 0.6))) this.sharpen(this.level - 1)
+      if ((usual > 19.5 || late > 0.15) && gpu > 12.5) this.fit(gpu, 12.5)
+      // More than the screen can show only comes from time that is really left over. A new picture size takes a moment, so nobody may be driving
+      else if (this.level > 0 && Math.abs(this.drive.speed) < 0.5 && this.density(this.level - 1) > this.density(this.level) && this.cost(gpu, this.level - 1) < (this.level > USUAL ? 10.5 : Math.min(7, usual * 0.6))) this.sharpen(this.level - 1)
       return
     }
     if (usual > 19.5) {
@@ -1139,6 +1198,14 @@ export class Engine {
       this.smooth = Math.max(0, this.smooth) + 40
       if (this.level > USUAL && this.smooth > wait.more) { this.sharpen(this.level - 1); this.smooth = -1 }
     }
+  }
+  /** What a picture would cost the graphics card with another sharpness. */
+  private cost(gpu: number, level: number) { return gpu * (this.density(level) / this.density(this.level)) ** 2 }
+  /** As sharp as the time allows. */
+  private fit(gpu: number, time: number) {
+    let l = this.level
+    while (l < SHARP.length - 1 && this.cost(gpu, l) > time) l++
+    if (l !== this.level) this.sharpen(l)
   }
   /** Times from another place or another sharpness say nothing about this one. */
   private forget() { this.samples = []; this.took = 0; this.meter.take() }
@@ -1179,7 +1246,8 @@ export class Engine {
 
   private readonly tick = (now: number) => {
     this.frame = requestAnimationFrame(this.tick)
-    const ms = this.last ? now - this.last : 16
+    if (!this.pace.turn(now)) return
+    const began = performance.now(), ms = this.last ? now - this.last : 16
     this.last = now
     this.watch(ms)
     const dt = Math.min(ms / 1000, 0.25)
@@ -1190,6 +1258,7 @@ export class Engine {
     this.meter.begin()
     this.renderer.render(this.stage.scene, this.camera)
     this.meter.end()
+    this.pace.worked(performance.now() - began)
   }
 
   private odd = false

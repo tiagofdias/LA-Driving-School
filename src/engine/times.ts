@@ -5,9 +5,9 @@ import { JumpFx } from './jump'
 import type { People, Person } from './people'
 import { MPH, placeFrom, type Pose } from './physics'
 
-export type Where = 'past' | 'now' | 'future' | 'moon' | 'river' | 'small'
+export type Where = 'past' | 'now' | 'future' | 'moon' | 'river' | 'small' | 'palace'
 /** What the last sign in the tunnel calls a time, and the color of its light. */
-const PLACE: Record<Where, [name: string, tint: string]> = { past: ['OLD WEST', '#ffa13d'], now: ['TODAY', '#ffd9a0'], future: ['TOMORROW', '#ff3fa4'], moon: ['THE MOON', '#ffffff'], river: ['THE RIVER', '#9fdcff'], small: ['THE FRONT DESK', '#ffd9a0'] }
+const PLACE: Record<Where, [name: string, tint: string]> = { past: ['OLD WEST', '#ffa13d'], now: ['TODAY', '#ffd9a0'], future: ['TOMORROW', '#ff3fa4'], moon: ['THE MOON', '#ffffff'], river: ['THE RIVER', '#9fdcff'], small: ['THE FRONT DESK', '#ffd9a0'], palace: ['THE MANSION', '#9fb4ff'] }
 
 /** Where cars come back to in the city of today: the main avenue, with all of it ahead. */
 const HOME: Pose = { x: 5.35, z: -22, yaw: 0 }

@@ -4,7 +4,7 @@ import type { Pose } from './physics'
 
 /** Another time: a world of its own, far away from the city in the same scene. */
 export interface Era {
-  id: 'past' | 'future' | 'moon' | 'river' | 'small'
+  id: 'past' | 'future' | 'moon' | 'river' | 'small' | 'palace'
   year: number
   /** Which light it has, out of LOOKS. -1 leaves it as it is. */
   look: number

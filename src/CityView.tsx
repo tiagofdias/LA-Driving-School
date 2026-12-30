@@ -164,6 +164,7 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
             <li>Drag to look around</li>
           </ul>
         )}
+        {ui?.era === 'palace' && outside && !ui.film && !sheet && <ul className="keys keys-only"><li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</li><li><kbd>Space</kbd> Crouch or stand up</li><li><kbd>Shift</kbd> Run</li><li>Drag to look around</li></ul>}
         {mode === 'walk' && !ui?.prompt && !sheet && <ul className="keys keys-only"><li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</li><li><kbd>Shift</kbd> Run</li><li>Mouse to look, <kbd>Esc</kbd> to free it</li></ul>}
 
         {ui?.prompt && outside && !sheet && !ui.veil && !ui.film && !report && (
@@ -173,7 +174,7 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
         <div className="egg-slot" role="status">{ui?.egg && outside && !sheet && <p key={ui.egg.title} className="egg"><b>{ui.egg.title}</b>{ui.egg.text}</p>}</div>
 
         {ui && mode === 'customs' && !report && !ui.film && <Customs scene={scene} ui={ui} />}
-        {ui && outside && !sheet && !drill?.done && !report && !ui.film && <Pads scene={scene} walking={mode === 'walk'} fighting={ui.fight?.beam !== undefined} afloat={!!ui.fight && ui.fight.beam === undefined} blink={ui.blink} wet={ui.dive} />}
+        {ui && outside && !sheet && !drill?.done && !report && !ui.film && <Pads scene={scene} walking={mode === 'walk'} sneaking={ui.era === 'palace'} fighting={ui.fight?.beam !== undefined} afloat={!!ui.fight && ui.fight.beam === undefined} blink={ui.blink} wet={ui.dive} />}
 
         {report && !sheet && !ui!.film && (
           <ExamReport

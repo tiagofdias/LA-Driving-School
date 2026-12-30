@@ -206,6 +206,11 @@ export class EngineSound {
     else if (what === 'whoosh') this.hush(900, 0.5, 0.6)
     else if (what === 'squeak') this.sing('sine', [320, 520, 900, 1500], 0.9, 0.12)
     else if (what === 'boing') this.sing('triangle', [170, 90, 240, 120, 210, 150], 0.55, 0.3)
+    else if (what === 'huh') this.sing('sawtooth', [118, 124, 168], 0.34, 0.4, [620, 760, 900])
+    else if (what === 'hey') { this.sing('sawtooth', [190, 260, 235, 170], 0.5, 0.6, [700, 1700, 1900, 1500]); this.sing('square', [95, 130, 118, 85], 0.5, 0.14, [600, 900, 900, 600]) }
+    else if (what === 'step') this.hush(260, 0.09, 0.22)
+    else if (what === 'door') { this.sing('sawtooth', [210, 260, 235, 300, 280], 0.7, 0.07, [900, 1500, 1200, 1900]); this.thud(0.2, 0.16) }
+    else if (what === 'glass') { this.hush(5200, 0.9, 1.3); this.hush(2600, 0.4, 1.1); for (let i = 0; i < 9; i++) this.click(2600 + i * 700, this.ctx.currentTime + 0.05 + i * 0.07) }
     else if (what === 'beep') { this.sing('sine', [880, 880, 1320, 1320, 1760, 1760], 0.5, 0.12) }
     else { this.thud(0.9, 0.12); this.click(3200) }
   }

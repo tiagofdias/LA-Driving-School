@@ -66,6 +66,7 @@ export const CLEAR: { r: Rect; tall: boolean }[] = [
   { r: rect(8, 60, -308, -282), tall: true },
   { r: rect(8, 14, -340, -262), tall: false },
   { r: rect(-50, -15, -384.8, -356), tall: true },
+  { r: rect(8, 14, -386, -376), tall: false },
   { r: rect(12, 36, -437, -414), tall: true },
   ...BOARDS.map((b) => ({ r: rect(b.x - 8, b.x + 8, b.z - 2, b.z + 24), tall: false })),
 ]

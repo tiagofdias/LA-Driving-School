@@ -35,6 +35,7 @@ import { Meter } from './meter'
 import { Pace } from './pace'
 import { River } from './river'
 import { Small } from './small'
+import { Heist } from './heist'
 import { Quake } from './quake'
 import { Snore } from './doze'
 import { Donut } from './donut'
@@ -175,6 +176,7 @@ export class Engine {
   private donut!: Donut
   private giants!: Giants
   private stories: Adventure[] = []
+  private heist!: Heist
   /** A story holds the school's front door open. */
   private gate = false
   private moon!: Moon
@@ -313,7 +315,9 @@ export class Engine {
     this.sunken = new Sunken((thing) => this.working(this.show(thing, true)))
     this.giants = new Giants(() => this.working(loadTitans(base).then(async (all) => { for (const g of [all.robot, all.monster]) await this.show(g.object, true); return all })))
     await breathe()
-    this.stories = [new Ufo(), new Movie(this.people, this.traffic), this.moon, new Fold(this.stage.scene, this.stage.sky, this.stage.sun), new Chase(this.traffic), this.sunken, this.giants, new River(assets, (thing) => this.working(this.show(thing, true)), () => this.ui.build.paint), new Small((thing) => this.working(this.show(thing, true)), (open) => { this.gate = open })]
+    this.heist = new Heist(this.people, this.traffic, (thing) => this.working(this.show(thing, true)), async () => { for (const role of ['m2', 'guard'] as const) if (!this.people.has(role)) this.people.arrive(role, await loadPerson(base, role)) })
+    await breathe()
+    this.stories = [new Ufo(), new Movie(this.people, this.traffic), this.moon, new Fold(this.stage.scene, this.stage.sky, this.stage.sun), new Chase(this.traffic), this.sunken, this.giants, new River(assets, (thing) => this.working(this.show(thing, true)), () => this.ui.build.paint), new Small((thing) => this.working(this.show(thing, true)), (open) => { this.gate = open }), this.heist]
     await breathe()
     this.exam = new Exam(this.traffic, this.people, this.cones)
     this.times = new Times(base, { assets, people: this.people, show: (thing, big) => this.show(thing, big), swap: (era, start) => this.changeTime(era, start), emit: (change) => this.emit(change), done: (speed) => this.arriveInTime(speed) })
@@ -560,7 +564,7 @@ export class Engine {
   /* ---------------------------------------------------------------- controls */
 
   private readonly onKey = (e: KeyboardEvent) => {
-    const down = e.type === 'keydown', key = KEYS[e.code] ?? (e.code === 'KeyF' && (this.story?.armed || e.type === 'keyup') ? 'run' : undefined)
+    const down = e.type === 'keydown', bare = !!this.story?.bare, key = KEYS[e.code] ?? (bare ? ({ ArrowLeft: 'left', ArrowRight: 'right' } as const)[e.code as 'ArrowLeft'] : undefined) ?? (e.code === 'KeyF' && (this.story?.armed || e.type === 'keyup') ? 'run' : undefined)
     if (!down) { if (key) this.held.delete(key); return }
     if (this.reel && !e.repeat && this.ill === null) this.hurry = 4
     if (this.ready && !this.paused && !e.repeat && this.free) this.eggs.key(e.code)
@@ -570,7 +574,7 @@ export class Engine {
     if (key === 'hand' && el.closest?.('button, a')) return
     // While driving, the arrows are the turn signals and A and D steer. J and L do the same on keyboards without arrows
     const side = e.code === 'ArrowLeft' || e.code === 'KeyJ' ? 1 : e.code === 'ArrowRight' || e.code === 'KeyL' ? -1 : 0
-    if (this.ui.mode === 'drive' && side) {
+    if (this.ui.mode === 'drive' && side && !bare) {
       e.preventDefault()
       if (el.closest?.('button')) el.blur()
       if (!e.repeat) this.signal(side)
@@ -582,7 +586,7 @@ export class Engine {
       if (key === 'gas') this.begin()
       return void this.held.add(key)
     }
-    if (e.repeat) return
+    if (e.repeat || bare) return
     if (e.code === 'KeyF' || (e.code === 'KeyE' && this.ui.mode === 'walk')) this.act()
     else if (e.code === 'KeyQ') this.signal(1)
     else if (e.code === 'KeyE') this.signal(-1)
@@ -659,6 +663,8 @@ export class Engine {
     travel: (era, start) => e.times.visit(era, start),
     wanted: (stars, live) => e.emit({ wanted: { stars, live } }),
     guide: (path) => { e.setWaypoint(null); if (path) { const [x, z] = path[path.length - 1]; e.guided = true; e.route = path; e.emit({ waypoint: { x, z } }) } },
+    light: (look) => { e.lent ??= { look: e.ui.look, paint: e.ui.build.paint }; e.setLook(look, true) },
+    paint: (paint) => { e.lent ??= { look: e.ui.look, paint: e.ui.build.paint }; if (e.car?.spec.paintable) e.setBuild({ paint }) },
     over: () => e.endStory(),
   } satisfies Host))(this)
   private narrate(dt: number, hit: Impact | null) {
@@ -666,10 +672,13 @@ export class Engine {
     if (this.story) this.story.update(dt, now, this.host)
     else if (this.free && this.ui.mode === 'drive') for (const s of this.stories) if (s.watch(dt, this.drive, now, this.stage.light.night)) { this.story = s; s.begin(this.host); break }
   }
+  /** What a story has changed about the light and the car, as it was before. */
+  private lent: { look: number; paint: string } | null = null
   private endStory() {
     if (!this.story) return
     this.story.reset()
     this.story = null
+    if (this.lent) { const { look, paint } = this.lent; this.lent = null; this.setLook(look, true); if (paint !== this.ui.build.paint) this.setBuild({ paint }) }
     if (this.guided) this.setWaypoint(null)
     this.people.away = false
     this.reel = 0
@@ -1452,6 +1461,7 @@ export class Engine {
       if (fall) car.group.position.y -= fall * fall * 9
       const flat = this.squash.k * 0.72
       car.group.scale.set(1 + flat * 0.12, 1 - flat, 1 + flat * 0.06).multiplyScalar(story?.size ?? 1)
+      car.group.visible = !story?.bare
       car.setScan(this.scan)
       car.setDoors(this.doors)
       car.showSign(!car.spec.time || this.exam.state.active || !!this.drill.state.id)
@@ -1466,7 +1476,7 @@ export class Engine {
       else shared.uGlow.value.w = 0
       if (this.party) { const c = new Color().setHSL((this.time * 0.45) % 1, 1, 0.5); shared.uGlow.value.set(c.r, c.g, c.b, 1.6 + Math.sin(this.time * 13) * 0.9) }
       if (times.charge > 0.01) shared.uGlow.value.set(0.25, 0.55, 1, times.charge * (1.2 + Math.sin(this.time * 47) * 0.5) * (0.6 + 1.6 * night))
-      shared.uCar.value.set(up > 3 ? 1e5 : pose.x, pose.z, pose.yaw, times.between ? 0 : lights * (1 - this.studio * 0.8))
+      shared.uCar.value.set(up > 3 ? 1e5 : pose.x, pose.z, pose.yaw, times.between || story?.bare ? 0 : lights * (1 - this.studio * 0.8))
     }
     this.travel = 0
     times.fx.set(pose, times.charge, times.trip?.phase === 'run' ? clamp(times.trip.t / 1.6, 0, 1) : times.trip ? 0 : clamp((times.charge - 0.8) * 2, 0, 0.4), times.trip ? 0.7 : 1)
@@ -1494,11 +1504,11 @@ export class Engine {
     stage.update(dt, this.time, cam, this.camera.getWorldDirection(this.view), this.focus, this.studio)
     for (const b of this.bikes) b.visible = b.position.distanceToSquared(cam) < 55 * 55
 
-    const mph = Math.abs(d.speed) * MPH, walking = mode === 'walk'
+    const mph = Math.abs(d.speed) * MPH, walking = mode === 'walk', silent = walking || !!this.story?.bare
     const loud = this.traffic.cars.reduce((d, c) => (c.siren ? Math.min(d, Math.hypot(c.pose.x - pose.x, c.pose.z - pose.z)) : d), Infinity)
     this.options.events.telemetry({
       mph, over: !away && mph > LIMIT + 4, charge: Math.max(times.charge, this.story?.hum ?? 0), bang: times.fx.flash, x: walking ? this.foot.x : pose.x, z: walking ? this.foot.z : pose.z, yaw: walking ? this.foot.yaw : pose.yaw,
-      throttle: this.held.has('gas') && mode === 'drive' && this.ill === null ? 1 : 0, sick: this.nausea?.flow ?? 0, horn: this.horned > 0 ? 1 : 0, quake: this.quake.force, ring: this.exam.rings ? 1 : 0, music: this.exam.loud, snore: this.exam.sleep > 0.6 ? Math.max(0, Math.sin(this.time * 1.9)) : 0, slip: this.slip, hit: this.hitNow, walking, blink: this.ui.blink,
+      throttle: this.held.has('gas') && mode === 'drive' && !silent && this.ill === null ? 1 : 0, sick: this.nausea?.flow ?? 0, horn: this.horned > 0 ? 1 : 0, quake: this.quake.force, ring: this.exam.rings || this.stories.some((s) => s.rings) ? 1 : 0, music: this.exam.loud, snore: this.exam.sleep > 0.6 ? Math.max(0, Math.sin(this.time * 1.9)) : 0, slip: this.slip, hit: this.hitNow, walking: silent, blink: this.ui.blink,
       siren: clamp(1 - loud / 110, 0, 1), rotor: this.story?.rotor ?? 0, tank: this.sunken.tank, roar: this.story?.roar ?? 0, cry: this.story?.cry ?? null, deep: this.camera.position.y < shared.uSea.value.x,
       route: this.ui.waypoint && this.route.length ? this.route : null, at: this.routeAt,
     })
@@ -1528,7 +1538,7 @@ export class Engine {
   private seats(ground: Pose, mode: Mode) {
     const pose = { ...ground, y: this.story?.y ?? 0, pitch: this.story?.pitch, roll: this.story?.roll }
     const { examiner, instructor } = this.people, { nausea } = this, spec = this.car?.spec
-    const cabin = this.scan >= 1 && mode !== 'customs' && !this.quake.fall && Math.abs(this.squash.k) < 0.2 && (this.story?.size ?? 1) === 1 ? spec?.cabin ?? (nausea && nausea.out > 0.05 ? spec?.dark : undefined) : undefined
+    const cabin = this.scan >= 1 && mode !== 'customs' && !this.quake.fall && Math.abs(this.squash.k) < 0.2 && (this.story?.size ?? 1) === 1 && !this.story?.bare ? spec?.cabin ?? (nausea && nausea.out > 0.05 ? spec?.dark : undefined) : undefined
     const { marty, doc } = this.times, crew = !!spec?.time && !!marty && !!doc, driver = crew ? marty : this.people.driver
     const beside = this.exam.state.active ? examiner : this.drill.state.id ? instructor : crew ? doc : null
     const steer = this.drive.steer
@@ -1598,7 +1608,7 @@ export class Engine {
     const { pose, speed } = this.drive, { mode, view } = this.ui, aspect = this.width / this.height, tall = aspect < 0.85
     const cam = this.camera, o = this.orbit
     let fov: number, shift: P2 = [0, 0]
-    Object.assign(this.sunken.peek, { yaw: o.yaw, pitch: o.pitch })
+    for (const s of [this.sunken, this.heist]) Object.assign(s.peek, { yaw: o.yaw, pitch: o.pitch })
     const shot = this.story?.shot(pose, tall) ?? this.quake.shot(pose, tall) ?? this.donut.shot(tall) ?? this.times.shot(tall)
     const above = this.careful && mode === 'drive'
     if (above !== this.wasCareful) { this.wasCareful = above; if (!this.ui.veil) this.cut(); if (!above) this.camYaw = pose.yaw }

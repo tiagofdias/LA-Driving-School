@@ -1418,6 +1418,7 @@ export class Engine {
       this.eye.copy(cam)
     }
     if (!away) this.traffic.draw(cam.x, cam.z)
+    else shared.uSiren.value.w = 0
     // Shadows cover what lies in front of the camera
     this.focus.copy(this.look).sub(cam).setY(0)
     this.focus.setLength(mode === 'drive' && !this.careful ? 27 : 8).add(cam).setY(this.story?.y ?? 0)

@@ -1,13 +1,14 @@
 import {
-  AdditiveBlending, Color, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshStandardMaterial, PlaneGeometry, ShaderMaterial, Vector3,
+  Color, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshStandardMaterial, PlaneGeometry, ShaderMaterial, Vector3,
 } from 'three'
 import type { TrafficModel } from './assets'
-import { Builder, pick, seeded } from './build'
+import { pick, seeded } from './build'
 import { BLOCK_X, BLOCK_Z, broken, byHydrant, COLS, DONUT, SET, isClear, layLanes, MID_AVENUE, MID_STREET, offset, PARK_Z, ROWS, SCHOOL, signal, type P2 } from './map'
-import { trafficHalos, trafficPools } from './lamps'
+import { lampsOf, trafficHalos, trafficPools } from './lamps'
 import { world } from './materials'
+import { roofOf, Sirens } from './siren'
 import { corners, seenFrom, type Pose } from './physics'
-import { COMMON, END, FOLD, FOLD_ALONE, shared } from './shared'
+import { FOLD_ALONE, shared } from './shared'
 
 interface Line { at: number; row: number; ns: boolean; lights: boolean }
 export interface Loop { path: P2[]; stops: Line[]; closed: boolean }
@@ -97,7 +98,10 @@ export class Traffic {
   private readonly pool: InstancedMesh
   private readonly lamps: InstancedBufferAttribute
   private readonly blob: InstancedMesh
-  private readonly bar: { body: InstancedMesh; glow: InstancedMesh }
+  private readonly sirens: Sirens
+  /** Where the lamps are, for every model and for every car in the picture. */
+  private readonly where: ReturnType<typeof lampsOf>[]
+  private readonly places: InstancedBufferAttribute[]
   private readonly m = new Matrix4()
   private readonly size = new Vector3()
 
@@ -124,12 +128,14 @@ export class Traffic {
     })
     this.lamps = new InstancedBufferAttribute(new Float32Array(ROOM * 12), 4)
     this.lamps.setUsage(DynamicDrawUsage)
-    this.flare = trafficHalos(ROOM * 3, this.lamps)
+    this.places = [0, 1].map(() => { const a = new InstancedBufferAttribute(new Float32Array(ROOM * 9), 3); a.setUsage(DynamicDrawUsage); return a })
+    this.where = models.map((t) => lampsOf(t.geometry))
+    this.flare = trafficHalos(ROOM * 3, this.lamps, this.places[0], this.places[1])
     this.pool = trafficPools(ROOM * 3, this.lamps)
     this.pool.instanceMatrix = this.flare.instanceMatrix
     this.blob = this.blobs()
-    this.bar = this.lightBar()
-    this.group.add(this.flare, this.pool, this.blob, this.bar.body, this.bar.glow)
+    this.sirens = new Sirens(models.map((t) => roofOf(t.geometry)), ROOM)
+    this.group.add(this.flare, this.pool, this.blob, this.sirens.group)
     this.park()
     this.populate()
   }
@@ -169,23 +175,6 @@ export class Traffic {
     }), ROOM * 3)
     mesh.frustumCulled = false
     return mesh
-  }
-  private lightBar() {
-    const b = new Builder()
-    b.box(-0.56, 0.56, 1.2, 1.26, -0.14, 0.14, '#15161a')
-    b.box(-0.55, -0.1, 1.26, 1.36, -0.12, 0.12, '#1030ff', 1.6)
-    b.box(0.1, 0.55, 1.26, 1.36, -0.12, 0.12, '#ff1408', 1.6)
-    b.box(-0.1, 0.1, 1.26, 1.34, -0.11, 0.11, '#dfe3e8')
-    const glow = new InstancedMesh(new PlaneGeometry(1, 1), new ShaderMaterial({
-      uniforms: shared, transparent: true, depthWrite: false, blending: AdditiveBlending,
-      vertexShader: `${COMMON} ${FOLD} varying vec2 vUv; varying vec3 vC; void main() { vUv = uv - 0.5; float n = floor(float(gl_InstanceID) * 0.5), s = float(gl_InstanceID) - n * 2.0, beat = uTime + n * 0.37; s = s * 2.0 - 1.0; float on = step(0.5, fract(beat * 2.6 + s * 0.25)) * step(0.35, fract(beat * 10.4)); vC = (s < 0.0 ? vec3(0.1, 0.25, 1.0) : vec3(1.0, 0.08, 0.05)) * on * 2.0; vec4 v = seen((instanceMatrix * vec4(s * 0.33, 1.32, 0.0, 1.0)).xyz); v.xy += position.xy * 2.6; gl_Position = projectionMatrix * v; }`,
-      fragmentShader: `${COMMON} varying vec2 vUv; varying vec3 vC; void main() { float d = length(vUv) * 2.0; gl_FragColor = vec4(vC * (exp(-d * 6.0) + smoothstep(0.12, 0.0, d)) * smoothstep(1.0, 0.7, d), 1.0); ${END} }`,
-    }), ROOM * 2)
-    glow.frustumCulled = false
-    glow.renderOrder = 7
-    const { geometry, material } = b.mesh(), body = new InstancedMesh(geometry, material, ROOM)
-    body.frustumCulled = false
-    return { body, glow }
   }
 
   make(change: Partial<Other>): Other {
@@ -311,7 +300,8 @@ export class Traffic {
   /** Hands the cars around a point to the renderer. */
   draw(x: number, z: number) {
     for (const b of this.bodies) b.n = 0
-    let all = 0, lit = 0, bars = 0, sirens = 0
+    let all = 0, lit = 0
+    this.sirens.begin()
     // The nearest come first, in case there are more than the renderer has room for
     const seen: { c: Other; d: number }[] = []
     for (const list of [this.cars, this.parked]) for (const c of list) {
@@ -333,9 +323,8 @@ export class Traffic {
       b.state.setXYZW(i, c.roll, c.brake, c.blink === 1 || c.blink === 2 ? 1 : 0, c.blink === -1 || c.blink === 2 ? 1 : 0)
       this.blob.setMatrixAt(all++, this.m)
       const left = c.blink === 1 || c.blink === 2 ? 1 : 0, right = c.blink === -1 || c.blink === 2 ? 1 : 0, on = c.loop || c.siren ? 1 : 0
-      if (on || left || right) { this.lamps.setXYZW(lit, on, c.brake, left, right); this.flare.setMatrixAt(lit++, this.m) }
-      if (c.siren || c.police) this.bar.body.setMatrixAt(bars++, this.m)
-      if (c.siren) for (let k = 0; k < 2; k++) this.bar.glow.setMatrixAt(sirens++, this.m)
+      if (on || left || right) { const { head, tail } = this.where[c.model]; this.places[0].setXYZ(lit, ...head); this.places[1].setXYZ(lit, ...tail); this.lamps.setXYZW(lit, on, c.brake, left, right); this.flare.setMatrixAt(lit++, this.m) }
+      if (c.siren || c.police) this.sirens.add(this.m, pose, c.model, !!c.siren, (c.cruise * 7.3) % 1, d)
     }
     const half = this.bodies.length / 2
     for (let k = 0; k < half; k++) {
@@ -345,10 +334,8 @@ export class Traffic {
     for (const b of this.bodies) { b.mesh.count = b.n; for (const a of [b.mesh.instanceMatrix, b.paint, b.state]) a.needsUpdate = true }
     this.blob.count = all
     this.flare.count = this.pool.count = lit
-    this.lamps.needsUpdate = true
-    this.bar.body.count = bars
-    this.bar.glow.count = sirens
-    this.bar.body.instanceMatrix.needsUpdate = this.bar.glow.instanceMatrix.needsUpdate = true
+    this.lamps.needsUpdate = this.places[0].needsUpdate = this.places[1].needsUpdate = true
+    this.sirens.end()
     this.blob.instanceMatrix.needsUpdate = this.flare.instanceMatrix.needsUpdate = true
   }
 

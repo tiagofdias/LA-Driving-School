@@ -72,6 +72,14 @@ export class Drive {
     this.speed = this.slide = this.steer = this.vx = this.vz = this.pull = this.turning = this.spin = 0
   }
 
+  /** Something big hits the car: how much faster it goes to the right, and how fast ahead at least. */
+  shove(side: number, ahead: number) {
+    const fx = -Math.sin(this.pose.yaw), fz = -Math.cos(this.pose.yaw)
+    this.speed = Math.max(this.speed, ahead)
+    this.vx = fx * this.speed - fz * side
+    this.vz = fz * this.speed + fx * side
+  }
+
   /** `crawl` is the careful gear for the parking lesson. */
   step(dt: number, input: Controls, extra: Rect[], cars: P2[][], folk: P2[][] = [], crawl = false): Impact | null {
     const { throttle, steer, hand } = input

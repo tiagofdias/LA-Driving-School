@@ -201,7 +201,7 @@ export class JumpFx {
     c.textAlign = 'center'
     c.textBaseline = 'alphabetic'
     for (let i = 0; i <= YEARS; i++) {
-      const x = (i % 2) * 512, y = Math.floor(i / 2) * 384, last = i === YEARS, year = Math.round(from + (to - from) * ((i + 0.5) / YEARS) ** 1.25)
+      const x = (i % 2) * 512, y = Math.floor(i / 2) * 384, last = i === YEARS, year = Math.round(from + (to - from) * ((i + 0.5) / YEARS) ** 1.25), name_ = (y: number) => (y < -99999 ? `${(-y / 1e6).toFixed(y > -1e7 ? 1 : 0)}M BC` : String(y))
       c.fillStyle = '#fff'
       c.beginPath(); c.roundRect(x + 14, y + 14, 484, 356, 34); c.fill()
       c.fillStyle = '#00693c'
@@ -210,7 +210,7 @@ export class JumpFx {
       c.font = `700 52px ${FONT}`
       c.fillText(last ? name : 'YEAR', x + 256, y + 92, 430)
       c.font = `800 176px ${FONT}`
-      c.fillText(String(last ? to : year), x + 256, y + 246, 440)
+      c.fillText(name_(last ? to : year), x + 256, y + 246, 440)
       if (last) { c.fillStyle = '#ffd21f'; c.fillRect(x + 32, y + 276, 448, 74); c.fillStyle = '#111' }
       c.font = `800 54px ${FONT}`
       c.fillText(last ? 'EXIT ONLY' : i === YEARS - 1 ? 'NEXT EXIT' : i % 2 ? 'NO U-TURN' : 'KEEP GOING', x + 256, y + 332, 430)

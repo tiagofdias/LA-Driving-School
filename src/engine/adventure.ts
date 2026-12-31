@@ -36,7 +36,7 @@ export interface Host {
   over(): void
 }
 /** Noises that a story can make. */
-export type Cry = 'meow' | 'hiss' | 'purr' | 'chirp' | 'squeak' | 'boing' | 'beep' | 'snap' | 'growl' | 'whoosh' | 'huh' | 'hey' | 'step' | 'glass' | 'door'
+export type Cry = 'meow' | 'hiss' | 'purr' | 'chirp' | 'squeak' | 'boing' | 'beep' | 'snap' | 'growl' | 'whoosh' | 'huh' | 'hey' | 'step' | 'glass' | 'door' | 'roar' | 'bellow' | 'stomp' | 'splash' | 'screech'
 export interface Now { time: number; blink: number; hit: Impact | null; gas: boolean; brake: boolean; left: boolean; right: boolean; hand: boolean; /** Holds the trigger of the laser. */ fire: boolean; veil: boolean; /** Sits in the time machine. */ timed: boolean }
 export const ease = (k: number) => { k = Math.min(1, Math.max(0, k)); return k * k * (3 - 2 * k) }
 

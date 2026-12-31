@@ -5,14 +5,16 @@ import { JumpFx } from './jump'
 import type { People, Person } from './people'
 import { MPH, placeFrom, type Pose } from './physics'
 
-export type Where = 'past' | 'now' | 'future' | 'moon' | 'river' | 'small' | 'palace'
+export type Where = 'past' | 'now' | 'future' | 'moon' | 'river' | 'small' | 'palace' | 'dino'
 /** What the last sign in the tunnel calls a time, and the color of its light. */
-const PLACE: Record<Where, [name: string, tint: string]> = { past: ['OLD WEST', '#ffa13d'], now: ['TODAY', '#ffd9a0'], future: ['TOMORROW', '#ff3fa4'], moon: ['THE MOON', '#ffffff'], river: ['THE RIVER', '#9fdcff'], small: ['THE FRONT DESK', '#ffd9a0'], palace: ['THE MANSION', '#9fb4ff'] }
+const PLACE: Record<Where, [name: string, tint: string]> = { past: ['OLD WEST', '#ffa13d'], now: ['TODAY', '#ffd9a0'], future: ['TOMORROW', '#ff3fa4'], moon: ['THE MOON', '#ffffff'], river: ['THE RIVER', '#9fdcff'], small: ['THE FRONT DESK', '#ffd9a0'], palace: ['THE MANSION', '#9fb4ff'], dino: ['DINOSAURS', '#a8e05f'] }
 
 /** Where cars come back to in the city of today: the main avenue, with all of it ahead. */
 const HOME: Pose = { x: 5.35, z: -22, yaw: 0 }
 export const JUMP = 88
-export const PAST = 1879, FUTURE = 2085
+export const PAST = 1879, FUTURE = 2085, DINOS = -66e6
+type Trips = 'past' | 'future' | 'dino'
+const YEAR: Record<Trips, number> = { past: PAST, future: FUTURE, dino: DINOS }
 /** Seconds: the run-up in slow motion, and the arrival. */
 const RUN = 2.4, LAND = 3.1
 /** How much slower the film runs than the car. */
@@ -34,7 +36,7 @@ interface Host {
   done(speed: number): void
 }
 
-/** The time machine: what happens at 88 miles per hour, and the two worlds it leads to. */
+/** The time machine: what happens at 88 miles per hour, and the three worlds it leads to. */
 export class Times {
   readonly fx = new JumpFx()
   marty: Person | null = null
@@ -52,7 +54,7 @@ export class Times {
   /** The car is between two times, and nothing of either can be seen. */
   get between() { return this.trip?.phase === 'tunnel' }
 
-  /** Fetches the two who ride along and both worlds, as soon as somebody picks the car. */
+  /** Fetches the two who ride along and all worlds, as soon as somebody picks the car. */
   private ready?: Promise<void>
   prepare() {
     this.ready ??= (async () => {
@@ -66,14 +68,15 @@ export class Times {
       this.host.people.join(this.marty!, this.doc!)
       await this.load('past')
       await this.load('future')
+      await this.load('dino')
     })().catch((error) => { this.ready = undefined; console.warn('The time machine is not complete.', error) })
     return this.ready
   }
-  private load(id: 'past' | 'future') {
+  private load(id: Trips) {
     let job = this.eras.get(id)
     if (!job) {
       job = (async () => {
-        const era = id === 'past' ? await (await import('./west')).createWest(this.base, this.host.people) : await (await import('./future')).createFuture(this.host.assets, this.host.people)
+        const era = id === 'past' ? await (await import('./west')).createWest(this.base, this.host.people) : id === 'dino' ? await (await import('./dino')).createDino(this.base) : await (await import('./future')).createFuture(this.host.assets, this.host.people)
         await this.host.show(era.group, true)
         return era
       })()
@@ -91,13 +94,19 @@ export class Times {
     if (mph < 50) this.armed = true
     if (able && this.armed && mph >= JUMP) this.leave(car, speed)
   }
+  /** The next place out of the hat. All three have had their turn before one comes again. */
+  private chance(): Trips {
+    if (!this.hat.length) this.hat = ['past', 'future', 'dino']
+    return this.hat.splice(Math.floor(Math.random() * this.hat.length), 1)[0]
+  }
+  private hat: Trips[] = []
   /** Starts the film. Where it leads is up to chance, and from anywhere else it leads back home. */
-  leave(car: Pose, speed: number, to: Where = this.era ? 'now' : Math.random() < 0.5 ? 'past' : 'future') {
+  leave(car: Pose, speed: number, to: Where = this.era ? 'now' : this.chance()) {
     if (this.trip) return
     this.armed = false
     this.trip = { phase: 'run', t: 0, from: { ...car }, at: { ...car }, v: speed, to, end: 0, ready: false, asked: false }
-    this.fx.letter(this.era?.year ?? new Date().getFullYear(), to === 'past' ? PAST : to === 'future' ? FUTURE : new Date().getFullYear(), PLACE[to][0], [PLACE[this.where][1], PLACE[to][1]])
-    if (to !== 'now') void this.load(to as 'past' | 'future').catch(() => {})
+    this.fx.letter(this.era?.year ?? new Date().getFullYear(), to === 'now' ? new Date().getFullYear() : YEAR[to as Trips], PLACE[to][0], [PLACE[this.where][1], PLACE[to][1]])
+    if (to !== 'now') void this.load(to as Trips).catch(() => {})
   }
   /** Any other world, without the film. */
   visit(era: Era | null, start: Pose) {
@@ -148,7 +157,7 @@ export class Times {
           j.ready = true
         }
         if (j.to === 'now') enter(null)
-        else void this.load(j.to as 'past' | 'future').then(enter, () => { fx.letter(new Date().getFullYear(), new Date().getFullYear(), PLACE.now[0], [PLACE.now[1], PLACE.now[1]]); enter(null) })
+        else void this.load(j.to as Trips).then(enter, () => { fx.letter(new Date().getFullYear(), new Date().getFullYear(), PLACE.now[0], [PLACE.now[1], PLACE.now[1]]); enter(null) })
       }
       if (fx.pass(j.t, j.ready)) { fx.out(); fx.bang(1.3); fx.streak(j.from, time, j.v * 0.42); Object.assign(j, { phase: 'land', t: 0, end: 0 }) }
     } else {

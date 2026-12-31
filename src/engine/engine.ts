@@ -58,7 +58,7 @@ export type Mode = 'drive' | 'walk' | 'customs'
 export type View = 'chase' | 'hood' | 'inside'
 export type PlaceId = 'school' | 'customs' | 'yard' | 'exam'
 export type Action = 'moon' | 'out' | 'in' | 'yard' | 'parallel' | SpotId
-/** `dash` is the Run button for fingers: it runs ahead without a second finger on another button. */
+/** `dash` is the Run button for fingers: it runs where the stick points, or ahead. */
 export type Key = 'gas' | 'brake' | 'left' | 'right' | 'hand' | 'run' | 'dash'
 
 export interface Telemetry {
@@ -652,6 +652,14 @@ export class Engine {
   press(key: Key, on: boolean) {
     if (on) { this.held.add(key); if (key === 'gas') this.begin() } else this.held.delete(key)
   }
+  /** Where the thumb holds the stick: x to the right, y ahead, both up to 1. */
+  steer(x: number, y: number) { this.stick.x = x; this.stick.y = y }
+  private readonly stick = { x: 0, y: 0 }
+  private get side() { const h = this.held; return clamp((h.has('right') ? 1 : 0) - (h.has('left') ? 1 : 0) + this.stick.x, -1, 1) }
+  private get ahead() {
+    const h = this.held, y = (h.has('gas') ? 1 : 0) - (h.has('brake') ? 1 : 0) + this.stick.y
+    return h.has('dash') && !y && !this.side ? 1 : clamp(y, -1, 1)
+  }
   /** Turn signals: 1 is left, -1 is right. The same key again switches them off. */
   signal(side: number) {
     if (this.ui.mode !== 'drive') return
@@ -716,7 +724,7 @@ export class Engine {
     over: () => e.endStory(),
   } satisfies Host))(this)
   private narrate(dt: number, hit: Impact | null) {
-    const { held } = this, now: Now = { time: this.time, blink: this.ui.blink, hit, gas: held.has('gas') || (held.has('dash') && !['brake', 'left', 'right'].some((k) => held.has(k as Key))), brake: held.has('brake'), left: held.has('left'), right: held.has('right'), hand: held.has('hand'), fire: held.has('run') || held.has('dash'), veil: this.ui.veil, timed: !!this.car?.spec.time }
+    const { held } = this, now: Now = { time: this.time, blink: this.ui.blink, hit, gas: held.has('gas'), brake: held.has('brake'), side: this.side, ahead: this.ahead, hand: held.has('hand'), fire: held.has('run') || held.has('dash'), veil: this.ui.veil, timed: !!this.car?.spec.time }
     if (this.story) this.story.update(dt, now, this.host)
     else if (this.free && this.ui.mode === 'drive') for (const s of this.stories) if (s.watch(dt, this.drive, now, this.stage.light.night)) { this.story = s; s.begin(this.host); break }
   }
@@ -1449,7 +1457,7 @@ export class Engine {
       d.speed = v
     } else if (this.clip) this.playClip(this.clip, dt)
     else if (mode === 'drive') {
-      const throttle = (h.has('gas') ? 1 : 0) - (h.has('brake') ? 1 : 0), steer = (h.has('left') ? 1 : 0) - (h.has('right') ? 1 : 0)
+      const throttle = (h.has('gas') ? 1 : 0) - (h.has('brake') ? 1 : 0), steer = -this.side
       const halt = this.paused || this.ui.veil || this.ui.intro || this.drill.state.done || report || this.exam.boarding || this.exam.ill !== null || this.quake.holds || this.donut.holds || !!this.story?.holds || !!era?.tale?.shot
       // Someone who walks into a standing car does not push it away
       const folk = Math.abs(d.speed) < 0.2 || (this.story?.y ?? 0) > 20 ? [] : this.folk.filter((p) => Math.abs(p.x - d.pose.x) < 5 && Math.abs(p.z - d.pose.z) < 5).map((p): P2[] => [[p.x - 0.25, p.z - 0.25], [p.x + 0.25, p.z - 0.25], [p.x + 0.25, p.z + 0.25], [p.x - 0.25, p.z + 0.25]])
@@ -1479,7 +1487,7 @@ export class Engine {
     this.slip = mode === 'drive' ? clamp(Math.abs(d.slide) / 5 + (h.has('hand') && Math.abs(d.speed) > 4 ? 0.4 : 0) + (hard ? 0.25 : 0) + (d.pull < -11 ? 0.3 : 0), 0, 1) : 0
     const dusty = era?.id === 'past' && !times.between
     this.tyres.update(dt, d.pose, dusty ? Math.max(this.slip, Math.min(0.5, Math.abs(d.speed) / 12)) : this.slip, dusty)
-    this.eggs.update(dt, this.time, d.pose, Math.abs(d.speed) * MPH, mode === 'drive' && h.has('left') !== h.has('right'), mode === 'walk' ? this.foot : null, this.free, !this.car?.spec.time)
+    this.eggs.update(dt, this.time, d.pose, Math.abs(d.speed) * MPH, mode === 'drive' && Math.abs(this.side) > 0.5, mode === 'walk' ? this.foot : null, this.free, !this.car?.spec.time)
     if (this.eggLeft > 0 && (this.eggLeft -= dt) <= 0) this.emit({ egg: null })
 
     if (mode === 'walk' && !this.paused) this.walk(dt)
@@ -1509,15 +1517,15 @@ export class Engine {
 
   private walk(dt: number) {
     const f = this.foot, h = this.held
-    const go = (h.has('gas') ? 1 : 0) - (h.has('brake') ? 1 : 0), aside = (h.has('right') ? 1 : 0) - (h.has('left') ? 1 : 0)
+    const go = this.ahead, aside = this.side
     const mouse = !!document.pointerLockElement
     // Without mouse look, left and right turn instead of stepping sideways.
     if (!mouse) f.yaw -= aside * dt * 1.9
     const pace = h.has('run') ? 5 : 2.9, [fx, fz] = forward(f.yaw)
     let mx = fx * go, mz = fz * go
     if (mouse) { mx += -fz * aside; mz += fx * aside }
-    const l = Math.hypot(mx, mz)
-    if (!l) return
+    const l = Math.max(1, Math.hypot(mx, mz))
+    if (!mx && !mz) return
     const box = corners(this.drive.pose, CAR.half, CAR.front, CAR.back)
     const folk = this.folk.filter((p) => Math.hypot(p.x - f.x, p.z - f.z) < 2).map((p): Rect => ({ x0: p.x - 0.25, x1: p.x + 0.25, z0: p.z - 0.25, z1: p.z + 0.25 }))
     const [x, z] = walkClear(f.x + (mx / l) * pace * dt, f.z + (mz / l) * pace * dt, 0.32, [...this.stage.solids, ...folk], [box, ...this.traffic.boxes])

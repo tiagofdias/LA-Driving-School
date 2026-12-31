@@ -304,7 +304,7 @@ export class Giants extends Adventure {
     }
 
     /* The robot */
-    const side = (now.right ? 1 : 0) - (now.left ? 1 : 0), free = this.act === 'stand'
+    const { side } = now, free = this.act === 'stand'
     if (free || this.act === 'brace') {
       if (now.hand && this.charge >= 1 && this.foe !== 'shell') { this.go('beam'); host.bang(6) }
       else if (now.brake !== (this.act === 'brace')) this.go(now.brake ? 'brace' : 'stand')

@@ -38,6 +38,8 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
   const { ui, status, progress, run, onTelemetry } = scene
   const [paper, setPaper] = useState<Paper | null>(null)
   const last = useRef<[number, number] | null>(null)
+  /** The finger that turns the camera. Others may be on the stick and the buttons. */
+  const finger = useRef(-1)
   const [moved, setMoved] = useState(false)
   const mode = ui?.mode ?? 'drive', intro = ui?.intro ?? true
   const exam = ui?.exam, drill = ui?.drill, report = exam?.report ?? null
@@ -79,17 +81,19 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
   const book = (plan?: PlanId) => { if (plan) booking.onPlan(plan); setSheet('book') }
 
   const down = (e: PointerEvent<HTMLDivElement>) => {
+    if (!e.isPrimary && last.current) return
+    finger.current = e.pointerId
     last.current = [e.clientX, e.clientY]
     e.currentTarget.setPointerCapture(e.pointerId)
     run((g) => { g.grab(); if (mode === 'walk' && e.pointerType === 'mouse') { if (document.pointerLockElement) g.act(); else g.lockPointer() } })
   }
   const move = (e: PointerEvent<HTMLDivElement>) => {
-    if (!last.current || document.pointerLockElement) return
+    if (!last.current || e.pointerId !== finger.current || document.pointerLockElement) return
     const dx = e.clientX - last.current[0], dy = e.clientY - last.current[1]
     run((g) => g.drag(dx, dy))
     last.current = [e.clientX, e.clientY]
   }
-  const up = () => { last.current = null; run((g) => g.release()) }
+  const up = (e: PointerEvent<HTMLDivElement>) => { if (e.pointerId !== finger.current) return; last.current = null; run((g) => g.release()) }
 
   const outside = !intro && (mode === 'drive' || mode === 'walk')
   const say = examining ? exam!.say : drill?.id && !drill.done ? drill.say : null

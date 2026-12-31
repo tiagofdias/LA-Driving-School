@@ -186,7 +186,7 @@ export class Ufo extends Adventure {
     const d = host.drive, p = { ...d.pose }, { at } = this, push = (now.gas ? 2.9 : 0) - (now.brake ? 2.4 : 0), hold = Math.exp(-dt * (now.hand ? 2.6 : 0.1))
     this.vx = (this.vx - Math.sin(p.yaw) * push * dt) * hold
     this.vz = (this.vz - Math.cos(p.yaw) * push * dt) * hold
-    this.turn = (this.turn + ((now.left ? 1 : 0) - (now.right ? 1 : 0)) * 1.9 * dt) * Math.exp(-dt * (now.hand ? 3.5 : 0.9))
+    this.turn = (this.turn + -now.side * 1.9 * dt) * Math.exp(-dt * (now.hand ? 3.5 : 0.9))
     p.x += this.vx * dt; p.z += this.vz * dt; p.yaw += this.turn * dt
     const bounce = (nx: number, nz: number, depth: number) => {
       p.x += nx * depth; p.z += nz * depth

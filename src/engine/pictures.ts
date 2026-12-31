@@ -19,15 +19,15 @@ function start() {
   })
 }
 /** Opens a picture away from the game, in one piece or as tiles, row by row. The bytes are gone afterwards. */
-export function tiles(bytes: ArrayBuffer, type: string, across = 1, flip = false) {
+export function tiles(bytes: ArrayBuffer, type: string, across = 1, flip = false, most?: number) {
   workers ??= start()
-  const order: Order = { id: ++id, bytes, type, flip, across }
+  const order: Order = { id: ++id, bytes, type, flip, across, most }
   return new Promise<ImageBitmap[]>((done, fail) => {
     open.set(order.id, { done, fail })
     workers![order.id % workers!.length].postMessage(order, [bytes])
   })
 }
-export const picture = async (bytes: ArrayBuffer, type: string, flip = false) => (await tiles(bytes, type, 1, flip))[0]
+export const picture = async (bytes: ArrayBuffer, type: string, flip = false, most?: number) => (await tiles(bytes, type, 1, flip, most))[0]
 
 /** What this needs from the parser of three.js. */
 interface Parser {
@@ -36,14 +36,14 @@ interface Parser {
   getDependency(kind: 'bufferView', index: number): Promise<ArrayBuffer>
   loadImageSource(index: number, loader: unknown): Promise<Texture>
 }
-/** The pictures inside a model file. Three.js makes an address for each and opens them all at once, which can take a fifth of a second. */
-export function picturesOf(loader: GLTFLoader) {
+/** The pictures inside a model file. Three.js makes an address for each and opens them all at once, which can take a fifth of a second. Pictures wider than `most` are made smaller, also away from the game. */
+export function picturesOf(loader: GLTFLoader, most?: number) {
   return loader.register((p) => {
     const parser = p as unknown as Parser, usual = parser.loadImageSource.bind(parser)
     parser.loadImageSource = (index, other) => {
       const { bufferView, mimeType = 'image/webp' } = parser.json.images[index]
       if (bufferView === undefined || parser.sourceCache[index]) return usual(index, other)
-      return parser.sourceCache[index] = parser.getDependency('bufferView', bufferView).then((bytes) => picture(bytes, mimeType)).then((image) => {
+      return parser.sourceCache[index] = parser.getDependency('bufferView', bufferView).then((bytes) => picture(bytes, mimeType, false, most)).then((image) => {
         const t = new Texture(image)
         t.needsUpdate = true
         t.userData.mimeType = mimeType

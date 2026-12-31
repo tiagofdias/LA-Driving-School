@@ -1285,6 +1285,12 @@ export class Engine {
       if (pace.ease(now)) return this.forget()
     }
     if (late < 0.03 && pace.hurry(now, gpu)) return this.forget()
+    // The usual picture is on time and some are not: a warm phone slows down, and that is felt long before the average shows it
+    if (this.touch && usual <= 19.5 && late > 0.12 && this.level < SHARP.length - 1) {
+      wait.more = Math.min(wait.more * 2, 3600)
+      this.smooth = 0
+      return this.sharpen(this.level + 1)
+    }
     // A phone that has to wait for its processor gains nothing from a blurry city
     if (this.touch && gpu !== null && usual > 19.5) {
       if (gpu < 12.5) return

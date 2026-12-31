@@ -1,6 +1,6 @@
 import type { Engine } from './engine'
 
-interface Slow { t: number; gap: number; work: number; step: number; render: number; made: string; where: string }
+interface Slow { t: number; gap: number; work: number; step: number; render: number; made: string; where: string; sent: string }
 interface Loaf extends PerformanceEntry { blockingDuration: number; renderStart: number; scripts: { duration: number; invoker: string; sourceURL: string; sourceCharPosition: number }[] }
 /** The parts of the engine that are watched. They are private to everybody else. */
 interface Inside {
@@ -23,8 +23,9 @@ const round = (v: number, n = 1) => Number(v.toFixed(n))
  * and copy the result. Nothing leaves the device by itself.
  */
 export function record(engine: Engine) {
-  const e = engine as unknown as Inside, start = performance.now(), gaps: [number, number][] = [], slow: Slow[] = [], marks: number[] = [], long: string[] = []
+  const e = engine as unknown as Inside, start = performance.now(), gaps: [number, number][] = [], slow: Slow[] = [], marks: number[] = [], places: string[] = [], long: string[] = []
   const since = (t = performance.now()) => round((t - start) / 1000, 2)
+  let sent: string[] = []
   let spent: Record<'step' | 'render', number> | null = null, last = 0, had = [0, 0, 0], gpu: number | null = null
   const timed = (o: object, k: 'step' | 'render') => {
     const all = o as Record<string, (...a: unknown[]) => unknown>, f = all[k].bind(o)
@@ -32,6 +33,16 @@ export function record(engine: Engine) {
   }
   timed(e, 'step')
   timed(e.renderer, 'render')
+  // What went to the graphics card since the last picture: the big things only
+  const gl = e.renderer.getContext() as unknown as Record<string, (...a: unknown[]) => unknown>
+  for (const k of ['texStorage2D', 'texStorage3D', 'texSubImage2D', 'texSubImage3D', 'texImage2D', 'bufferData', 'linkProgram', 'generateMipmap']) {
+    const f = gl[k].bind(gl)
+    gl[k] = (...a) => {
+      const data = a[1] as ArrayBufferView | null, n = k === 'bufferData' ? data?.byteLength ?? 0 : 1e9, size = k.startsWith('tex') ? a.slice(2).filter((v) => typeof v === 'number' && v < 5000 && v > 12).join('x') : k === 'bufferData' ? `${Math.round(n / 1000)}k` : ''
+      if (n > 1e5 && (size || !k.startsWith('tex')) && sent.length < 40) sent.push(k.replace('Image', '') + size)
+      return f(...a)
+    }
+  }
   const take = e.meter.take.bind(e.meter), tick = e.tick
   e.meter.take = (least) => { const v = take(least); gpu = v ?? gpu; return v }
   e.tick = (now) => {
@@ -40,11 +51,13 @@ export function record(engine: Engine) {
     const work = performance.now() - t
     spent = null
     if (!mine.render) return
+    const went = [...new Set(sent)].slice(0, 6).join(' ')
+    sent = []
     const gap = last ? now - last : 0, { info } = e.renderer, have = [info.programs?.length ?? 0, info.memory.textures, info.memory.geometries], { ui, drive: { pose, speed } } = e
     last = now
     gaps.push([since(now), gap])
     if (gaps.length > 200_000) gaps.shift()
-    if (gap > 26 || work > 14) slow.push({ t: since(now), gap: round(gap), work: round(work), step: round(mine.step), render: round(mine.render), made: have.map((v, i) => v - had[i]).join('/'), where: [ui.mode, ui.era, ui.film && 'film', ui.veil && 'veil', e.busy && 'loading', e.story && 'story', `${Math.round(pose.x)},${Math.round(pose.z)}`, `${Math.round(speed * 2.237)}mph`].filter(Boolean).join(' ') })
+    if (gap > 26 || work > 14) slow.push({ t: since(now), gap: round(gap), work: round(work), step: round(mine.step), render: round(mine.render), made: have.map((v, i) => v - had[i]).join('/'), where: [ui.mode, ui.era, ui.film && 'film', ui.veil && 'veil', e.busy && 'loading', e.story && 'story', `${Math.round(pose.x)},${Math.round(pose.z)}`, `${Math.round(speed * 2.237)}mph`].filter(Boolean).join(' '), sent: went })
     had = have
   }
   try {
@@ -71,8 +84,8 @@ export function record(engine: Engine) {
       `${card ? gl.getParameter(card.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)} | ${navigator.userAgent.replace(/^Mozilla\S+ /, '')} | ${navigator.hardwareConcurrency} cores | page ${innerWidth}x${innerHeight} at ${round(devicePixelRatio, 2)} | picture ${e.renderer.domElement.width}x${e.renderer.domElement.height}`,
       `screen ${round(1000 / e.pace.refresh, 0)} Hz, every ${e.pace.every} | sharpness ${e.level} | graphics ${gpu === null ? 'unknown' : round(gpu)} ms`,
       `ms between pictures: half ${at(0.5)}, 90% ${at(0.9)}, 99% ${at(0.99)}, 99.9% ${at(0.999)}, longest ${at(1 - 1e-9)}`,
-      `lag felt at: ${marks.join(', ') || 'never'}`, '', 'Slow pictures (gap, work, step, render, new programs/textures/shapes)',
-      ...slow.filter((s) => worst.has(s) || felt(s.t)).map((s) => `${s.t} ${s.gap} ${s.work} ${s.step} ${s.render} ${s.made} ${s.where}`),
+      `lag felt at: ${places.join(', ') || 'never'}`, '', 'Slow pictures (gap, work, step, render, new programs/textures/shapes)',
+      ...slow.filter((s) => worst.has(s) || felt(s.t)).map((s) => `${s.t} ${s.gap} ${s.work} ${s.step} ${s.render} ${s.made} ${s.where} | ${s.sent}`),
       '', 'Long work', ...long.slice(-70), '', 'Refreshes per picture', ...rows,
     ].join('\n')
   }
@@ -89,5 +102,5 @@ export function record(engine: Engine) {
   }
   box.append(text, copy)
   document.body.append(box)
-  addEventListener('keydown', (k) => { if ((k.code === 'Digit9' || k.code === 'Numpad9') && !k.repeat) { marks.push(since()); text.textContent = `Marked ${marks.length}. Press 9 when it lags` } }, true)
+  addEventListener('keydown', (k) => { if ((k.code === 'Digit9' || k.code === 'Numpad9') && !k.repeat) { marks.push(since()); places.push(`${since()} at ${Math.round(e.drive.pose.x)},${Math.round(e.drive.pose.z)} ${e.ui.mode} ${e.ui.film ? 'film ' : ''}${e.story ? 'story ' : ''}${Math.round(e.drive.speed * 2.237)}mph`); text.textContent = `Marked ${marks.length}. Press 9 when it lags` } }, true)
 }

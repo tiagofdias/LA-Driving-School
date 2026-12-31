@@ -2,7 +2,7 @@ import {
   AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, DynamicDrawUsage, Float32BufferAttribute, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, ShaderMaterial, TorusGeometry, Vector3,
 } from 'three'
 import type { Assets, Role } from './assets'
-import { breathe, Builder, canvas, FONT, pick, place, seeded } from './build'
+import { breathe, Builder, painting, pick, place, seeded } from './build'
 import type { Era } from './era'
 import type { P2 } from './map'
 import { built, world } from './materials'
@@ -124,34 +124,8 @@ function towers(list: Tower[], material: MeshStandardMaterial) {
 
 /* ------------------------------------------------------------------- signs */
 
-const SIGNS: [text: string, hue: string][] = [
-  ['LA FLYING SCHOOL', '#ffd21f'], ['NOODLES', '#ff3d6e'], ['HOTEL MARS', '#41c8ff'], ['ROBOT BAR', '#b06bff'], ['HOVER REPAIR', '#4dffb8'], ['OXYGEN', '#7fe3ff'],
-  ['SKY PARKING', '#ff8a2b'], ['MEMORIES', '#ff5cc8'], ['ZERO G GYM', '#5affd2'], ['MOON FLIGHTS', '#8fb4ff'], ['CLONE CLINIC', '#ff4a4a'], ['REAL COFFEE', '#ffb65c'],
-  ['USED ROBOTS', '#62ff8a'], ['DREAMS', '#d07bff'], ['24 HOURS', '#ff6a3d'], ['VINYL', '#ffe066'],
-]
-/** Names in light. On the left they lie, on the right half they stand, one letter over the other. */
-const signSheet = () => canvas(2048, 2048, (c) => {
-  c.fillStyle = '#000'
-  c.fillRect(0, 0, 2048, 2048)
-  c.textAlign = 'center'
-  c.textBaseline = 'middle'
-  const glowing = (text: string, x: number, y: number, hue: string, size: number, wide: number) => {
-    do c.font = `700 ${size}px ${FONT}`
-    while (c.measureText(text).width > wide && (size -= 2) > 8)
-    c.shadowColor = hue
-    c.strokeStyle = hue
-    for (const [blur, w] of [[34, 7], [16, 6]]) { c.shadowBlur = blur; c.lineWidth = w; c.strokeText(text, x, y) }
-    c.shadowBlur = 0
-    c.lineWidth = 2.4
-    c.strokeStyle = '#ffffff'
-    c.strokeText(text, x, y)
-  }
-  SIGNS.forEach(([text, hue], i) => {
-    glowing(text, 512, i * 128 + 66, hue, 92, 900)
-    const x = 1024 + (i % 8) * 128 + 64, y0 = Math.floor(i / 8) * 1024, letters = [...text.replace(/^LA /, '').slice(0, 13)], step = Math.min(118, 940 / letters.length)
-    letters.forEach((l, k) => { if (l !== ' ') glowing(l, x, y0 + 512 + (k - (letters.length - 1) / 2) * step, hue, Math.min(96, step * 0.95), 100) })
-  })
-})
+/** How many names there are in light, see scripts/build-paint.mjs. On the left of the picture they lie, on the right half they stand, one letter over the other. */
+const SIGNS = 16
 /** A sign as two triangles with its piece of the sheet. */
 function sign(out: { pos: number[]; uv: number[]; at: number[] }, i: number, tall: boolean, m: Matrix4, size: number) {
   const w = tall ? size : size * 8, h = tall ? size * 8 : size, u0 = tall ? 0.5 + (i % 8) / 16 : 0, u1 = tall ? u0 + 1 / 16 : 0.5, v1 = tall ? 1 - Math.floor(i / 8) / 2 : 1 - i / 16, v0 = tall ? v1 - 0.5 : v1 - 1 / 16, p = new Vector3()
@@ -178,7 +152,7 @@ const flyer = (map: MeshStandardMaterial['map']) => world(new MeshStandardMateri
 /* ------------------------------------------------------------------ the era */
 
 export async function createFuture(assets: Assets, people: People): Promise<Era> {
-  const rand = seeded(2085), group = new Group(), still = new Group()
+  const names = await painting('neon'), rand = seeded(2085), group = new Group(), still = new Group()
   group.position.x = X
 
   /* The city: a wall of towers on both sides, then more and more of them behind */
@@ -206,15 +180,15 @@ export async function createFuture(assets: Assets, people: People): Promise<Era>
   /* Neon */
   const flat = { pos: [] as number[], uv: [] as number[], at: [] as number[] }, m = new Matrix4()
   for (const side of [-1, 1]) for (let z = 560, i = side > 0 ? 0 : 5; z > -900; z -= 13 + rand() * 13, i++) {
-    const n = (i * 7 + (side > 0 ? 3 : 0)) % SIGNS.length, face = place(side * (WALL - 0.25), 5.4 + rand() * 5, z, -side * Math.PI / 2)
+    const n = (i * 7 + (side > 0 ? 3 : 0)) % SIGNS, face = place(side * (WALL - 0.25), 5.4 + rand() * 5, z, -side * Math.PI / 2)
     if (rand() < 0.62) sign(flat, n, false, face, 1.1 + rand() * 0.9)
     // Standing out from the wall, so that drivers can read them
-    if (rand() < 0.75) { const s = 0.9 + rand() * 1.1, x = side * (WALL - s * 0.6 - 0.2), y = 6.5 + s * 4 + rand() * 9; for (const back of [0, Math.PI]) sign(flat, (n + 3) % SIGNS.length, true, place(x, y, z - 6 + (back ? -0.03 : 0.03), back), s) }
+    if (rand() < 0.75) { const s = 0.9 + rand() * 1.1, x = side * (WALL - s * 0.6 - 0.2), y = 6.5 + s * 4 + rand() * 9; for (const back of [0, Math.PI]) sign(flat, (n + 3) % SIGNS, true, place(x, y, z - 6 + (back ? -0.03 : 0.03), back), s) }
   }
   await breathe()
   const neonG = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(flat.pos, 3)).setAttribute('uv', new Float32BufferAttribute(flat.uv, 2)).setAttribute('aAt', new Float32BufferAttribute(flat.at, 1))
   const neon = new Mesh(neonG, new ShaderMaterial({
-    transparent: true, depthWrite: false, blending: AdditiveBlending, uniforms: { ...shared, map: { value: signSheet() } },
+    transparent: true, depthWrite: false, blending: AdditiveBlending, uniforms: { ...shared, map: { value: names } },
     vertexShader: `${COMMON} attribute float aAt; varying vec2 vUv; varying float vAt; varying vec3 vW; void main() { vUv = uv; vAt = aAt; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: /* glsl */ `
       ${COMMON} uniform sampler2D map; varying vec2 vUv; varying float vAt; varying vec3 vW;

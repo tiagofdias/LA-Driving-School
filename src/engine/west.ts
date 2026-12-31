@@ -2,9 +2,8 @@ import {
   BufferAttribute, BufferGeometry, CatmullRomCurve3, Color, CylinderGeometry, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, SphereGeometry, TorusGeometry, TubeGeometry, Vector3,
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import rye from '@fontsource/rye/files/rye-latin-400-normal.woff2?url'
 import { gltf, loadPerson, type Traveler } from './assets'
-import { breathe, canvas, instanced, pick, place, seeded, type Rand } from './build'
+import { breathe, instanced, painting, pick, place, seeded, type Rand } from './build'
 import { late } from './buildings'
 import type { Era } from './era'
 import { Horse, loadHorses, type Stable } from './horses'
@@ -24,11 +23,6 @@ const STREET = 11, FRONT = 14.4, DECK = 0.36
 
 type Top = 'flat' | 'step' | 'arch' | 'gable'
 interface House { side: -1 | 1; z: number; w: number; d: number; floors: 1 | 2; wall: Wood; tint?: string; trim: string; top: Top; name?: number; balcony?: boolean; swing?: boolean; barn?: boolean }
-const SIGNS: [text: string, back: string, ink: string, small?: string][] = [
-  ['Saloon', '#6d1f16', '#f0d9a0', 'Whiskey · Beer · Billiards'], ['Sheriff', '#e4d6b4', '#2a1a10'], ['Bank of Los Angeles', '#1f3a30', '#e8cf8c'], ['Grand Hotel', '#efe2c4', '#5a1d14', 'Rooms and baths'],
-  ['General Store', '#22384a', '#f1dfb2', 'Dry goods · Hardware · Boots'], ['LA Riding School', '#f2c230', '#20140c', 'Since 1879 · Your horse has two reins too'], ['Blacksmith', '#2b2522', '#e0a95a'], ['Livery Stable', '#7a2c1b', '#f0dcae', 'Horses for hire'],
-  ['Barber', '#eadfca', '#1d4664', 'Teeth pulled, no waiting'], ['Undertaker', '#1c1a19', '#d8cfb8'], ['Assay Office', '#dcc79a', '#3a2413'], ['Telegraph', '#273d2c', '#ecdca8', 'Your message in a day'],
-]
 const TOWN: House[] = [
   { side: -1, z: 118, w: 13, d: 15, floors: 1, wall: W.painted, tint: '#f7efe0', trim: '#5b2a1a', top: 'step', name: 5 },
   { side: -1, z: 100, w: 11, d: 14, floors: 1, wall: W.grey, trim: '#4a3a2c', top: 'flat', name: 10 },
@@ -173,47 +167,7 @@ function house(b: Timber, h: House, rand: Rand) {
   }
 }
 
-/** All painted boards share one picture. */
-const ROW = 128, ACROSS = 1024
-async function boards(rand: Rand) {
-  const font = new FontFace('Rye', `url(${rye})`)
-  await font.load().then((f) => document.fonts.add(f)).catch(() => {})
-  return canvas(ACROSS, ROW * 16, (c) => {
-    c.textAlign = 'center'
-    c.textBaseline = 'middle'
-    SIGNS.forEach(([text, back, ink, small], i) => {
-      const y = i * ROW
-      c.fillStyle = back
-      c.fillRect(0, y, ACROSS, ROW)
-      c.strokeStyle = ink
-      c.lineWidth = 4
-      c.strokeRect(12, y + 12, ACROSS - 24, ROW - 24)
-      c.fillStyle = ink
-      let size = small ? 62 : 80
-      do c.font = `${size}px Rye, serif`
-      while (c.measureText(text).width > ACROSS - 90 && (size -= 2) > 10)
-      c.fillText(text, ACROSS / 2, y + (small ? 50 : 68))
-      if (small) { c.font = '27px Rye, serif'; c.fillText(small, ACROSS / 2, y + 95) }
-      // Boards and scratches
-      for (let k = 1; k < 4; k++) { c.fillStyle = 'rgba(20,10,4,.35)'; c.fillRect(0, y + k * 32, ACROSS, 1.5) }
-      c.fillStyle = 'rgba(150,110,70,.5)'
-      for (let k = 0; k < 170; k++) c.fillRect(rand() * ACROSS, y + rand() * ROW, 4 + rand() * 34, 1 + rand() * 1.6)
-    })
-    const y = 12 * ROW
-    c.fillStyle = '#d9b98a'
-    c.fillRect(0, y, ACROSS, ROW * 4)
-    c.fillStyle = '#2b1a0f'
-    c.font = '84px Rye, serif'
-    c.fillText('Welcome to', ACROSS / 2, y + 78)
-    c.font = '128px Rye, serif'
-    c.fillText('Los Angeles', ACROSS / 2, y + 208)
-    c.font = '58px Rye, serif'
-    c.fillText('Population 11,183. Now 11,185.', ACROSS / 2, y + 330)
-    c.fillText('No horseless carriages', ACROSS / 2, y + 420)
-    c.fillStyle = 'rgba(90,55,25,.45)'
-    for (let k = 0; k < 900; k++) c.fillRect(rand() * ACROSS, y + rand() * 512, 6 + rand() * 60, 1 + rand() * 2)
-  })
-}
+/** All painted boards share one picture, see scripts/build-paint.mjs. `name` is the row in it. */
 function board(row: number, rows: number, w: number, h: number) {
   const g = new PlaneGeometry(w, h), uv = g.getAttribute('uv') as BufferAttribute
   for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - (row + (1 - uv.getY(i)) * rows) / 16)
@@ -367,7 +321,7 @@ export async function createWest(base: string, people: People): Promise<Era> {
   const rand = seeded(1879), group = new Group(), still = new Group()
   group.position.x = X
   const roles: Traveler[] = ['c2', 'c3', 'c5', 'c6']
-  const [sheet, props, stable, signs, ...cast] = await Promise.all([late(`${base}textures/west.webp`, 4), gltf.loadAsync(`${base}models/west.glb`), loadHorses(base), boards(seeded(7)), ...roles.map((r) => loadPerson(base, r))])
+  const [sheet, props, stable, signs, ...cast] = await Promise.all([late(`${base}textures/west.webp`, 4), gltf.loadAsync(`${base}models/west.glb`), loadHorses(base), painting('west-signs'), ...roles.map((r) => loadPerson(base, r))])
   const wood = timber(sheet), solids: Rect[] = [], furniture = new Props([])
   const block = (x: number, z: number, w: number, d: number) => solids.push({ x0: X + x - w / 2, x1: X + x + w / 2, z0: z - d / 2, z1: z + d / 2 })
   const want = (name: PropName, x: number, y: number, z: number, yaw = rand() * 6.3, size = 1) => furniture.want(name, X + x, y, z, yaw, 0, undefined, size)

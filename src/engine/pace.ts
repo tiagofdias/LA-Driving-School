@@ -19,6 +19,8 @@ export class Pace {
   /** When more pictures may be tried again, and how long to wait after a try that failed. */
   private again = 0
   private patience = 10_000
+  /** The pace went up a moment ago, and nobody knows yet if that lasts. */
+  trying = false
 
   constructor() { try { this.every = Math.min(4, Math.max(1, Math.round(Number(localStorage.getItem(KEPT) ?? 1)) || 1)) } catch { /* starts with all of them */ } }
 
@@ -52,15 +54,20 @@ export class Pace {
     // The last try to go faster did not last
     if (now < this.again) this.patience = Math.min(this.patience * 2, 600_000)
     this.again = now + this.patience
+    this.trying = false
     this.keep(this.every + 1)
     return true
   }
-  /** More pictures again, once there is plenty of time left. */
+  /**
+   * More pictures again, once there is time left. A graphics card with little to do slows down to save power and then says
+   * that it needs longer than it would, so only a try can tell.
+   */
   hurry(now: number, gpu: number | null) {
     if (this.every === 1 || now < this.again || this.work.length < 30) return false
     const cpu = [...this.work].sort((a, b) => a - b)[Math.floor(this.work.length * 0.9)]
-    if (Math.max(cpu, gpu ?? 0) > this.refresh * (this.every - 1) * 0.85) return false
+    if (Math.max(cpu, (gpu ?? 0) * 0.6) > this.refresh * (this.every - 1) * 0.9) return false
     this.again = now + this.patience
+    this.trying = true
     this.keep(this.every - 1)
     return true
   }

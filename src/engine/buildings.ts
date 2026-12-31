@@ -6,6 +6,7 @@ import { roofOf, type House, type Wall } from './downtown'
 import { BLOCK_X, BLOCK_Z, BOARDS, CLEAR, inside, NORTH, ROOFS, type Rect } from './map'
 import { crown } from './landmarks'
 import { built, world } from './materials'
+import { tiles as cut } from './pictures'
 import { tiled } from './shared'
 
 /* ----------------------------------------------------------------- facades */
@@ -29,13 +30,8 @@ const TILE: Record<number, [number, number, number, number]> = {
 export const tile = (layer: number) => TILE[layer] ?? [3, 1, 1, 1]
 const CELLS = Array.from({ length: 24 }, (_, i) => { const t = tile(i); return `vec2(${t[2]}.0, ${t[3]}.0)` }).join(', ')
 
-const RAW = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' } as const
-/** Opens a sheet of 6 x 6 tiles. Each one becomes a layer of an array texture, so it can repeat on its own. */
-async function sheet(url: string) {
-  // Not .blob(): Chrome fails on that when the preload of a big file is still on its way
-  const file = new Blob([await (await fetch(url)).arrayBuffer()], { type: 'image/webp' })
-  return createImageBitmap(file, RAW)
-}
+/** Opens a sheet of tiles away from the game. Each one becomes a layer of an array texture, so it can repeat on its own. */
+const sheet = async (url: string, across = 1) => cut(await (await fetch(url)).arrayBuffer(), 'image/webp', across)
 function layers(data: Uint8Array | null, n: number, color: boolean, count = TILES) {
   const t = new DataArrayTexture(data, n, n, count)
   t.wrapS = t.wrapT = RepeatWrapping
@@ -49,7 +45,7 @@ function layers(data: Uint8Array | null, n: number, color: boolean, count = TILE
 }
 /** Opens a sheet of `across` x `across` tiles as an array texture. */
 export async function draft(url: string, color: boolean, across = ACROSS) {
-  const image = await sheet(url), count = across * across, n = image.width / across, size = n * n * 4, data = new Uint8Array(size * count)
+  const [image] = await sheet(url), count = across * across, n = image.width / across, size = n * n * 4, data = new Uint8Array(size * count)
   // Reading pixels back through WebGL keeps the hidden color under transparent ones, which a 2D canvas would lose
   const gl = document.createElement('canvas').getContext('webgl2')!, tex = gl.createTexture(), fbo = gl.createFramebuffer()
   gl.bindTexture(gl.TEXTURE_2D, tex)
@@ -64,16 +60,15 @@ export async function draft(url: string, color: boolean, across = ACROSS) {
 }
 type Pause = () => Promise<boolean>
 /** Sends a sheet to the graphics card without a detour, one tile per frame. Null if the page is gone by then. */
-async function streamed(image: ImageBitmap, color: boolean, across: number, renderer: WebGLRenderer, pause: Pause) {
-  const gl = renderer.getContext() as WebGL2RenderingContext, { state, properties } = renderer, count = across * across, n = image.width / across, t = layers(null, n, color, count)
+async function streamed(sheet: ImageBitmap[], color: boolean, renderer: WebGLRenderer, pause: Pause) {
+  const gl = renderer.getContext() as WebGL2RenderingContext, { state, properties } = renderer, count = sheet.length, n = sheet[0].width, t = layers(null, n, color, count)
   if (!await pause()) return null
   // Only makes room. Three.js would send all layers at once.
   t.source.dataReady = false
   renderer.initTexture(t)
   const { __webglTexture: tex } = properties.get(t) as { __webglTexture: WebGLTexture }
   const bind = () => state.bindTexture(gl.TEXTURE_2D_ARRAY, tex)
-  for (let i = 0; i < count; i++) {
-    const one = await createImageBitmap(image, (i % across) * n, Math.floor(i / across) * n, n, n, RAW)
+  for (const [i, one] of sheet.entries()) {
     if (!await pause()) return null
     bind()
     state.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
@@ -86,14 +81,13 @@ async function streamed(image: ImageBitmap, color: boolean, across: number, rend
   bind()
   gl.generateMipmap(gl.TEXTURE_2D_ARRAY)
   state.unbindTexture()
-  image.close()
   return t
 }
 /** Swaps the drafts for the full pictures while the visitor is already driving. */
 export async function sharpenFacades(base: string, [color, shape]: Facades, renderer: WebGLRenderer, pause: Pause) {
-  const sheets = ['color', 'shape'].map((name) => sheet(`${base}textures/facade-${name}.webp`)), full: DataArrayTexture[] = []
+  const sheets = ['color', 'shape'].map((name) => sheet(`${base}textures/facade-${name}.webp`, ACROSS)), full: DataArrayTexture[] = []
   for (const [k, job] of sheets.entries()) {
-    const t = await streamed(await job, k === 0, ACROSS, renderer, pause)
+    const t = await streamed(await job, k === 0, renderer, pause)
     if (!t) return
     full.push(t)
   }
@@ -104,7 +98,7 @@ export async function sharpenFacades(base: string, [color, shape]: Facades, rend
 export const card: { renderer?: WebGLRenderer; pause: Pause } = { pause: async () => true }
 /** A sheet of colors for such a world. */
 export async function late(url: string, across: number) {
-  const value = await streamed(await sheet(url), true, across, card.renderer!, card.pause)
+  const value = await streamed(await sheet(url, across), true, card.renderer!, card.pause)
   if (!value) throw new Error('The page is gone.')
   return { value }
 }

@@ -1,19 +1,21 @@
-import { AdditiveBlending, BackSide, BoxGeometry, ConeGeometry, CylinderGeometry, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, ShaderMaterial, SphereGeometry, TorusGeometry, Vector3, type Object3D, type SkinnedMesh, type Texture } from 'three'
+import { AdditiveBlending, BackSide, BoxGeometry, ConeGeometry, CylinderGeometry, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, Object3D, PlaneGeometry, Quaternion, ShaderMaterial, Vector3, type Bone } from 'three'
 import { Adventure, ease, type Host, type Now } from './adventure'
-import { Builder, canvas, fitText, printed } from './build'
+import { breathe, Builder, canvas, fitText, printed } from './build'
 import type { Era } from './era'
+import { Lasers } from './lasers'
 import { reach, twist } from './limbs'
+import { Bag, lamp, loadStatue, pedestal } from './loot'
 import { BLOCK_X, CUSTOMS, layLanes, nearest, OUTER, SCHOOL, type P2 } from './map'
-import { cloth } from './materials'
 import { Pack } from './pack'
-import { dust, laser, loadPainting, loadRoom, notice, own, PLANS, PRIZE, shine, STAIRS, X, type Beam, type Post, type Room } from './palace'
+import { dust, loadRoom, notice, own, PLANS, PRIZE, shine, STAIRS, X, type Post, type Room } from './palace'
 import type { People, Person } from './people'
 import type { Drive, Pose } from './physics'
 import type { Shot } from './quake'
 import { COMMON, END, shared } from './shared'
+import { Cord, loadThief, Thief, type Side } from './thief'
 import type { Other, Traffic } from './traffic'
 
-type Phase = 'call' | 'wait' | 'sneak' | 'caught' | 'take' | 'leap' | 'drop' | 'run' | 'bust' | 'in' | 'past' | 'gift'
+type Phase = 'call' | 'wait' | 'intro' | 'sneak' | 'caught' | 'take' | 'leap' | 'drop' | 'flee' | 'run' | 'bust' | 'in' | 'past' | 'gift'
 /** The phone that rings on Broadway, next to the curb. */
 const PHONE = { x: 11.5, z: -381 }
 const WALK = 1.65, RUN = 3.5, SNEAK = 1.05, GUARD = 0.95, HUNT = 2.95
@@ -40,7 +42,10 @@ const WAY: P2[] = LANES.map(([x, z], i): P2 => {
   for (let j = 0; j < HALVES.length; j += 2) k = Math.max(k, 1 - ease((Math.hypot(x - (HALVES[j].x + HALVES[j + 1].x) / 2, z - (HALVES[j].z + HALVES[j + 1].z) / 2) - 9) / 17))
   return [x + ((b[1] - a[1]) / l) * k * 9.5, z - ((b[0] - a[0]) / l) * k * 9.5]
 })
-const HANDOVER = { x: 41.4, z: -110 }
+/** Where she stands in the school in the end: against the east wall of the hall. */
+const HOME = { x: SCHOOL.hall.x1 - 0.75, z: -117.2 }
+/** The last film in the gallery starts here when it has been seen before. */
+const KNEEL = 5, ALARM = 9.6
 
 interface Guard {
   who: Person
@@ -72,12 +77,18 @@ function flashlight() {
   g.add(b.mesh())
   return g
 }
+/** Where the handset hangs. */
+const CRADLE = new Vector3(-0.09, 1.47, 0.18)
 /** A public phone under a small roof, with a lamp and a sign. */
 function booth() {
   const g = new Group(), b = new Builder(), steel = { rough: 0.35, metal: 0.75 }, dark = { rough: 0.5, metal: 0.3 }
   b.box(-0.05, 0.05, 0, 2.2, -0.05, 0.05, '#6d7278', steel); b.box(-0.2, 0.2, 0, 0.03, -0.2, 0.2, '#54595f', steel)
   b.box(-0.36, 0.36, 0.86, 2.02, -0.04, 0, '#1d3f86', dark)
-  for (const s of [-1, 1]) b.box(s * 0.36 - 0.015, s * 0.36 + 0.015, 0.86, 2.02, 0, 0.42, '#c8d3da', { rough: 0.15, metal: 0.2 })
+  // Short steel wings with a bright edge, so that a face can be seen from the side
+  for (const s of [-1, 1]) {
+    b.box(s * 0.36 - 0.012, s * 0.36 + 0.012, 1.12, 2.02, 0, 0.24, '#1d3f86', dark)
+    b.box(s * 0.36 - 0.015, s * 0.36 + 0.015, 1.12, 2.02, 0.24, 0.252, '#b9bfc5', steel); b.box(s * 0.36 - 0.015, s * 0.36 + 0.015, 1.108, 1.12, 0, 0.252, '#b9bfc5', steel)
+  }
   b.box(-0.4, 0.4, 2.02, 2.1, -0.06, 0.48, '#1d3f86', dark); b.box(-0.3, 0.3, 2, 2.02, 0.08, 0.36, '#fff1d0', 5)
   // The phone itself: a steel box, a cradle, a slot for coins, twelve keys, and a cord
   b.box(-0.17, 0.17, 1.16, 1.74, 0, 0.15, '#22252a', { rough: 0.4, metal: 0.5 }); b.box(-0.155, 0.155, 1.18, 1.72, 0.15, 0.156, '#b9bfc5', steel)
@@ -86,17 +97,16 @@ function booth() {
   const hand = new Builder()
   hand.add(new CylinderGeometry(0.02, 0.02, 0.2, 12).translate(0, 0, 0.03), '#141518', dark)
   for (const s of [-1, 1]) hand.add(new CylinderGeometry(0.034, 0.03, 0.045, 16).rotateX(Math.PI / 2).translate(0, s * 0.1, 0.012), '#141518', dark)
-  const cord = (k: number): [number, number, number] => [-0.09 + 0.17 * (k / 16), 1.36 - 0.17 * (k / 16) - Math.sin((k / 16) * Math.PI) * 0.3, 0.19 - 0.05 * (k / 16) + Math.sin((k / 16) * Math.PI) * 0.03]
-  for (let i = 0; i < 16; i++) b.beam(cord(i), cord(i + 1), 0.009, '#8b9197', steel, 8)
   g.add(b.mesh())
   const phone = new Group()
-  phone.add(hand.mesh()); phone.position.set(-0.09, 1.47, 0.18)
-  g.add(phone)
+  phone.add(hand.mesh()); phone.position.copy(CRADLE)
+  const cord = new Cord(22, 0.0055)
+  g.add(phone, cord.mesh)
   const sign = new Mesh(new PlaneGeometry(0.8, 0.17), printed(canvas(512, 108, (c) => { c.fillStyle = '#1d3f86'; c.fillRect(0, 0, 512, 108); c.fillStyle = '#fff'; c.textAlign = 'center'; fitText(c, 'PHONE', 256, 82, 440, 84, 850) }), 1.5))
   sign.position.set(0, 2.2, 0.484)
   g.add(sign)
   b.home()
-  return { g, phone }
+  return { g, phone, cord }
 }
 /** Pieces of a window that fly about. */
 class Glass {
@@ -132,7 +142,7 @@ class Glass {
   }
 }
 
-/** Answer the phone on Broadway, and get one painting out of a mansion before the sun comes up. */
+/** Answer the phone on Broadway, and get one statue out of a mansion before the sun comes up. */
 export class Heist extends Adventure {
   private phase: Phase | null = null
   private t = 0
@@ -143,7 +153,7 @@ export class Heist extends Adventure {
   private readonly set = new Group()
   private readonly era: Era = { id: 'palace', year: 0, look: 10, group: this.set, still: new Group(), ground: [], box: { x0: X - 12, x1: X + 12, z0: -12, z1: 12, top: 6 }, start: { x: X, z: 0, yaw: 0 }, stop: { x: X, z: 0, yaw: 0 }, solids: [], close: [], update: (dt) => this.live(dt) }
   /** The thief: which way the camera looks, how low they are, and how high they jump. */
-  private hero: Person | null = null
+  private hero: Thief | null = null
   private cam = 0
   private low = 0
   private down = false
@@ -152,15 +162,20 @@ export class Heist extends Adventure {
   private stride = 0
   private guards: Guard[] = []
   private readonly spare: Guard[] = []
-  private readonly beams: { mesh: Mesh; beam: Beam; a: Vector3; b: Vector3 }[] = []
-  /** The picture is off the wall. Then the alarm is on. */
+  /** The lasers of the rooms that have any, and those of the room where the thief is. */
+  private readonly rays = new Map<number, Lasers>()
+  private beams: Lasers | null = null
+  /** The statue is in the bag. Then the alarm is on. */
   private taken = false
   private falls = 0
   private loud = 0
-  private painting: Texture | null = null
-  private carried: Group | null = null
-  private held: Group | null = null
-  private readonly wall = new Group()
+  /** This film has been seen before, so it is shorter now. */
+  private known = false
+  private bag!: Bag
+  /** Where the bag hangs on the back. */
+  private readonly worn = new Object3D()
+  private statue!: Object3D
+  private readonly column = pedestal(PRIZE.y)
   private readonly glass = new Glass()
   /** What can be seen through the window of the last room: the moon over the hills, and the lights of the city. */
   private readonly outside = new Mesh(new PlaneGeometry(26, 14), new ShaderMaterial({
@@ -180,7 +195,7 @@ export class Heist extends Adventure {
   private stars = 0
   private dwell = 0
   private asked = false
-  private crew: { examiner: Person; driver: Person } | null = null
+  private crew: { examiner: Person } | null = null
   private told = 0
   private ready = false
   /** How far the camera is behind the thief: less where a wall is close. */
@@ -200,7 +215,10 @@ export class Heist extends Adventure {
     dark.position.x = X
     this.outside.position.set(X + 9, 3, 0)
     this.outside.rotation.y = -Math.PI / 2
-    this.set.add(dark, this.outside, this.wall, this.glass.mesh)
+    this.column.g.position.set(X + PRIZE.x, 0, PRIZE.z)
+    this.column.g.rotation.y = -Math.PI / 2
+    this.column.g.visible = false
+    this.set.add(dark, this.outside, this.column.g, this.glass.mesh)
   }
 
   /* --------------------------------------------------------------- getting it here */
@@ -216,62 +234,55 @@ export class Heist extends Adventure {
   }
   private leave(i: number) { const job = this.rooms.get(i); this.rooms.delete(i); void job?.then((r) => r.free()).catch(() => {}) }
 
-  /** The first room, the painting and everyone who takes part, while somebody drives up to the phone. */
+  /** The first room, the statue and everyone who takes part, while somebody drives up to the phone. */
   private prepare() {
     if (this.asked) return
     this.asked = true
     void (async () => {
-      const [painting] = await Promise.all([loadPainting(), this.cast()])
-      this.painting = painting
-      this.hero = this.people.guest('m2', new Group())
-      this.dress(this.hero)
+      const [statue, thief] = await Promise.all([loadStatue(), loadThief(), this.cast()])
+      this.statue = statue
+      await breathe()
+      const hero = this.hero = new Thief(thief.scene, thief.clips)
+      hero.after = () => this.move(hero)
+      await breathe()
+      this.bag = new Bag(thief.weave)
+      this.worn.rotation.z = -0.3
+      hero.wear('Spine', this.worn, -0.135, -0.235)
+      await breathe()
       for (let i = 0; i < 2; i++) this.spare.push(this.hire())
       const extra = new Group()
       extra.add(this.hero.object, ...this.spare.flatMap((g) => [g.who.object, g.torch, g.cone, g.ring]))
-      for (let i = 0; i < 8; i++) this.beams.push({ mesh: new Mesh(new CylinderGeometry(0.024, 0.024, 1, 10, 1, true), laser()), beam: { a: [0, 0, 0], b: [0, 0, 0] }, a: new Vector3(), b: new Vector3() })
-      extra.add(...this.beams.map((b) => b.mesh))
-      const frame = this.framed(1.45)
-      this.hang.add(frame)
-      this.hang.position.set(SCHOOL.hall.x1 - 0.32, 1.95, -117.2)
+      for (const i of [4, 5]) { const l = new Lasers(PLANS[i].beams); this.rays.set(i, l); extra.add(l.group); await breathe() }
+      extra.add(this.statue, this.bag.group, this.column.g)
+      // The same statue on the same column stands in the school from the end of the story on
+      const home = this.column.g.clone(), she = this.statue.clone()
+      home.position.set(0, 0, 0); home.rotation.y = 0; home.visible = true
+      she.position.y = PRIZE.y
+      this.hang.add(home, she)
+      this.hang.position.set(HOME.x, 0, HOME.z)
       this.hang.rotation.y = -Math.PI / 2
       await this.show(extra)
       this.set.add(...extra.children)
+      for (const l of this.rays.values()) l.group.visible = false
+      this.column.g.visible = this.statue.visible = this.bag.group.visible = false
       await this.fetch(0)
       this.ready = true
     })().catch((error) => { this.asked = false; console.warn('The mansion is closed.', error) })
   }
-  /** The painting in its frame, `w` metres wide. */
-  private framed(w: number) {
-    const g = new Group(), h = (w * PRIZE.h) / PRIZE.w, face = new Mesh(new PlaneGeometry(w, h), printed(this.painting!, 0.05)), b = new Builder()
-    b.add(new BoxGeometry(w * 0.985, h * 0.985, 0.045).translate(0, 0, -0.025), '#3a2c22', { rough: 0.7 })
-    g.add(b.mesh(), face)
-    return g
+  /** The bag on the back of the thief. */
+  private shoulder() {
+    const g = this.bag.group
+    this.worn.add(g)
+    g.position.set(0, 0, 0); g.rotation.set(0, 0, 0); g.visible = true
+    this.bag.open = 0; this.bag.zip = 1; this.bag.full = this.taken ? 1 : 0
+    this.bag.update()
+    this.hero!.strap(true)
   }
-  /** Dark clothes, a wool hat, and later something flat on the back. */
-  private dress(p: Person) {
-    p.object.traverse((o) => {
-      const m = o as SkinnedMesh
-      if (!m.isSkinnedMesh) return
-      const from = m.material as MeshStandardMaterial, to = cloth(from.map, from.normalMap, 0.9)
-      to.color.set('#7c828e')
-      m.material = to
-    })
-    const b = new Builder()
-    // Knitted: ribs all around, a soft tip, and a rolled edge
-    const wool = new SphereGeometry(0.103, 96, 40, 0, Math.PI * 2, 0, 1.75), roll = new TorusGeometry(0.1015, 0.0125, 12, 96).rotateX(Math.PI / 2).scale(1, 1.9, 1)
-    for (const [g, deep] of [[wool, 0.0022], [roll, 0.003]] as const) {
-      const at = g.attributes.position
-      for (let i = 0; i < at.count; i++) { const x = at.getX(i), y = at.getY(i), z = at.getZ(i), k = 1 + (Math.sin(Math.atan2(x, z) * 32) * deep * Math.min(1, Math.hypot(x, z) * 14)) / 0.1; at.setXYZ(i, x * k, y + (g === wool && y > 0.05 ? (y - 0.05) * 0.16 : 0), z * k) }
-      g.computeVertexNormals()
-    }
-    b.add(wool.scale(0.92, 1.06, 1.1), '#2a2d35', { rough: 1 })
-    b.add(roll.scale(0.93, 1, 1.11).translate(0, -0.008, 0), '#31353e', { rough: 1 })
-    p.wear('Head', b.mesh(), 0.115, 0.012)
-    this.carried = this.framed(0.66)
-    this.carried.rotation.z = 0.12
-    p.wear('Spine1', this.carried, 0.08, -0.25)
-    this.carried.visible = false
-    p.after = () => { if (this.low > 0.01) this.crouch(p, this.low) }
+  /** What the thief's body does beyond the recorded movement. */
+  private pose: ((b: Record<string, Bone>) => void) | null = null
+  private move(p: Thief) {
+    if (this.pose) { const b = p.arms(); p.object.updateMatrixWorld(true); this.pose(b) }
+    if (this.low > 0.01) this.crouch(p, this.low)
   }
   private crouch(p: Person, k: number) {
     const b = p.bend('Spine', 'Spine1', 'Neck', 'L_Thigh', 'L_Calf', 'L_Foot', 'R_Thigh', 'R_Calf', 'R_Foot'), o = p.object, was: [Vector3, Quaternion][] = []
@@ -307,7 +318,8 @@ export class Heist extends Adventure {
     const high = g.mood === 'hunt' ? 1.26 : 1.16, to = o.localToWorld(new Vector3(0.2 - Math.sin(side) * 0.3, high, -0.4))
     reach(b.R_UpperArm, b.R_Forearm, hand, to, new Vector3(0.7, -1, 0.2).applyQuaternion(o.quaternion))
     twist(b.Head, q.setFromAxisAngle(new Vector3(0, 1, 0), side * 0.8))
-    torch.visible = cone.visible = true
+    torch.visible = true
+    cone.visible = this.phase !== 'leap' && this.phase !== 'caught'
     hand.getWorldPosition(torch.position)
     torch.rotation.set(-0.16, this.aims(g), 0, 'YXZ')
     torch.position.add(new Vector3(0, 0, -0.08).applyQuaternion(torch.quaternion))
@@ -325,7 +337,7 @@ export class Heist extends Adventure {
   override present(free: boolean, x: number, z: number) {
     const near = Math.hypot(x - PHONE.x, z - PHONE.z)
     this.booth.g.visible = this.phase === null || this.phase === 'call' ? x < 1000 && near < 260 : false
-    this.hang.visible = this.hang.children.length > 0 && this.told > 90 && x < 1000 && Math.abs(z + 110) < 60
+    this.hang.visible = this.hang.children.length > 0 && (this.told > 90 || this.phase === 'gift') && x < 1000 && Math.abs(z + 110) < 60
     if (this.phase === null) {
       if (free && near < 150) this.prepare()
       this.rings = free && this.ready && near < 48
@@ -334,7 +346,9 @@ export class Heist extends Adventure {
   }
   private jingle() {
     const t = shared.uTime.value, on = this.rings && t % 1.9 < 0.9
-    this.booth.phone.rotation.z = on ? Math.sin(t * 60) * 0.05 : 0
+    this.booth.phone.position.copy(CRADLE)
+    this.booth.phone.rotation.set(0, 0, on ? Math.sin(t * 60) * 0.05 : 0)
+    this.booth.cord.hang(new Vector3(0.08, 1.19, 0.14), new Vector3(-0.09, 1.355, 0.19), 0.3)
   }
   watch(dt: number, d: Drive, now: Now) {
     const p = d.pose, here = this.ready && !now.timed && p.x > 3.5 && p.x < 10.5 && Math.abs(p.z - PHONE.z) < 7.5 && Math.abs(d.speed) < 0.5
@@ -347,16 +361,53 @@ export class Heist extends Adventure {
     this.taken = false
     this.rings = false
     this.own = this.holds = true
+    this.known = false
     host.film(true)
-    host.tell('A voice on the phone', '“I have seen you drive. I need you tonight. One mansion, one painting, no questions.”', 7)
+    // The driver has got out and stands at the phone
+    host.fade(() => {
+      const hero = this.hero!, d = host.drive
+      this.t = 0
+      host.evacuate()
+      d.speed = 0
+      d.place({ x: 6.6, z: PHONE.z - 0.6, yaw: 0 })
+      this.vacant = true
+      this.group.add(hero.object)
+      this.bag.group.visible = false
+      hero.wearing('plain')
+      hero.object.visible = true
+      hero.y = null
+      hero.place(PHONE.x - 0.68, PHONE.z + 0.03, -Math.PI / 2)
+      hero.play('listen')
+      this.pose = (b) => this.phone(b)
+      hero.update(0.5)
+      host.tell('A voice on the phone', '“I have seen you drive. I need you tonight. One mansion, one statue, no questions.”', 7)
+    })
     void this.fetch(1)
+  }
+  /** The handset goes from its cradle to the ear, with a hand around it. */
+  private phone(b: Record<string, Bone>) {
+    const hero = this.hero!, { phone, cord, g } = this.booth, k = ease((this.t - 0.55) / 0.85), at = new Vector3(), q = new Quaternion(), up = new Vector3(0, 1, 0)
+    g.updateMatrixWorld(true)
+    const inv = g.getWorldQuaternion(new Quaternion()).invert()
+    hero.ear.getWorldPosition(at); hero.ear.getWorldQuaternion(q)
+    g.worldToLocal(at)
+    phone.position.copy(CRADLE).lerp(at, k)
+    phone.position.z += Math.sin(k * Math.PI) * 0.1
+    phone.quaternion.identity().slerp(inv.clone().multiply(q), k)
+    phone.updateMatrixWorld(true)
+    const hand = phone.getWorldPosition(new Vector3()), back = new Vector3(0, 0, 1).applyQuaternion(phone.getWorldQuaternion(new Quaternion())), along = up.applyQuaternion(phone.getWorldQuaternion(new Quaternion()))
+    // The palm lies on the back of the handset, and the fingers close around it
+    const tips = new Vector3().crossVectors(along, back), arm = ease((this.t + 0.1) / 0.6)
+    hero.hand(b, 'R', hand.addScaledVector(back, -0.022), tips.addScaledVector(along, 0.35), back, 0.62, new Vector3(0.2, -1, 0.5).applyQuaternion(hero.object.quaternion), arm)
+    const end = phone.localToWorld(new Vector3(0, -0.125, 0.012))
+    cord.hang(new Vector3(0.08, 1.19, 0.14), g.worldToLocal(end), 0.3 - 0.13 * k)
   }
 
   /* -------------------------------------------------------------------------- the mansion */
 
   private go(phase: Phase) { this.phase = phase; this.t = 0 }
   /** Into a room, from its beginning. */
-  private async enter(i: number, host: Host) {
+  private async enter(i: number, host: Host, film = false) {
     const room = await this.fetch(i)!, plan = PLANS[i], hero = this.hero!
     if (this.phase === null) return
     if (this.room && this.room !== room) this.room.group.visible = false
@@ -364,6 +415,9 @@ export class Heist extends Adventure {
     this.room = room
     this.set.add(room.group)
     room.group.visible = true
+    this.set.add(hero.object)
+    this.pose = null
+    hero.wearing('masked')
     const [x, z] = room.floor.clear(plan.enter.x, plan.enter.z)
     hero.y = 0
     hero.place(X + x, z, plan.enter.yaw)
@@ -373,22 +427,27 @@ export class Heist extends Adventure {
     this.down = false
     this.low = this.v = this.loud = 0
     this.peek.yaw = this.peek.pitch = 0
-    this.carried!.visible = this.taken = i > 5
-    own.uGone.value = 0
+    this.taken = i > 5
+    this.shoulder()
+    this.column.g.visible = this.statue.visible = i === 5
+    lamp.value = i === 5 ? 0.72 : 0
+    if (i === 5) { this.column.alarm(false); this.upright(X + PRIZE.x, PRIZE.y, PRIZE.z); room.floor.put(PRIZE.x, PRIZE.z, 0.3) }
     this.glass.mesh.visible = false
     own.uSmash.value = 0
     this.outside.visible = i === 7
     this.dismiss()
     // One of those who chase comes in behind the thief, a moment later
     plan.guards.forEach((p) => { this.place(p, i > 5 ? 'hunt' : p.doze !== undefined ? 'doze' : 'walk').late = i > 5 ? p.wait ?? 0 : 0 })
-    this.lasers(plan.beams)
+    for (const l of this.rays.values()) l.group.visible = false
+    this.beams = this.rays.get(i) ?? null
+    if (this.beams) { this.beams.group.visible = true; this.beams.set(true); for (const [px, pz] of Lasers.feet(plan.beams)) room.floor.put(px, pz, 0.16) } else own.uSpotted.value = 0
     shared.uAlarm.value = i > 5 ? 1 : 0
     this.rings = i > 5
-    this.go('sneak')
+    this.go(film ? 'intro' : 'sneak')
     this.pace = 1
     this.holds = this.own = this.bare = true
-    host.film(false)
-    host.hint(plan.hint)
+    this.vacant = false
+    if (!film) { host.film(false); host.hint(plan.hint) }
     void this.fetch(i + 1)
     if (i > 0) this.leave(i - 1)
     this.live(1 / 60)
@@ -404,25 +463,14 @@ export class Heist extends Adventure {
     return g
   }
   private dismiss() { for (const g of this.guards.splice(0)) { this.spare.push(g); for (const o of [g.who.object, g.torch, g.cone, g.ring]) o.visible = false } }
-  private lasers(beams: Beam[]) { this.beams.forEach((b, i) => { b.mesh.visible = i < beams.length; if (beams[i]) b.beam = beams[i] }) }
   /** Moves the beams, and says whether one of them touches the thief. */
-  private sweep(time: number) {
-    let hit = false
-    const p = this.hero!, x = p.x - X, high = 1.72 - this.low * 0.56, up = new Vector3(0, 1, 0), d = new Vector3()
-    for (const { mesh, beam, a, b } of this.beams) {
-      if (!mesh.visible) continue
-      a.set(...beam.a); b.set(...beam.b)
-      if (beam.swing) { const [axis, far, speed, start] = beam.swing, o = Math.sin(time * speed + start * Math.PI * 2) * far; a.setComponent(axis, a.getComponent(axis) + o); b.setComponent(axis, b.getComponent(axis) + o) }
-      d.copy(b).sub(a)
-      const long = d.length()
-      mesh.position.copy(a).addScaledVector(d, 0.5).setX((a.x + b.x) / 2 + X)
-      mesh.scale.set(1, long, 1)
-      mesh.quaternion.setFromUnitVectors(up, d.normalize())
-      // Flat ones reach from wall to wall, upright ones from the floor to the ceiling
-      const flat = Math.abs(d.y) < 0.5, near = flat ? Math.abs(p.z - a.z) < 0.17 && x > a.x - 0.1 && x < b.x + 0.1 && a.y < high : Math.hypot(x - a.x, p.z - a.z) < 0.2
-      hit ||= near
-    }
-    return hit
+  private sweep(time: number) { const p = this.hero!; return this.beams?.sweep(time, p.x - X, p.z, 1.76 - this.low * 0.6) ?? false }
+  /** The statue on her feet, looking to the west. */
+  private upright(x: number, y: number, z: number) {
+    this.set.add(this.statue)
+    this.statue.position.set(x, y, z)
+    this.statue.rotation.set(0, -Math.PI / 2, 0)
+    this.statue.visible = true
   }
 
   /** People and light, once per picture. */
@@ -445,14 +493,15 @@ export class Heist extends Adventure {
       feet[i + 1].set(g.who.x, g.who.z)
       if (g.mood === 'doze') shared.uTorch.value[i].w = 0
       else shine(i, g.torch.position, this.aims(g), 0.16, 1.7, room.floor)
+      const story = this.phase !== 'sneak' && this.phase !== 'caught'
       ring.uniforms.uAt.value.set(g.who.x, g.mood === 'doze' ? 1.62 : 2.12, g.who.z, g.mood === 'hunt' ? 1 : g.seen)
-      g.ring.visible = g.seen > 0.02 || g.mood === 'hunt'
+      g.ring.visible = !story && (g.seen > 0.02 || g.mood === 'hunt')
     }
     own.uHero.value.set(hero.x, 1.1 - this.low * 0.35 + (hero.y ?? 0), hero.z)
     const plan = PLANS[this.at], out = this.at === 5 && this.taken ? STAIRS : plan.exit
     // During the jump nothing is cut away for the camera
     if (this.phase === 'leap' || this.phase === 'drop') own.uHero.value.set(X - 0.3, 1.55, 1.3)
-    own.uExit.value.set(X + out.x, out.z, this.phase === 'sneak' && !(this.at === 5 && !this.taken) ? 0.95 : 0)
+    own.uExit.value.set(X + out.x, out.z, this.phase === 'sneak' ? (this.at === 5 && !this.taken ? 0.5 : 0.95) : 0)
     this.glass.update(dt)
   }
 
@@ -528,6 +577,8 @@ export class Heist extends Adventure {
     if (by) { by.mood = 'hunt'; by.who.y = 0; by.who.play('idle'); by.seen = 1; by.who.yaw = Math.atan2(by.who.x - p.x, by.who.z - p.z); p.yaw = Math.atan2(p.x - by.who.x, p.z - by.who.z) }
     for (const g of this.guards) g.who.play('idle')
     p.play('idle')
+    // Hands up
+    this.pose = (b) => { const k = ease((this.t - 0.25) / 0.5), o = p.object; for (const [side, s] of [['L', -1], ['R', 1]] as [Side, number][]) p.hand(b, side, o.localToWorld(new Vector3(s * 0.36, 1.78, -0.14)), new Vector3(s * 0.12, 1, 0).applyQuaternion(o.quaternion), new Vector3(0, 0.05, -1).applyQuaternion(o.quaternion), 0.08, new Vector3(s, -0.5, 0.15).applyQuaternion(o.quaternion), k) }
     this.down = false
     host.hint(null)
     host.film(true)
@@ -538,8 +589,8 @@ export class Heist extends Adventure {
     const hero = this.hero!, plan = PLANS[this.at]
     this.walk(dt, now)
     const cut = this.sweep(now.time)
-    if (cut) return this.caught(host, 'The alarm is on', this.falls ? 'The beams only look like decoration.' : 'You touched a laser. Half of Bel Air is awake now.')
-    for (const g of this.guards) if (this.watchOut(g, dt)) return this.caught(host, 'Caught', this.taken ? 'They have the painting, and they have you.' : g.post.doze !== undefined ? 'Never wake a guard who has just found a comfortable chair.' : ['“The museum opens at ten.”', '“Do you have a ticket?”', '“Hands where I can see them. Ten and two.”'][this.falls % 3], g)
+    if (cut) return this.caught(host, 'The alarm is on', this.falls ? 'Follow the red spots on the floor. They move, and you do not have to.' : 'You touched a laser. Half of Bel Air is awake now.')
+    for (const g of this.guards) if (this.watchOut(g, dt)) return this.caught(host, 'Caught', this.taken ? 'They have the statue, and they have you.' : g.post.doze !== undefined ? 'Never wake a guard who has just found a comfortable chair.' : ['“The museum opens at ten.”', '“Do you have a ticket?”', '“Hands where I can see them. Ten and two.”'][this.falls % 3], g)
     const inGallery = this.at === 5, out = inGallery && this.taken ? STAIRS : plan.exit
     if (Math.hypot(hero.x - X - out.x, hero.z - out.z) > out.r) return
     if (inGallery && !this.taken) return this.grab(host)
@@ -547,49 +598,137 @@ export class Heist extends Adventure {
     // Through the door. The next room is there already, unless the connection is slow
     this.go('wait')
     this.cry = 'door'
+    this.down = false
     host.hint(null)
-    hero.play('idle')
+    this.handle = Math.atan2(hero.x - X - out.x, hero.z - out.z)
     const next = this.at + 1
-    void this.fetch(next)!.then(() => { if (this.phase === 'wait') host.fade(() => { void this.enter(next, host) }) }).catch(() => { this.phase = 'sneak' })
+    void this.fetch(next)!.then(() => { if (this.phase === 'wait') this.then = () => host.fade(() => { void this.enter(next, host) }) }).catch(() => { this.phase = 'sneak' })
+  }
+
+  /** Which way the door is that the thief opens, and what happens once it is open. */
+  private handle = 0
+  private then: (() => void) | null = null
+  private door(dt: number) {
+    const hero = this.hero!
+    this.low = Math.max(0, this.low - dt * 4)
+    if (hero.object.parent !== this.set) return
+    hero.yaw += turnTo(hero.yaw, this.handle) * Math.min(1, dt * 9)
+    hero.hold('door', 1.1 + Math.min(this.t, 1) * 1.7)
+    if (this.t > 0.7 && this.then) { this.then(); this.then = null }
+  }
+
+  /** The thief gets up behind a crate, listens, and looks around. */
+  private intro(host: Host) {
+    const hero = this.hero!, { t } = this
+    if (t < 2.3) hero.play('crouch'); else hero.hold('rise', (t - 2.3) * 1.55)
+    this.pose = (b) => {
+      const q = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.sin(ease((t - 0.7) / 0.5) * Math.PI / 2) * 0.75 * (1 - ease((t - 1.7) / 0.6)) - 0.5 * ease((t - 2.5) / 0.5) * (1 - ease((t - 3.4) / 0.6)))
+      hero.bend('Head')
+      twist(b.Head, q)
+    }
+    for (const g of this.guards) g.seen = 0
+    if (t > 4.2) { this.pose = null; hero.play('idle'); this.go('sneak'); host.film(false); host.hint(PLANS[this.at].hint) }
   }
 
   private grab(host: Host) {
     this.go('take')
     this.down = false
+    this.low = 0
     host.hint(null)
     host.film(true)
-    host.tell('The Woman with the Book', 'Oil on canvas, about 1650. Nobody knows who painted her, or why she looks so tired of studying.', 5)
-    this.lasers([])
-    this.held = this.framed(PRIZE.w)
-    this.held.position.set(X + PRIZE.x - 0.02, PRIZE.y, PRIZE.z)
-    this.held.rotation.y = -Math.PI / 2
-    this.wall.add(this.held)
-    own.uGone.value = 1
+    this.beams?.set(false)
+    if (this.known) this.t = KNEEL
+    else host.tell('The Dancer with the Scarf', 'French porcelain, about 1900. She has not moved since then, and her arm is still up.', 5)
+    this.known = true
+    this.stage(X + PRIZE.x, PRIZE.z)
   }
-  private take(dt: number, host: Host) {
-    const hero = this.hero!, { held, t } = this
-    hero.yaw += turnTo(hero.yaw, -Math.PI / 2) * Math.min(1, dt * 6)
-    hero.play('idle')
-    this.low = Math.max(0, this.low - dt * 3)
-    const k = ease((t - 1.6) / 1.1), l = ease((t - 2.7) / 0.7)
-    if (held) {
-      held.position.x = X + PRIZE.x - 0.02 - k * 0.42 - l * 0.3
-      held.position.y = PRIZE.y - k * 0.45 - l * 0.12
-      held.position.z = PRIZE.z + (hero.z - PRIZE.z) * k
-      held.scale.setScalar(1 - 0.607 * l)
-      held.rotation.y = -Math.PI / 2 - l * Math.PI
+  /** Everything about the statue happens around one column, in the mansion and in the school. */
+  private column0: P2 = [0, 0]
+  private stage(x: number, z: number) {
+    const hero = this.hero!
+    this.column0 = [x, z]
+    this.pose = null
+    hero.strap(false)
+    hero.place(x - 0.56, z, -Math.PI / 2)
+    this.bag.group.visible = false
+  }
+  /** Two hands on the statue as she stands: on the left and on the right of her waist. */
+  private hold(b: Record<string, Bone>, k: number, curl = 0.42) {
+    const { statue } = this, hero = this.hero!, at = (x: number, y: number, z: number) => statue.localToWorld(new Vector3(x, y, z)), way = (x: number, y: number, z: number) => new Vector3(x, y, z).applyQuaternion(statue.quaternion)
+    statue.updateMatrixWorld(true)
+    for (const [side, s, y] of [['L', -1, 0.24], ['R', 1, 0.13]] as [Side, number, number][]) hero.hand(b, side, at(s * 0.062, y, 0.012), way(-s * 0.25, 0.3, -1), way(-s, 0, 0), curl, new Vector3(0.1, -1, s * 0.6), k)
+  }
+  /** Two hands under the statue as she lies. */
+  private cradle(b: Record<string, Bone>, k: number, away = 0) {
+    const { statue } = this, hero = this.hero!, at = (x: number, y: number, z: number) => statue.localToWorld(new Vector3(x, y, z)), way = (x: number, y: number, z: number) => new Vector3(x, y, z).applyQuaternion(statue.quaternion)
+    statue.updateMatrixWorld(true)
+    for (const [side, s, y] of [['L', -1, 0.3], ['R', 1, 0.12]] as [Side, number, number][]) hero.hand(b, side, at(-0.035 - away * 0.12, y, -0.055 + away * 0.2), way(1, 0, 0.1), way(0, 0, 1), 0.3, new Vector3(-0.3, -0.6, s), k)
+  }
+  /** On the floor next to the column: the statue goes into the bag, and the bag gets closed. `t` runs from 0 to 4.2. Backwards, she comes out. */
+  private stow(t: number) {
+    const hero = this.hero!, { bag, statue } = this, [x, z] = this.column0, bx = x - 0.72, bz = z + 0.95, g = bag.group
+    if (g.parent !== hero.object.parent) hero.object.parent!.add(g)
+    g.visible = true
+    g.position.set(bx, 0, bz); g.rotation.set(0, Math.PI / 2 - 0.12, 0)
+    const down = ease((t - 0.1) / 1.5), shut = ease((t - 2.75) / 1.1)
+    bag.open = 1; bag.zip = shut; bag.full = 0.25 + 0.75 * ease((t - 0.9) / 0.9)
+    bag.update()
+    // She lies on her back with her head to the left of the thief
+    hero.object.parent!.add(statue)
+    statue.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(new Vector3(1, 0, 0), new Vector3(0, 0, -1), new Vector3(0, 1, 0))).premultiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), 0.5 * (1 - ease(down * 1.4))))
+    statue.position.set(bx - 0.005 - 0.1 * (1 - down), 0.115 + 0.42 * (1 - down), bz + 0.215)
+    statue.visible = shut < 0.98
+    hero.place(bx - 0.47, bz + 0.02, -Math.PI / 2)
+    hero.play('crouch')
+    this.pose = (b) => {
+      const lean = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), -0.2 - 0.12 * down), out = ease((t - 1.65) / 0.6)
+      hero.bend('Spine', 'Neck')
+      twist(b.Spine, lean); twist(b.Neck, new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), -0.3))
+      if (out < 1) this.cradle(b, 1 - ease((out - 0.55) / 0.45), out)
+      // One hand holds the end of the bag, and the other one pulls the zipper
+      const hand = ease((t - 2.05) / 0.6), at = g.localToWorld(bag.handle().add(new Vector3(0.055, 0.03, 0)))
+      if (hand > 0) {
+        hero.hand(b, 'R', at, new Vector3(0.75, -0.75, -0.35), new Vector3(-0.35, -0.6, -0.7), 0.75, new Vector3(-0.3, -0.5, 1), hand)
+        hero.hand(b, 'L', g.localToWorld(new Vector3(0.262, 0.235, 0.01)), new Vector3(1, -0.25, -0.1), new Vector3(0.1, -1, 0.1), 0.3, new Vector3(-0.3, -0.5, -1), hand)
+      }
     }
+  }
+  private take(host: Host) {
+    const hero = this.hero!, { t } = this, [x, z] = this.column0
     for (const g of this.guards) { g.who.play('idle'); g.seen = 0 }
-    if (t > 3.35 && !this.taken) {
-      this.taken = true
-      this.wall.clear()
-      this.held = null
-      this.carried!.visible = true
-      this.rings = true
-      host.tell('She was holding the alarm', 'Up the stairs on the other side. Now you may run.', 5)
+    if (t < KNEEL) {
+      hero.hold('idle', 0.4 + t * 0.6)
+      const lift = ease((t - 2.5) / 1.1), near = ease((t - 3.3) / 1.2)
+      this.upright(x - near * 0.17, PRIZE.y + lift * 0.1 + near * 0.03, z)
+      if (lift > 0.03 && this.told < 1) { this.told = 1; this.column.alarm(true); this.cry = 'beep' }
+      this.pose = (b) => {
+        hero.bend('Spine', 'Neck')
+        twist(b.Spine, new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), -0.13 * ease(t / 1.2) + 0.1 * near)); twist(b.Neck, new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), -0.12 - 0.3 * ease((t - 3.7) / 0.6)))
+        this.hold(b, ease((t - 0.35) / 1.25), 0.12 + 0.3 * ease((t - 1.3) / 0.6))
+      }
+    } else if (t < ALARM) {
+      this.told = Math.max(this.told, 1)
+      this.column.alarm(true)
+      this.stow(t - KNEEL)
+      if (t > KNEEL + 2.75 && this.told < 2) { this.told = 2; this.cry = 'zip' }
+    } else {
+      if (!this.taken) {
+        this.taken = true
+        this.rings = true
+        this.pose = null
+        this.statue.visible = false
+        this.shoulder()
+        this.told = 0
+        host.tell('She was standing on the alarm', 'Up the stairs on the other side. Now you may run.', 5)
+      }
+      // A look over the shoulder, and up
+      const k = t - ALARM
+      hero.hold('rise', 0.25 + k * 1.9)
+      this.pose = (b) => { hero.bend('Head'); twist(b.Head, new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), 0.95 * ease(k / 0.22) * (1 - ease((k - 0.9) / 0.5)))) }
+      shared.uAlarm.value = ease(k / 0.35)
     }
-    if (this.taken) shared.uAlarm.value = Math.min(1, shared.uAlarm.value + dt * 2)
-    if (t > 4.6) {
+    if (t > ALARM + 1.6) {
+      this.pose = null
       this.go('sneak')
       // They all come from the south, away from the stairs
       this.dismiss()
@@ -613,7 +752,14 @@ export class Heist extends Adventure {
     hero.x += dt * 4.4
     hero.z += (0.05 - hero.z) * Math.min(1, dt * 6)
     hero.y = Math.max(0, Math.sin(clamp((t - 0.05) / 0.66, 0, 1) * Math.PI) * 0.6)
-    hero.play('run', 3)
+    hero.play('sprint', 4.6)
+    // Arms in front of the face, and the body follows them through the glass
+    this.pose = (b) => {
+      const o = hero.object, k = ease((t - 0.12) / 0.22), dir = (x: number, y: number, z: number) => new Vector3(x, y, z).applyQuaternion(o.quaternion)
+      hero.bend('Spine', 'Neck')
+      twist(b.Spine, new Quaternion().setFromAxisAngle(dir(1, 0, 0), -0.3 * k)); twist(b.Neck, new Quaternion().setFromAxisAngle(dir(1, 0, 0), -0.25 * k))
+      for (const [side, s] of [['L', -1], ['R', 1]] as [Side, number][]) hero.hand(b, side, b.Head.getWorldPosition(new Vector3()).add(dir(-s * 0.06, 0.06 + s * 0.05, -0.24 - s * 0.03)), dir(-s, 0.35, 0), dir(0, 0, 1), 0.8, dir(s, -0.5, -0.8), k)
+    }
     if (was < X + 2.75 && hero.x >= X + 2.75) { this.glass.smash(X + 2.85, 1.45, 0.05); own.uSmash.value = 1; this.cry = 'glass'; host.shake(0.5) }
     for (const g of this.guards) { g.mood = 'hunt'; g.who.step(dt, hero.x - 1.6, g.who.z > 0 ? 1.1 : -1.1, 2) }
     if (t > 0.78 && this.phase === 'leap') { this.go('drop'); host.fade(() => this.street(host, 0, true)) }
@@ -621,6 +767,42 @@ export class Heist extends Adventure {
 
   /* --------------------------------------------------------------------- the way home */
 
+  /** Down the street with the bag, around the car, and in. */
+  private getaway(host: Host, p: Pose) {
+    const hero = this.hero!, d = host.drive
+    d.place(p)
+    d.speed = 0
+    this.vacant = this.own = this.holds = true
+    this.pace = 1
+    this.pose = null
+    this.group.add(hero.object)
+    hero.object.visible = true
+    hero.y = null
+    hero.place(p.x + 3.4, p.z + 10.5, 0)
+    hero.update(0.1)
+    this.shoulder()
+    this.go('flee')
+    host.film(true)
+    host.tell('Your car is where you left it', 'The statue is on the back seat, in a duffel bag, and it is wearing a seat belt.', 6)
+  }
+  private flee(dt: number, now: Now, host: Host) {
+    const hero = this.hero!, p = START, { t } = this, door = { x: p.x + 1.32, z: p.z + 0.35 }, d = Math.hypot(hero.x - door.x, hero.z - door.z)
+    if (this.told < 10) {
+      const pace = 4.6 * Math.min(1, 0.4 + d * 0.3)
+      hero.yaw += turnTo(hero.yaw, Math.atan2(hero.x - door.x, hero.z - door.z)) * Math.min(1, dt * 7)
+      hero.x += ((door.x - hero.x) / d) * pace * dt; hero.z += ((door.z - hero.z) / d) * pace * dt
+      hero.play(pace > 3 ? 'sprint' : 'run', pace)
+      if (d < 0.5) { this.told = 10; this.t = 0 }
+    } else {
+      // Facing the door: a hand goes to its handle
+      hero.x += (door.x - hero.x) * Math.min(1, dt * 7); hero.z += (door.z - hero.z) * Math.min(1, dt * 7)
+      hero.yaw += turnTo(hero.yaw, Math.PI / 2) * Math.min(1, dt * 9)
+      hero.hold('door', 1.1 + t * 1.8)
+      if (t > 0.55 && this.told === 10) { this.told = 11; this.cry = 'door' }
+      if (t > 1 && !now.veil && this.told === 11) { this.told = 12; host.fade(() => { this.told = 0; this.vacant = false; shared.uFilm.value.w = 0; hero.object.visible = this.bag.group.visible = false; this.street(host, 0) }) }
+    }
+    hero.update(dt)
+  }
   private street(host: Host, i: number, first = false) {
     const p = AGAIN[i], d = host.drive
     if (first) {
@@ -629,7 +811,8 @@ export class Heist extends Adventure {
       host.light(3)
       host.evacuate()
       this.stars = 0
-      host.tell('Your car is where you left it', 'The painting is on the back seat, and it is wearing a seat belt.', 6)
+      this.getaway(host, p)
+      return
     }
     if (!this.units.length) { this.units.push(...HALVES.map((h) => this.pack.unit(h))); this.traffic.cars.push(...this.units) }
     for (const h of HALVES) this.traffic.clear(h.x, h.z, 6, 0)
@@ -640,7 +823,7 @@ export class Heist extends Adventure {
     this.pace = 1
     this.still = 0
     this.pack.call()
-    this.pack.hunt(p, 3, first ? 24 : 14)
+    this.pack.hunt(p, 3, 18)
     host.guide(WAY)
     host.film(false)
     host.wanted(Math.max(this.stars, 2))
@@ -660,7 +843,7 @@ export class Heist extends Adventure {
     const [i, off] = nearest(WAY, p.x, p.z, Math.max(0, this.way - 25), 110)
     this.way = Math.max(this.way, i)
     const done = this.way / WAY.length
-    if (done > 0.24) this.star(host, 3, 'Three stars', 'The radio describes a car with a woman in the back who refuses to look at the camera.')
+    if (done > 0.24) this.star(host, 3, 'Three stars', 'The radio describes a driver in a ski mask who still uses the turn signal.')
     if (done > 0.52) this.star(host, 4, 'Four stars', 'You have now driven past your own driving school. Nobody waved.')
     if (p.x > 21 && Math.abs(p.z - CUSTOMS.door.z) < 5 && p.x < 40) {
       this.go('in')
@@ -675,7 +858,7 @@ export class Heist extends Adventure {
       this.holds = true
       host.hint(null)
       host.film(true)
-      host.tell('Busted', this.still > 2.4 ? 'You stopped next to the police with a stolen painting. That is parking, but not as we teach it.' : 'You took a wrong turn, right into a police station. Follow the line.', 5)
+      host.tell('Busted', this.still > 2.4 ? 'You stopped next to the police with a stolen statue. That is parking, but not as we teach it.' : 'You took a wrong turn, right into a police station. Follow the line.', 5)
     }
   }
   /** Everything after the wheel has left the visitor's hands. */
@@ -705,11 +888,7 @@ export class Heist extends Adventure {
       if (t > 3.2 && this.told === 1) { this.told = 2; host.wanted(0); host.tell('Fresh paint', 'They were looking for a car in another color. LA Customs does not ask questions either.', 5) }
       if (t > 6.2 && !now.veil && this.told === 2) { this.told = 3; host.fade(() => this.gift(host)) }
     } else if (this.phase === 'gift') {
-      const { examiner, driver } = this.crew!
-      driver.play(t > 3 && t < 8 ? 'talk' : 'idle'); examiner.play(t < 3.4 || t > 8 ? 'talk' : 'idle')
-      if (t > 5.4 && this.told === 4) { this.told = 5; host.tell('Not stolen. Returned', '“She is my great-great-grandmother. The museum borrowed her in 1898 and forgot to bring her back. Here is the receipt.”', 7.5) }
-      if (t > 13 && this.told === 5) { this.told = 6; host.tell('The book? The driver’s handbook', '“She failed the theory test twice. From today she hangs in the school, as a warning to others.”', 8) }
-      if (t > 19.5 && !now.veil && this.told === 6) { this.told = 7; host.fade(() => { host.over(); this.told = 99 }) }
+      this.ending(dt, now, host)
     }
   }
   private cars: Other[] = []
@@ -719,20 +898,40 @@ export class Heist extends Adventure {
     this.told = 4
     host.paint('#2f6f8f')
     host.drive.place({ x: 30.5, z: -103.4, yaw: -Math.PI / 2 })
-    const examiner = this.people.actor('examiner'), driver = this.people.actor('m2')
-    driver.place(HANDOVER.x - 0.68, HANDOVER.z - 0.55, 3.45); examiner.place(HANDOVER.x + 0.85, HANDOVER.z + 0.78, 1.25)
-    this.crew = { examiner, driver }
-    const frame = this.framed(0.86), easel = new Group(), b = new Builder(), wood = { rough: 0.7 }
-    for (const s of [-1, 1]) b.beam([s * 0.36, 0, 0.1], [s * 0.12, 1.75, -0.12], 0.018, '#7a5532', wood, 8)
-    b.beam([0, 0, -0.62], [0, 1.6, -0.12], 0.018, '#7a5532', wood, 8); b.box(-0.42, 0.42, 0.74, 0.78, -0.02, 0.09, '#7a5532', wood)
-    frame.position.set(0, 1.21, 0.045); frame.rotation.x = -0.1
-    easel.add(b.mesh(), frame)
-    easel.position.set(HANDOVER.x + 0.3, 0, HANDOVER.z - 0.28)
-    easel.rotation.y = -0.735
-    this.wall.add(easel)
-    this.group.add(this.wall)
+    const examiner = this.people.actor('examiner'), hero = this.hero!
+    examiner.place(HOME.x - 2.4, HOME.z - 1.9, -2.2)
+    this.crew = { examiner }
+    this.vacant = true
+    this.group.add(hero.object)
+    hero.object.visible = true
+    hero.y = 0
+    hero.wearing('plain')
+    this.taken = true
+    this.stage(HOME.x, HOME.z)
+    this.hang.children[1].visible = false
+    lamp.value = 0
     host.light(5)
     host.tell('The voice on the phone', 'It was your examiner. “Five stars for the driving. I saw no turn signal, but it was dark.”', 6)
+  }
+  /** In the hall of the school: she comes out of the bag and gets a column of her own. */
+  private ending(dt: number, now: Now, host: Host) {
+    const { t } = this, hero = this.hero!, { examiner } = this.crew!, [x, z] = this.column0, set = 4.6
+    if (t < set) this.stow(Math.max(0, 4 - t * 0.95))
+    else {
+      const k = ease((t - set) / 1.4), off = ease((t - set - 1.7) / 0.7)
+      if (this.told === 4) { this.told = 5; hero.place(x - 0.56, z, -Math.PI / 2); this.bag.open = 0.6; this.bag.zip = 0; this.bag.full = 0.1; this.bag.update() }
+      this.upright(x - 0.2 * (1 - k), PRIZE.y + 0.14 * (1 - k), z)
+      this.group.add(this.statue)
+      hero.x = x - 0.56 - off * 0.55; hero.z = z + off * 0.6
+      hero.yaw = -Math.PI / 2 + off * 0.1
+      if (off <= 0) hero.hold('idle', 1); else hero.play(off < 1 ? 'walk' : t > 15 ? 'nervous' : 'idle', 0.6)
+      this.pose = off < 1 ? (b) => { this.hold(b, 1 - ease((t - set - 1.45) / 0.45)) } : null
+    }
+    examiner.play(t < 5 || (t > 7.5 && t < 16) ? 'talk' : 'idle')
+    hero.update(dt)
+    if (t > 7.5 && this.told === 5) { this.told = 6; examiner.place(x - 1.15, z - 1.05, -2.2); host.tell('Not stolen. Returned', '“My great-great-grandmother was the model. The museum borrowed her in 1905 and forgot to bring her back. Here is the receipt.”', 7) }
+    if (t > 14.8 && this.told === 6) { this.told = 7; host.tell('Look at her arm', '“Arm up is the hand signal for a right turn. But with the left arm! She failed her test twice. From today she stands here, as a warning to others.”', 8.5) }
+    if (t > 23 && !now.veil && this.told === 7) { this.told = 8; host.fade(() => { host.over(); this.told = 99 }) }
   }
 
   /* ----------------------------------------------------------------------------- all of it */
@@ -740,25 +939,25 @@ export class Heist extends Adventure {
   update(dt: number, now: Now, host: Host) {
     this.t += dt
     if (this.phase === 'call') {
-      this.jingle()
-      const k = ease((this.t - 0.5) / 0.6)
-      this.booth.phone.position.set(-0.09, 1.47 + k * 0.12, 0.18 + k * 0.16)
-      if (this.t > 6.2 && !now.veil) {
+      if (!this.vacant) { this.jingle(); this.t = 0; return }
+      this.hero!.update(dt)
+      if (this.t > 7.2 && !now.veil) {
         this.go('wait')
         host.fade(() => {
-          this.booth.phone.position.set(-0.09, 1.47, 0.18)
-          host.evacuate()
+          this.jingle()
           host.travel(this.era, this.era.start)
           this.bare = true
-          void this.enter(0, host).then(() => host.tell('Bel Air, two in the morning', 'You came through the stables. The painting hangs in the gallery, five rooms from here.', 7))
+          void this.enter(0, host, true).then(() => host.tell('Bel Air, two in the morning', 'You came through the stables. The statue stands in the gallery, five rooms from here.', 7))
         })
       }
       return
     }
-    if (this.phase === 'sneak') { if (!now.veil) this.sneak(dt, now, host) } else if (this.phase === 'take') this.take(dt, host)
+    if (this.phase === 'sneak') { if (!now.veil) this.sneak(dt, now, host) } else if (this.phase === 'take') this.take(host)
+    else if (this.phase === 'intro') { if (now.veil && this.t < 1) this.t = 0; this.intro(host) } else if (this.phase === 'wait') this.door(dt)
+    else if (this.phase === 'flee') this.flee(dt, now, host)
     else if (this.phase === 'leap' || this.phase === 'drop') this.leap(dt, host)
     else if (this.phase === 'caught') {
-      if (this.beams.length) this.sweep(now.time)
+      this.sweep(now.time)
       if (this.t > 2.9 && !now.veil) { this.t = -9; host.fade(() => { void this.enter(this.at, host) }) }
     } else if (this.phase === 'run') { if (!now.veil) this.run(dt, host); else this.pack.follow(dt, host.drive.pose, Math.abs(host.drive.speed), null) } else if (this.phase === 'bust') {
       this.pack.follow(dt, host.drive.pose, 0, null)
@@ -771,21 +970,48 @@ export class Heist extends Adventure {
     }
   }
 
+  /** The films on Broadway and on Hill Street. */
+  private town(tall: boolean): Shot | null {
+    const { phase, t } = this, wide = (v: number) => v + (tall ? 14 : 0)
+    if (phase === 'call' || (phase === 'wait' && !this.bare)) {
+      if (!this.vacant) return null
+      if (t < 1.9) { const k = ease(t / 2.4); return { eye: [PHONE.x - 0.95 - k * 0.12, 1.5 + k * 0.05, PHONE.z + 1.75 - k * 0.2], look: [PHONE.x - 0.3, 1.44, PHONE.z], fov: wide(40) } }
+      if (t < 4.7) { const k = (t - 1.9) / 2.8; return { eye: [PHONE.x - 0.12 - k * 0.05, 1.7, PHONE.z - 0.86 + k * 0.1], look: [PHONE.x - 0.56, 1.655, PHONE.z + 0.03], fov: wide(31) } }
+      const k = (t - 4.7) / 3
+      return { eye: [PHONE.x - 3.3 + k * 0.4, 1.35, PHONE.z + 3.4 - k * 0.4], look: [PHONE.x - 0.4, 1.35, PHONE.z], fov: wide(34) }
+    }
+    if (phase === 'flee') {
+      if (this.told < 10) return { eye: [START.x + 2.5, 0.62, START.z - 2.6], look: [START.x + 1.9, 1.05, START.z + 2.6], fov: wide(44) }
+      return { eye: [START.x + 3.3 - t * 0.15, 1.5, START.z + 2.2], look: [START.x + 0.9, 1.15, START.z + 0.2], fov: wide(42) }
+    }
+    return null
+  }
   shot(_pose: Pose, tall: boolean): Shot | null {
     const { phase, t } = this, wide = (v: number) => v + (tall ? 14 : 0), film = shared.uFilm.value
-    if (phase === 'call' || (phase === 'wait' && !this.bare)) { const k = ease(t / 6); return { eye: [PHONE.x - 2.3 + k * 1.1, 1.75 - k * 0.12, PHONE.z + 1.5 - k * 0.95], look: [PHONE.x + 0.05, 1.42, PHONE.z + 0.02], fov: wide(46) } }
+    const city = this.town(tall)
+    if (city) { film.set(city.eye[0], city.eye[1] + 0.6, city.eye[2], phase === 'flee' ? 2.2 : t < 4.7 && t > 1.9 ? 0.5 : 1); return city }
     if (phase === 'past') { const k = clamp(t / 6, 0, 1); return { eye: [-7.6, 1.05 + k * 0.3, CUSTOMS.door.z + 9 - k * 2], look: [17, 2.2, CUSTOMS.door.z - 1], fov: wide(56) } }
     if (phase === 'gift') {
-      const k = ease(t / 20), far = this.told < 5 ? 1 : 0.72
-      return { eye: [HANDOVER.x - 2.9 * far + k * 0.4, 1.62, HANDOVER.z + 3.1 * far - k * 0.5], look: [HANDOVER.x + 0.15, 1.2, HANDOVER.z - 0.25], fov: wide(44) }
+      const [x, z] = this.column0
+      if (t < 4.6) { const k = t / 4.6; return { eye: [x - 0.05, 0.62 + k * 0.12, z + 0.05 + k * 0.1], look: [x - 0.98, 0.42 + k * 0.12, z + 0.95], fov: wide(44) } }
+      if (t < 7.5) { const k = (t - 4.6) / 2.9; return { eye: [x - 0.95 - k * 0.1, 1.5, z - 1.35], look: [x - 0.2, 1.33, z], fov: wide(40) } }
+      if (t < 14.8) { const k = (t - 7.5) / 7.3; return { eye: [x - 3.3 + k * 0.35, 1.55, z + 0.35 - k * 0.35], look: [x - 0.4, 1.28, z - 0.1], fov: wide(40) } }
+      const k = ease((t - 14.8) / 8)
+      return { eye: [x - 0.95 + k * 0.1, 1.42 + k * 0.06, z + 0.42 - k * 0.8], look: [x, 1.33, z], fov: wide(30) }
     }
     if (phase === 'in') return { eye: [9.5, 1.5, CUSTOMS.door.z + 6.6], look: [30, 1.4, CUSTOMS.door.z], fov: wide(52) }
     const hero = this.hero
     if (!this.bare || !hero || !this.room) return null
     let shot: Shot
     if (phase === 'take') {
-      const k = ease(t / 4.4)
-      shot = { eye: [X + 0.95 - k * 0.2, 1.75, PRIZE.z + 1.9 - k * 0.5], look: [X + PRIZE.x - 0.25, 1.62, PRIZE.z - 0.05], fov: wide(52) }
+      const [x, z] = this.column0
+      if (t < 2.3) { const k = ease(t / 2.6); shot = { eye: [x + 0.4, 1.4 + k * 0.03, z - 0.5 + k * 0.14], look: [x - 0.35, 1.46, z + 0.02], fov: wide(40) } }
+      else if (t < KNEEL) { const k = (t - 2.3) / 2.7; shot = { eye: [x - 0.75 + k * 0.1, 1.28 + k * 0.1, z - 1.25], look: [x - 0.12, 1.26 + k * 0.06, z], fov: wide(36) } }
+      else if (t < ALARM) { const k = (t - KNEEL) / 4.6; shot = { eye: [x + 0.02 - k * 0.12, 0.72 - k * 0.12, z + 0.3 - k * 0.1], look: [x - 0.95, 0.5 - k * 0.12, z + 0.98], fov: wide(50) } }
+      else { const k = ease((t - ALARM) / 1.6); shot = { eye: [x - 0.35 + k * 0.1, 0.82 + k * 0.6, z + 0.35], look: [x - 1.2, 0.86 + k * 0.62, z + 0.96], fov: wide(44) } }
+    } else if (phase === 'intro') {
+      const k = ease(t / 2.4), h = ease((t - 2.5) / 1.7), a = Math.PI * 1.15 - k * 0.25 - h * 0.12, far = 1.35 + h * 0.15
+      shot = { eye: [hero.x - Math.sin(hero.yaw + a - Math.PI) * far, 0.8 + h * 0.75, hero.z - Math.cos(hero.yaw + a - Math.PI) * far], look: [hero.x, 0.95 + h * 0.55, hero.z], fov: wide(44) }
     } else if (phase === 'leap' || phase === 'drop') shot = { eye: [X - 0.35, 1.55, 1.35], look: [Math.min(hero.x, X + 3), 1.25 + (hero.y ?? 0) * 0.4, 0.1], fov: wide(60) }
     else {
       const a = this.cam + this.peek.yaw, far = tall ? 2.75 : 2.35, high = 1.78 - this.low * 0.42 + clamp(this.peek.pitch * 5, -1.1, 1.3), side = tall ? 0.12 : 0.32, near = phase === 'caught' ? 1 - 0.22 * ease(t / 1.2) : 1
@@ -794,7 +1020,7 @@ export class Heist extends Adventure {
       const back = Math.min(far, this.boom) * near
       shot = { eye: [hero.x + sx * back + cx * side * near, high, hero.z + cx * back - sx * side * near], look: [hero.x - sx * 1.5 + cx * side * 0.6, 1.2 - this.low * 0.36, hero.z - cx * 1.5 - sx * side * 0.6], fov: wide(62) }
     }
-    film.set(shot.eye[0], shot.eye[1] + 0.5, shot.eye[2], phase === 'take' || phase === 'caught' ? 0.95 : 0.7)
+    film.set(shot.eye[0], shot.eye[1] + 0.5, shot.eye[2], phase === 'take' || phase === 'caught' || phase === 'intro' ? 0.95 : 0.7)
     return shot
   }
 
@@ -805,9 +1031,11 @@ export class Heist extends Adventure {
     shared.uAlarm.value = shared.uFilm.value.w = 0
     for (const t of shared.uTorch.value) t.w = 0
     this.dismiss()
-    this.wall.clear()
     this.glass.mesh.visible = false
-    own.uGone.value = own.uSmash.value = 0
+    own.uSmash.value = own.uSpotted.value = lamp.value = 0
+    this.pose = this.then = null
+    this.beams = null
+    this.column.g.visible = false
     for (const i of [...this.rooms.keys()]) if (i > 0 || this.phase === null) this.leave(i)
     this.room = null
   }
@@ -817,11 +1045,11 @@ export class Heist extends Adventure {
     this.close()
     this.pack.call()
     for (const c of [...this.units.splice(0), ...this.cars.splice(0)]) this.traffic.drop(c)
-    if (this.crew) { this.people.dismiss(this.crew.examiner); this.people.dismiss(this.crew.driver); this.crew = null }
-    this.set.add(this.wall)
+    if (this.crew) { this.people.dismiss(this.crew.examiner); this.crew = null }
+    if (this.hero) for (const o of [this.hero.object, this.statue, this.bag.group]) { this.set.add(o); o.visible = false }
+    if (this.hang.children[1]) this.hang.children[1].visible = true
     this.ground = []
     this.taken = false
-    if (this.carried) this.carried.visible = false
     // The first room again, for the next call
     this.ready = false
     if (this.asked && this.hero) void this.fetch(0)!.then(() => { this.ready = true }).catch(() => {})

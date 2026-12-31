@@ -1,6 +1,5 @@
-import { AdditiveBlending, DataTexture, DoubleSide, FloatType, Group, Mesh, NearestFilter, RedFormat, ShaderMaterial, SRGBColorSpace, Vector2, Vector3, Vector4, type BufferGeometry, type MeshStandardMaterial, type Texture } from 'three'
+import { AdditiveBlending, DataTexture, DoubleSide, FloatType, Group, Mesh, NearestFilter, RedFormat, ShaderMaterial, Vector2, Vector3, Vector4, type BufferGeometry, type MeshStandardMaterial, type Texture } from 'three'
 import { gltf } from './assets'
-import { photo } from './build'
 import type { P2 } from './map'
 import type { Pose } from './physics'
 import { COMMON, END, LAMPS, shared } from './shared'
@@ -9,8 +8,8 @@ import { COMMON, END, LAMPS, shared } from './shared'
 export const X = 8000
 export type RoomId = 'stables' | 'armoury' | 'smoking_room' | 'billiards_room' | 'great_drawing_room' | 'picture_gallery' | 'dining_room' | 'morning_room'
 type V3 = [number, number, number]
-/** A red beam from one point to another. `swing` moves it: along which axis, how far, how fast, and where it starts. */
-export interface Beam { a: V3; b: V3; swing?: [axis: 0 | 1 | 2, far: number, speed: number, start: number] }
+/** A laser: from one stand to another across the room, or from a motor under the ceiling to the floor. `swing` moves that one along x: how far, how fast, and where it starts. */
+export interface Beam { a: V3; b: V3; swing?: [axis: 0, far: number, speed: number, start: number] }
 /** Somebody with a flashlight: where they walk, how long they stop there (or how late they come, once the alarm is on), or where they sit and sleep. */
 export interface Post { way: P2[]; wait?: number; doze?: number }
 export interface Plan {
@@ -22,8 +21,8 @@ export interface Plan {
   beams: Beam[]
   hint: string
 }
-const across = (z: number, x0: number, x1: number, y: number, swing?: Beam['swing']): Beam => ({ a: [x0, y, z], b: [x1, y, z], swing })
-const post = (x: number, z: number, swing?: Beam['swing']): Beam => ({ a: [x, 0.02, z], b: [x, 3.4, z], swing })
+const across = (z: number, x0: number, x1: number, y: number): Beam => ({ a: [x0, y, z], b: [x1, y, z] })
+const post = (x: number, z: number, top: number, swing: Beam['swing']): Beam => ({ a: [x, top, z], b: [x, 0, z], swing })
 /** All places in metres from the middle of the room, with north up, like the city. */
 export const PLANS: Plan[] = [
   { id: 'stables', enter: { x: 0.35, z: -1.55, yaw: Math.PI }, exit: { x: 3.62, z: -0.15, r: 0.55 }, guards: [{ way: [[1.6, 0.2], [-3.4, 1.6]], wait: 2.2 }], beams: [], hint: 'Stay out of the flashlight. The way on is the door with light under it' },
@@ -32,19 +31,19 @@ export const PLANS: Plan[] = [
   { id: 'billiards_room', enter: { x: 0, z: 3.3, yaw: 0 }, exit: { x: -0.75, z: -3.45, r: 0.55 }, guards: [{ way: [[-1.2, 1.2], [-1.2, -2.4], [1.25, -2.4], [1.25, 1.2]], wait: 1 }, { way: [[1.25, -2.4], [1.25, 1.2], [-1.2, 1.2], [-1.2, -2.4]], wait: 1 }], beams: [], hint: 'Two of them now. Stay low, with the billiard table between you' },
   {
     id: 'great_drawing_room', enter: { x: -1.4, z: 4.75, yaw: 0 }, exit: { x: -1.45, z: -4.65, r: 0.6 }, guards: [],
-    beams: [across(2.7, -2.7, 3, 1.28), post(-1.5, 1.3, [0, 1.1, 0.95, 0]), post(0.9, 1.3, [0, 1.1, 0.95, 0.5]), across(-0.5, -2.7, 3, 1.18, [2, 0.75, 0.8, 1]), post(-1.9, -2.4, [0, 0.75, 1.15, 0]), post(-0.3, -2.4, [0, 0.75, 1.15, 0]), across(-3.5, -2.6, 0.3, 1.25)],
+    beams: [across(2.7, -2.45, 1.75, 1.2), post(-1.5, 1.3, 4.95, [0, 1.1, 0.95, 0]), post(0.7, 1.3, 4.98, [0, 1.1, 0.95, 0.5]), across(-0.5, -2.45, 3.1, 1.22), post(-1.9, -2.4, 4.92, [0, 0.75, 1.15, 0]), post(-0.3, -2.4, 4.95, [0, 0.75, 1.15, 0]), across(-3.5, -2.2, 0.35, 1.2)],
     hint: 'Do not touch the beams. Crouch under the flat ones, and time the others',
   },
   {
-    id: 'picture_gallery', enter: { x: 0.5, z: 8.1, yaw: 0 }, exit: { x: 2.55, z: -1.4, r: 0.6 }, guards: [{ way: [[-2, 4.6], [-2, -5.2], [1.9, -5.2], [1.9, 5]], wait: 1.2 }],
-    beams: [across(1.4, 0.75, 3.7, 1.22), post(1.9, 0.35, [0, 1, 0.95, 0]), post(1.9, -3.2, [0, 1, 0.95, 0.5]), across(-4.1, 0.75, 3.5, 1.22)],
-    hint: 'There she is: the lady with the book, on the right',
+    id: 'picture_gallery', enter: { x: 0.5, z: 8.1, yaw: 0 }, exit: { x: 2.1, z: -1.4, r: 0.45 }, guards: [{ way: [[-2, 4.6], [-2, -5.2], [1.9, -5.2], [1.9, 5]], wait: 1.2 }],
+    beams: [across(1.4, 0.95, 3.45, 1.2), post(1.9, 0.35, 4.4, [0, 1, 0.95, 0]), post(1.9, -3.2, 4.4, [0, 1, 0.95, 0.5]), across(-4.1, 0.75, 3.2, 1.2)],
+    hint: 'There she is: the white dancer, on the right',
   },
   { id: 'dining_room', enter: { x: -1.75, z: 3.9, yaw: 0 }, exit: { x: -1.8, z: -3.55, r: 0.6 }, guards: [{ way: [[1.9, -3.2]], wait: 0.5 }, { way: [[-1.7, 4]], wait: 1.7 }], beams: [], hint: 'Run! Around the table, to the door on the other side' },
   { id: 'morning_room', enter: { x: -2.45, z: -0.1, yaw: -Math.PI / 2 }, exit: { x: 1.45, z: 0.25, r: 0.45 }, guards: [{ way: [[-2.5, -0.1]], wait: 1.3 }, { way: [[0.1, -2.7]], wait: 0.2 }], beams: [], hint: 'All doors are taken. There is still the window' },
 ]
-/** The painting: on the east wall of the gallery, 1.7 metres wide. And the way out of the gallery once it is gone. */
-export const PRIZE = { x: 3.36, y: 1.885, z: -1.408, w: 1.68, h: 1.66 }
+/** The statue: on a pedestal in front of the east wall of the gallery, `y` metres above the floor. And the way out of the gallery once she is gone. */
+export const PRIZE = { x: 2.75, y: 1.06, z: -1.4 }
 export const STAIRS = { x: -3.05, z: -6.9, r: 0.7 }
 
 /** The floor of one room: 0 is free, 1 is as high as a table, 2 is higher than the eyes. */
@@ -69,6 +68,8 @@ export class Floor {
   at(x: number, z: number) { return this.cellAt(...this.index(x, z)) }
   /** Somebody can stand here. */
   free(x: number, z: number) { const [a, b] = this.index(x, z); return a >= 0 && b >= 0 && a < this.w && b < this.h && !this.wide[b * this.w + a] }
+  /** Something stands here now. */
+  put(x: number, z: number, r: number) { for (let a = -r; a <= r; a += this.cell / 2) for (let b = -r; b <= r; b += this.cell / 2) if (a * a + b * b <= r * r) { const [i, j] = this.index(x + a, z + b); if (i >= 0 && j >= 0 && i < this.w && j < this.h) this.wide[j * this.w + i] = 1 } }
   /** The closest place where somebody can stand. */
   clear(x: number, z: number): P2 {
     if (this.free(x, z)) return [x, z]
@@ -142,8 +143,9 @@ export const own = {
   uHero: { value: new Vector3() },
   /** Light under the door that leads on: x, z, strength. */
   uExit: { value: new Vector3() },
-  /** The painting has left its place. */
-  uGone: { value: 0 },
+  /** Where lasers hit the floor or a lens, how strong, and whether there are any. */
+  uSpots: { value: Array.from({ length: 8 }, () => new Vector4()) },
+  uSpotted: { value: 0 },
   /** The window of the morning room is broken. */
   uSmash: { value: 0 },
   /** Everyone who stands on the floor throws a soft shadow. */
@@ -164,7 +166,7 @@ const surface = (map: Texture) => new ShaderMaterial({
   vertexShader: 'varying vec2 vUv; varying vec3 vW, vN; void main() { vUv = uv; vN = mat3(modelMatrix) * normal; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
   fragmentShader: /* glsl */ `
     ${COMMON} ${LAMPS}
-    uniform sampler2D tMap, tShade; uniform vec3 uHero, uExit; uniform float uGone, uSmash; uniform vec2 uFeet[5];
+    uniform sampler2D tMap, tShade; uniform vec3 uHero, uExit; uniform float uSpotted, uSmash; uniform vec4 uSpots[8]; uniform vec2 uFeet[5];
     varying vec2 vUv; varying vec3 vW, vN;
     void main() {
       vec3 p0 = vW;
@@ -176,9 +178,6 @@ const surface = (map: Texture) => new ShaderMaterial({
       // The hole in the window, with splinters around it
       if (uSmash > 0.0 && p0.x > ${(X + 2.45).toFixed(2)}) { vec2 g = (p0.zy - vec2(0.05, 1.42)) / vec2(0.44, 1.12); float at = atan(g.y, g.x); if (max(abs(g.x), abs(g.y)) < 0.8 + 0.2 * abs(fract(at * 3.7 + 0.3) * 2.0 - 1.0) * (0.5 + 0.5 * sin(at * 7.0))) discard; }
       vec3 c = texture2D(tMap, vUv).rgb, n = normalize(vN), p = vW;
-      // An empty place on the wall, a little less faded than the rest
-      vec2 q = abs(vec2(p.z - ${PRIZE.z.toFixed(3)}, p.y - ${PRIZE.y.toFixed(3)})) / vec2(${(PRIZE.w / 2 + 0.03).toFixed(3)}, ${(PRIZE.h / 2 + 0.03).toFixed(3)});
-      if (uGone > 0.0 && max(q.x, q.y) < 1.0 && p.x > ${(X + 3).toFixed(1)}) { c = vec3(0.5, 0.29, 0.075) * (0.9 + 0.2 * texture2D(tNoise, vec2(p.z * 0.9, p.y * 0.06)).r) * mix(1.0, 0.8, smoothstep(0.93, 0.98, max(q.x, q.y))); n = vec3(-1.0, 0.0, 0.0); }
       float lum = dot(c, vec3(0.3, 0.59, 0.11));
       // Night: a little blue from outside, and the lamps of the house turned down low
       vec3 light = vec3(0.135, 0.165, 0.245) * (0.75 + 0.35 * n.y + 0.12 * n.x);
@@ -194,6 +193,7 @@ const surface = (map: Texture) => new ShaderMaterial({
       }
       // Light under the door
       vec2 e = p.xz - uExit.xy; lit += vec3(1.0, 0.62, 0.26) * uExit.z * exp(-dot(e, e) * 1.6 - max(p.y, 0.0) * 3.2) * (0.8 + 0.2 * sin(uTime * 2.2));
+      if (uSpotted > 0.0) for (int i = 0; i < 8; i++) { vec3 v = p - uSpots[i].xyz; float d = dot(v, v); if (d < 0.7) lit += vec3(1.0, 0.035, 0.02) * uSpots[i].w * (3.0 * exp(-d * 1400.0) + 0.55 * exp(-d * 60.0) + 0.09 * exp(-d * 7.0)); }
       lit += alarmed(p, n) + fill(p, n);
       float shade = 1.0;
       if (p.y < 0.16) for (int i = 0; i < 5; i++) { vec2 v = p.xz - uFeet[i]; shade *= 1.0 - 0.62 * exp(-dot(v, v) * 9.0); }
@@ -227,9 +227,8 @@ export async function loadRoom(id: RoomId): Promise<Room> {
   group.visible = false
   return { group, floor: floor!, free: () => { group.removeFromParent(); for (const f of freed) f() } }
 }
-export const loadPainting = async () => { const t = await photo('painting'); t.colorSpace = SRGBColorSpace; t.anisotropy = 8; return t }
 
-/** Things that only add light: the beam of a flashlight in the dust, a laser, and how much a guard has noticed. */
+/** Things that only add light: the beam of a flashlight in the dust, and how much a guard has noticed. */
 const air = (vertex: string, fragment: string, extra: Record<string, { value: unknown }> = {}) => new ShaderMaterial({
   uniforms: { ...shared, ...extra }, transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide,
   vertexShader: `${COMMON} varying vec2 vUv; varying vec3 vW, vN; uniform vec4 uAt; void main() { vUv = uv; vN = mat3(modelMatrix) * normal; ${vertex} }`,
@@ -240,9 +239,6 @@ export const dust = () => air(stand, /* glsl */ `
   float far = 1.0 - vUv.y, edge = pow(abs(dot(normalize(vN), normalize(cameraPosition - vW))), 1.6);
   float motes = texture2D(tNoise, vW.xz * 0.35 + vec2(uTime * 0.02, vW.y * 0.4)).r;
   gl_FragColor = vec4(vec3(1.0, 0.95, 0.84) * edge * pow(1.0 - far, 1.5) * (0.35 + 0.9 * motes) * 0.13 * uAt.w * smoothstep(0.3, 1.2, length(cameraPosition - vW)), 1.0);`, { uAt: { value: new Vector4(0, 0, 0, 1) } })
-export const laser = () => air(stand, /* glsl */ `
-  float edge = abs(dot(normalize(vN), normalize(cameraPosition - vW)));
-  gl_FragColor = vec4((vec3(1.0, 0.03, 0.02) * pow(edge, 2.5) * 1.1 + vec3(1.0, 0.55, 0.45) * pow(edge, 26.0) * 3.0) * uAt.w * (0.88 + 0.12 * sin(uTime * 9.0 + vUv.y * 40.0)), 1.0);`, { uAt: { value: new Vector4(0, 0, 0, 1) } })
 /** A ring over the head of a guard that fills up: white first, then red. */
 export const notice = () => {
   const m = air('vec4 v = viewMatrix * vec4(uAt.xyz, 1.0); v.xy += position.xy; vW = uAt.xyz; gl_Position = projectionMatrix * v;', /* glsl */ `

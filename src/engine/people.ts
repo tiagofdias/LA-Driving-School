@@ -99,6 +99,14 @@ export class Person {
     this.now = action
   }
 
+  /** Stands still at one moment of a clip, for films that decide the time themselves. */
+  hold(name: string, time: number) {
+    this.play(name)
+    if (!this.now) return
+    this.now.timeScale = 0
+    this.now.time = Math.min(Math.max(time, 0), this.now.getClip().duration - 0.001)
+  }
+
   place(x: number, z: number, yaw: number) { this.x = x; this.z = z; this.yaw = yaw; this.sync(1) }
 
   /** Takes a step towards a point. Returns the distance that is left. */

@@ -1673,7 +1673,7 @@ export class Engine {
     if (marty && doc) { marty.object.visible = doc.object.visible = false; if (cabin && beside === doc) this.people.seat(doc, pose, cabin, false, 0, -glance * 1.4) }
     // The driver cannot look away
     const stare = this.ill !== null && this.ill > 1 ? Math.min(1, (this.ill - 1) * 2) * Math.sign(cabin?.x ?? 0) * 0.95 : 0
-    if (spec?.cabin && cabin && mode === 'drive' && !this.sunken.empty && !(this.ui.view === 'inside' && this.blend === 1 && this.ill === null)) this.people.seat(driver, pose, cabin, true, clamp(steer * 1.4, -0.7, 0.7), steer * 0.7 + stare)
+    if (spec?.cabin && cabin && mode === 'drive' && !this.sunken.empty && !this.story?.vacant && !(this.ui.view === 'inside' && this.blend === 1 && this.ill === null)) this.people.seat(driver, pose, cabin, true, clamp(steer * 1.4, -0.7, 0.7), steer * 0.7 + stare)
   }
 
   /** The green line: to the marked spot, or through a maneuver. The examiner gives no such help. */

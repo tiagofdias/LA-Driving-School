@@ -1,6 +1,6 @@
 # Demo
 
-[**Watch the video**](la-driving-school-demo.mp4) (under two minutes, with sound) or [drive it yourself](https://tiagofdias.github.io/LA-Driving-School/).
+[**Watch the video**](la-driving-school-demo.mp4) (38 seconds, with sound) or [drive it yourself](https://tiagofdias.github.io/LA-Driving-School/).
 
 Everything here was recorded from the website itself.
 

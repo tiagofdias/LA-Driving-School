@@ -49,6 +49,7 @@ export function useEngine(onOpen: (spot: SpotId) => void, onFail: () => void) {
         const { current } = engine
         // For trying things from the console: add ?debug to the address.
         if (new URLSearchParams(location.search).has('debug')) Object.assign(window, { engine: current })
+        if (new URLSearchParams(location.search).has('lag')) (await import('../engine/recorder')).record(current)
         await current.start()
       } catch (error) {
         console.error('The 3D city could not start.', error)

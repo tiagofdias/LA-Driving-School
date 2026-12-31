@@ -18,7 +18,7 @@ export class Pace {
   private drawn = 0
   /** When more pictures may be tried again, and how long to wait after a try that failed. */
   private again = 0
-  private patience = 40_000
+  private patience = 10_000
 
   constructor() { try { this.every = Math.min(4, Math.max(1, Math.round(Number(localStorage.getItem(KEPT) ?? 1)) || 1)) } catch { /* starts with all of them */ } }
 
@@ -41,6 +41,11 @@ export class Pace {
   /** How long the processor worked for a picture. */
   worked(ms: number) { if (this.work.push(ms) > 60) this.work.shift() }
 
+  /** Most of the time for a picture goes by with nobody at work: the window is hidden, and the browser holds the pictures back. */
+  idle(usual: number, gpu: number | null) {
+    const cpu = [...this.work].sort((a, b) => a - b)[Math.floor(this.work.length * 0.9)] ?? usual
+    return gpu !== null && usual > 3 * Math.max(cpu, gpu, this.refresh)
+  }
   /** Fewer pictures, in even steps. False if they would be too few. */
   ease(now: number) {
     if (this.refresh * (this.every + 1) > LONGEST) return false
@@ -54,7 +59,7 @@ export class Pace {
   hurry(now: number, gpu: number | null) {
     if (this.every === 1 || now < this.again || this.work.length < 30) return false
     const cpu = [...this.work].sort((a, b) => a - b)[Math.floor(this.work.length * 0.9)]
-    if (Math.max(cpu, gpu ?? 0) > this.refresh * (this.every - 1) * 0.6) return false
+    if (Math.max(cpu, gpu ?? 0) > this.refresh * (this.every - 1) * 0.85) return false
     this.again = now + this.patience
     this.keep(this.every - 1)
     return true

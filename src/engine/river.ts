@@ -5,7 +5,7 @@ import { Arms, type Waters } from './arms'
 import { gltf, type Assets } from './assets'
 import { Blast } from './blast'
 import { Boat } from './boat'
-import { Builder, canvas, fitText, printed, seeded } from './build'
+import { breathe, Builder, canvas, fitText, printed, seeded } from './build'
 import { bed, createRiver, DEEP, down, FROM, GATE, HEAD, O, PIERS, REACH, rim, rough, START, surface, tide, toRiver, toWorld, WEIRS } from './channel'
 import type { Era } from './era'
 import { Gator } from './gator'
@@ -183,13 +183,14 @@ export class River extends Adventure {
       const [{ scene, animations }, beast] = await Promise.all(['river', 'gator'].map((f) => gltf.loadAsync(`${import.meta.env.BASE_URL}models/${f}.glb`))), world = new Group()
       for (const part of [scene, beast.scene]) part.traverse((o) => { const m = o as Shape; if (!m.isMesh) return; const from = m.material as MeshStandardMaterial; m.material = cloth(from.map, from.normalMap, 0.32); m.castShadow = m.receiveShadow = true })
       const make = (kind: string, reach: number, i: number) => new Creature(clone(scene.getObjectByName(kind)!), animations.find((a) => a.name === kind), reach, (i * 0.37) % 1)
-      for (let i = 0; i < 8; i++) { const c = make(i % 2 ? 'cutthroat' : 'rainbow', 0.9, i); this.fish.push({ c, on: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, t: 0, roll: 0, wet: false }); world.add(c.object) }
-      for (let i = 0; i < 6; i++) { const c = make('carp', 1, i); this.carp.push(c); world.add(c.object) }
+      for (let i = 0; i < 8; i++) { await breathe(); const c = make(i % 2 ? 'cutthroat' : 'rainbow', 0.9, i); this.fish.push({ c, on: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, t: 0, roll: 0, wet: false }); world.add(c.object) }
+      for (let i = 0; i < 6; i++) { await breathe(); const c = make('carp', 1, i); this.carp.push(c); world.add(c.object) }
+      await breathe()
       this.gator = new Gator(beast.scene.getObjectByName('gator')!)
       world.add(this.gator.object)
       const kinds = junk(), places: [number, number, number][] = [[268, -5, 0], [300, 6, 1], [322, -1, 2], [385, 3, 0], [402, -8, 3], [470, 7, 1], [492, -4, 0], [530, 2, 2], [566, -9, 0], [598, 8, 3], [676, -6, 1], [704, 4, 0], [735, -2, 2], [812, 6, 0], [836, -7, 1], [862, 1, 3], [948, -5, 2], [982, 7, 0], [1020, -1, 1], [1052, 6, 0], [1080, -7, 2], [1116, 2, 3]]
-      for (const [s, u, k] of places) { const body = clone(kinds[k]); world.add(body); this.things.push({ body, s, u, home: [s, u], r: [0.75, 1.2, 1.1, 0.7][k], free: false, at: new Vector3(), v: new Vector3(), spin: new Vector3() }) }
-      for (const k of [0, 1, 3, 1, 0, 3]) { const body = clone(kinds[k]); body.scale.setScalar(1.5); body.visible = false; world.add(body); this.flung.push({ body, on: false, t: 0, due: 0, v: new Vector3(), spin: new Vector3(), hot: 0 }) }
+      for (const [s, u, k] of places) { await breathe(); const body = clone(kinds[k]); world.add(body); this.things.push({ body, s, u, home: [s, u], r: [0.75, 1.2, 1.1, 0.7][k], free: false, at: new Vector3(), v: new Vector3(), spin: new Vector3() }) }
+      for (const k of [0, 1, 3, 1, 0, 3]) { await breathe(); const body = clone(kinds[k]); body.scale.setScalar(1.5); body.visible = false; world.add(body); this.flung.push({ body, on: false, t: 0, due: 0, v: new Vector3(), spin: new Vector3(), hot: 0 }) }
       era.group.add(world)
       this.animals(0, null)
       await this.show(era.group)

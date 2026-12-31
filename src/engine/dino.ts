@@ -2,7 +2,7 @@ import { AdditiveBlending, Group, MathUtils, Mesh, MeshStandardMaterial, PlaneGe
 import type { Cry } from './adventure'
 import { gltf } from './assets'
 import { Beast, loadBeasts, type Kind, type Zoo } from './beasts'
-import { place, seeded } from './build'
+import { breathe, place, seeded } from './build'
 import { late } from './buildings'
 import type { Era, Tale } from './era'
 import { BEACH, coast, createGround, createHills, createPlants, edge, lake, LAKE, plant, SPIT, VALLEY, WAY, X } from './jungle'
@@ -72,6 +72,7 @@ export async function createDino(base: string): Promise<Era> {
   const [{ zoo, sheet }, props] = await Promise.all([animals(base), gltf.loadAsync(`${base}models/jungle.glb`)])
   const block = (x: number, z: number, w: number, d: number) => solids.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 })
 
+  await breathe()
   /* ------------------------------------------------------ rocks and trees */
   const furniture = new Props([]), want = (id: PropName, x: number, y: number, z: number, size: number, yaw = rand() * 6.28) => furniture.set(id, place(X + x, y, z, yaw, size))
   const rock = (x: number, z: number, big: number, hard = true) => { const id = (['mossy', 'slab', 'crag'] as const)[Math.floor(rand() * 3)]; want(id, x, -0.12 * big, z, big); if (hard) block(x, z, 1.7 * big, 1.7 * big) }
@@ -89,11 +90,17 @@ export async function createDino(base: string): Promise<Era> {
   }
   for (let z = BEACH.z - 30; z > BEACH.end; z -= 26) { const x = BEACH.x0 - 1 - rand() * 4; if (Math.abs(z - SPIT.z) > 100 && rand() < 0.5) rock(x, z, 0.6 + rand() * 1.1, false); if (rand() < 0.3) want('rubble', coast(z) - 9 - rand() * 4, -0.15, z, 0.7 + rand() * 0.5) }
 
-  const greens = await createPlants(base, sheet, rand, plant(rand, solids))
-  still.add(greens, createGround(sheet), createHills(sheet, rand))
+  await breathe()
+  const places = plant(rand, solids)
+  await breathe()
+  const greens = await createPlants(base, sheet, rand, places)
+  await breathe()
+  still.add(greens, createGround(sheet), await createHills(sheet, rand))
+  await breathe()
   const things = furniture.fill(props.scene)
   things.position.x = -X
   still.add(things)
+  await breathe()
   const { group: sky, star } = heavens()
   group.add(still, sky)
 

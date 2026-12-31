@@ -481,7 +481,33 @@ export class Engine {
   private async upload(root: Object3D, pause = this.frameEnd as () => Promise<unknown>) {
     const textures = new Set<Texture>()
     root.traverse((o) => { const m = (o as Mesh).material; if (m) for (const one of [m].flat()) for (const v of [...Object.values(one), ...Object.values((one as ShaderMaterial).uniforms ?? ({} as Record<string, { value: unknown }>)).map((u) => u?.value)]) if ((v as Texture | null)?.isTexture && !(v as Texture).isRenderTargetTexture && !(v as DepthTexture).isDepthTexture && (v as Texture).image) textures.add(v as Texture) })
-    for (const t of textures) { if (this.disposed) return; await pause(); this.renderer.initTexture(t) }
+    for (const t of textures) {
+      if (this.disposed) return
+      await pause()
+      if (t.version && !this.renderer.properties.has(t) && t.image instanceof ImageBitmap && t.image.width * t.image.height > 3e6) await this.strips(t, t.image, pause)
+      else this.renderer.initTexture(t)
+    }
+  }
+  /** A large picture goes over in strips, one per frame. */
+  private async strips(t: Texture, image: ImageBitmap, pause: () => Promise<unknown>) {
+    const { renderer } = this, { state } = renderer, gl = renderer.getContext() as WebGL2RenderingContext, { width, height } = image, rows = Math.max(256, Math.round(1.6e6 / width))
+    // Only the room for it, without the picture
+    t.source.dataReady = false
+    renderer.initTexture(t)
+    t.source.dataReady = true
+    const { __webglTexture: to } = renderer.properties.get(t) as { __webglTexture: WebGLTexture }
+    for (let y = 0; y < height; y += rows) {
+      const strip = await createImageBitmap(image, 0, y, width, Math.min(rows, height - y), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+      if (y) await pause()
+      if (this.disposed) return
+      state.bindTexture(gl.TEXTURE_2D, to)
+      state.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+      state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+      state.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE)
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, gl.RGBA, gl.UNSIGNED_BYTE, strip)
+      if (y + rows >= height && t.generateMipmaps) gl.generateMipmap(gl.TEXTURE_2D)
+      strip.close()
+    }
   }
   private readonly prepared = new Map<VehicleId, Promise<Car | null>>()
   /** A vehicle that can be shown without a hitch: loaded, compiled, and drawn once in a corner of a few pixels. */
@@ -503,12 +529,29 @@ export class Engine {
   }
   /** Gets something new onto the graphics card without a hitch. A whole world is drawn piece by piece. */
   private async show(thing: Object3D, big = false) {
-    await this.upload(thing)
+    await this.upload(thing, this.calm)
+    await this.compile(thing)
     if (this.disposed) return
-    await this.renderer.compileAsync(thing, this.camera, this.stage.scene)
-    if (big) return this.draw(thing)
+    if (big) return this.draw(thing, this.calm)
     await this.frameEnd()
     if (!this.disposed) this.sketch(thing)
+  }
+  /** Builds the shaders one after the other. All at once would keep the graphics card from showing any pictures. */
+  private async compile(thing: Object3D) {
+    const first = new Map<string, Object3D>(), jobs: Promise<unknown>[] = []
+    thing.traverse((o) => {
+      const { material, isInstancedMesh, isSkinnedMesh } = o as InstancedMesh & { isSkinnedMesh?: boolean }
+      if (material) first.set([[material].flat().map((m) => (m as Material).uuid), isInstancedMesh, isSkinnedMesh].join(), o)
+    })
+    for (const o of first.values()) {
+      await this.calm()
+      if (this.disposed) return
+      const { children } = o
+      o.children = []
+      jobs.push(this.renderer.compileAsync(o, this.camera, this.stage.scene))
+      o.children = children
+    }
+    await Promise.all(jobs)
   }
   /** Draws every part once in a corner, as many per frame as there is time for. Parts seen before in the same dress are skipped. */
   private readonly drawn = new WeakMap<Object3D, unknown>()
@@ -1202,6 +1245,7 @@ export class Engine {
     // Not the frame in the middle: a picture that hangs every third time has a fine one, and still stutters
     const usual = this.samples.sort((a, b) => a - b)[Math.floor(n * 0.7)], { wait } = this, gpu = this.meter.take()
     this.samples = []
+    if (pace.idle(usual, gpu)) return
     if (this.slower) {
       // A screen that shows 50 pictures a second, or a busy processor, gains nothing from a blurry city
       const vain = usual > this.slower * 0.93

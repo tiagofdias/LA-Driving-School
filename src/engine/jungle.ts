@@ -1,6 +1,6 @@
 import { BufferAttribute, BufferGeometry, CylinderGeometry, DoubleSide, Group, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, Vector3, type IUniform, type Matrix4 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { instanced, photo, place, scattered, type Rand } from './build'
+import { breathe, instanced, photo, place, scattered, type Rand } from './build'
 import type { Rect } from './map'
 import { world } from './materials'
 import { lightShadow, THROUGH } from './street'
@@ -110,6 +110,7 @@ export async function createPlants(base: string, sheet: IUniform, rand: Rand, wa
   }
   const group = new Group()
   for (const [id, s] of Object.entries(shapes) as [Plant, (typeof shapes)[Plant]][]) {
+    await breathe()
     const list = wanted[id]
     if (!list.length) continue
     const sparse = lightShadow(s.leaves, s.shade || 1, false, id === 'fern' ? 40 : id === 'conifer' ? 110 : 60, id === 'fern' ? 0.6 : 0.7, s.steps * 12)
@@ -185,7 +186,7 @@ export function createGround(sheet: IUniform) {
 }
 
 /** Green mountains all around, and one of them smokes. */
-export function createHills(sheet: IUniform, rand: Rand) {
+export async function createHills(sheet: IUniform, rand: Rand) {
   const parts: BufferGeometry[] = []
   const hill = (x: number, z: number, r: number, h: number, seed: number, crater = 0) => {
     const g = new PlaneGeometry(2, 2, 46, 46).rotateX(-Math.PI / 2), p = g.getAttribute('position') as BufferAttribute
@@ -200,7 +201,8 @@ export function createHills(sheet: IUniform, rand: Rand) {
     parts.push(g)
   }
   hill(-1350, -3300, 1150, 900, 3, 0.075)
-  for (const [x, z, r, h] of [[-700, -2300, 520, 260], [-1700, -1500, 800, 420], [-900, -600, 480, 230], [-1100, 500, 620, 330], [900, 900, 700, 300], [-200, 1500, 800, 340], [700, 260, 430, 190], [1500, 100, 700, 360], [780, -420, 360, 170], [-320, -3600, 700, 300], [-2400, -400, 900, 520]]) hill(x, z, r, h, rand() * 40)
+  for (const [x, z, r, h] of [[-700, -2300, 520, 260], [-1700, -1500, 800, 420], [-900, -600, 480, 230], [-1100, 500, 620, 330], [900, 900, 700, 300], [-200, 1500, 800, 340], [700, 260, 430, 190], [1500, 100, 700, 360], [780, -420, 360, 170], [-320, -3600, 700, 300], [-2400, -400, 900, 520]]) { await breathe(); hill(x, z, r, h, rand() * 40) }
+  await breathe()
   const mesh = new Mesh(mergeGeometries(parts), world(new MeshStandardMaterial({ roughness: 0.95 }), 'jungle-hill', {
     uniforms: { tJungle: sheet }, air: 0.55,
     head: 'precision highp sampler2DArray; uniform sampler2DArray tJungle;',

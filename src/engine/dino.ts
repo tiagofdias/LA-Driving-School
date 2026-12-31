@@ -100,7 +100,7 @@ export async function createDino(base: string): Promise<Era> {
   const flock = Array.from({ length: 6 }, (_, i) => ({ who: add('ptera', 0.85 + rand() * 0.4), i }))
   const eaters = ([[-9.6, 238, 1.9, 1], [10.2, 196, -1.1, 0.9], [-30, 96, 0.6, 1.05], [-44, -52, 2.4, 0.95], [11.5, -356, -0.7, 1]] as const).map(([x, z, yaw, size]) => { const who = add('stego', size); who.place(X + x, z, yaw); return who })
   // One of the giants stands right across the way, high enough for a car
-  const giants = ([[-0.3, 66, -Math.PI / 2, 1.06], [36, 28, -1.2, 1], [44, -52, -2.2, 0.92], [58, 92, -0.4, 0.96], [31, -20, -1.7, 0.42]] as const).map(([x, z, yaw, size], i) => { const who = add('longneck', size); who.place(X + x, z, yaw); return { who, drinks: i > 0, i } })
+  const giants = ([[1.3, 66, -Math.PI / 2, 1.06], [36, 28, -1.2, 1], [44, -52, -2.2, 0.92], [58, 92, -0.4, 0.96], [31, -20, -1.7, 0.42]] as const).map(([x, z, yaw, size], i) => { const who = add('longneck', size); who.place(X + x, z, yaw); return { who, drinks: i > 0, i } })
   const herd = ([[0, 0, 1], [-8.5, -3.4, 0.95], [-9.5, 3.8, 0.45], [-17, 0.6, 1.04], [-25, -3, 0.96], [-26.5, 2.2, 0.38], [-34, 1, 1]] as const).map(([dx, dz, size]) => ({ who: add('trike', size), dx, dz, size }))
   const rex = add('rex'), mosa = add('mosa', 1.4)
 
@@ -112,7 +112,7 @@ export async function createDino(base: string): Promise<Era> {
     begin() {
       phase = 'look'; t = step = bites = bite = rest = side = thump = told = tired = 0; sideFor = 6; march = gone = false; leap = -1
       Object.assign(tale, { cap: MUD, shot: null, mirror: false, gaze: 0, hint: null, shake: 0, cries: [], say: null, push: null })
-      for (const h of herd) { h.who.place(X - 22 + h.dx, -26 + h.dz, -Math.PI / 2 + (rand() - 0.5) * 0.2); h.who.speed = 0; h.who.low = 0.9 }
+      for (const h of herd) { h.who.place(X - 17 + h.dx, -26 + h.dz, -Math.PI / 2 + (rand() - 0.5) * 0.2); h.who.speed = 0; h.who.low = 0.9 }
       rex.object.visible = mosa.object.visible = false
       rex.speed = 0
     },
@@ -138,10 +138,12 @@ export async function createDino(base: string): Promise<Era> {
     const [tx, tz] = placeFrom(car, beside ? side * 4.3 : clamp(right, -2.4, 2.4) * 0.6, beside ? 1.5 : tired > 0 ? -34 : v < 10 ? -9.2 : -15 - 3 * Math.sin(time * 0.7))
     // Its nose is six metres in front of its hips
     const dx = tx - rex.x, dz = tz - rex.z, d = Math.hypot(dx, dz), lead = ahead > (beside ? 1.5 : -8.5)
-    const heading = d > 5 ? Math.atan2(-dx, -dz) : car.yaw - clamp((beside ? side * 4.3 - right : 0) * 0.12, -0.3, 0.3)
-    const to = v > 4 && Math.abs(turnTo(car.yaw, heading)) > 1.2 ? car.yaw : heading
+    // A car that hardly moves is a meal: straight to it, and stop where the teeth reach it
+    const slow = v < 7 && !tired, gap = Math.hypot(car.x - rex.x, car.z - rex.z)
+    const heading = slow ? Math.atan2(rex.x - car.x, rex.z - car.z) : d > 5 ? Math.atan2(-dx, -dz) : car.yaw - clamp((beside ? side * 4.3 - right : 0) * 0.12, -0.3, 0.3)
+    const to = !slow && v > 4 && Math.abs(turnTo(car.yaw, heading)) > 1.2 ? car.yaw : heading
     rex.yaw += clamp(turnTo(rex.yaw, to), -2.1 * dt, 2.1 * dt)
-    const wish = clamp((lead ? v * 0.72 : v + clamp(d - 1, -3, 12) * 0.9) * (v < 2 && d < 1.5 ? 0 : 1), 0, 38)
+    const wish = slow ? clamp((gap - 6.6) * 2.2, 0, 11) : clamp((lead ? v * 0.72 : v + clamp(d - 1, -3, 12) * 0.9) * (v < 2 && d < 1.5 ? 0 : 1), 0, 38)
     rex.speed += clamp(wish - rex.speed, -16 * dt, 13 * dt)
     // Snaps when the car is in reach
     const [hx, hz] = placeFrom(rex, 0, 5.4), reach = Math.hypot(hx - car.x, hz - car.z)
@@ -163,8 +165,8 @@ export async function createDino(base: string): Promise<Era> {
     }
     const open = bite ? (bite < 0.3 ? bite / 0.3 : Math.max(0, 1 - (bite - 0.3) / 0.08)) : 0.22 + 0.12 * Math.sin(time * 9)
     rex.mouth = damp(rex.mouth, open, bite ? 30 : 8, dt)
-    rex.look = damp(rex.look, beside ? clamp(turnTo(rex.yaw, Math.atan2(-(car.x - rex.x), -(car.z - rex.z))), -0.9, 0.9) : clamp(-turnTo(rex.yaw, heading), -0.4, 0.4) * 0.5, 6, dt)
-    rex.low = damp(rex.low, bite || beside ? 0.75 : 0.25, 6, dt)
+    rex.look = damp(rex.look, beside || slow ? clamp(turnTo(rex.yaw, Math.atan2(-(car.x - rex.x), -(car.z - rex.z))), -0.9, 0.9) : clamp(-turnTo(rex.yaw, heading), -0.4, 0.4) * 0.5, 6, dt)
+    rex.low = damp(rex.low, bite || beside || slow ? 0.8 : 0.25, 6, dt)
     rex.update(dt, time)
     // Every step shakes the ground, more so nearby
     thump -= dt
@@ -219,11 +221,11 @@ export async function createDino(base: string): Promise<Era> {
       if (told < 1 && z < 172) { told = 1; cry('bellow'); tale.say = { title: 'Mind the legs', text: 'The one on the road is 90 feet long. You fit under it. Slowly.', long: 7 } }
 
       // The herd goes to the lake once somebody comes to see it
-      if (!march && z < 44) { march = true; cry('bellow'); tale.say = { title: 'Yield to the herd', text: 'Triceratops have the right of way. All of them.', long: 6 } }
+      if (!march && z < 70) { march = true; cry('bellow'); tale.say = { title: 'Yield to the herd', text: 'Triceratops have the right of way. All of them.', long: 6 } }
       for (const { who, dz, size, dx } of herd) {
         if (march) {
           const there = lake(who.x - X, who.z) < 1.12, scared = Math.hypot(who.x - car.x, who.z - car.z) < 12 && v > 7
-          const go_ = there ? 0 : (scared ? 5 : 2.3) * (0.92 + 0.02 * ((dx * 7) % 5))
+          const go_ = there ? 0 : (scared ? 5 : 2.9) * (0.92 + 0.02 * ((dx * 7) % 5))
           who.speed += clamp(go_ - who.speed, -2 * dt, 1.6 * dt)
           who.yaw += clamp(turnTo(who.yaw, Math.atan2(-(X + 60 - who.x), -(-6 + dz - who.z))), -0.5 * dt, 0.5 * dt)
           who.low = damp(who.low, there ? 0.95 : 0, 1.4, dt)
@@ -258,11 +260,11 @@ export async function createDino(base: string): Promise<Era> {
         const k = ease(t / 3.2), north = { x: car.x, z: car.z, yaw: 0 }
         const [ex, ez] = placeFrom(north, -side * (3.3 - k * 0.5), 6.4 - k * 2)
         tale.shot = { eye: [ex, 0.85 + k * 0.1, ez], look: [lerp(car.x + side * 1.5, rex.x, 0.25 + 0.5 * k), 1.5 + k * 1.9, lerp(car.z + 5, rex.z - 4, 0.25 + 0.6 * k)], fov: 56 - k * 6 }
-        if (t > FILM) { go('chase'); sideFor = 6; side = 0; rest = 1.5; tale.shot = null; tale.say = { title: 'Go!', text: 'That is a T. rex. In this mud nobody gets to 88 mph. Keep going north, to the beach.', long: 7 } }
+        if (t > FILM) { go('chase'); sideFor = 6; side = 0; rest = 1.5; tale.shot = null; tale.say = { title: 'Go!', text: 'That is a T. rex, and this mud is too deep for 88 mph. North, to the beach!', long: 7 } }
       } else {
         rex.rear = 0
         if (!gone) hunt(dt, time, car, speed)
-        if (phase === 'chase') { tale.hint = 'Do not stop. Do not look back.'; if (z < BEACH.z - 30) { go('sand'); tale.say = { title: 'Hard sand', text: 'Now you can go faster. Watch the water.', long: 5 } } }
+        if (phase === 'chase') { tale.hint = t > 7.5 ? 'Do not stop' : null; if (z < BEACH.z - 30) { go('sand'); tale.say = { title: 'Hard sand', text: 'Now you can go faster. Watch the water.', long: 5 } } }
         if (phase === 'sand') {
           tale.hint = null
           // The jump begins early enough to pass right over the car

@@ -244,7 +244,7 @@ export function plant(rand: Rand, solids: Rect[]) {
   sow(1100, 14, 85, 5, (x, z) => put('far', x, z, 0.8 + rand() * 0.5, 0.85 + rand() * 0.4))
   sow(420, 0.8, 15, 3.6, (x, z) => { const s = 0.7 + rand() * 0.6; put('treefern', x, z, s, 0.75 + rand() * 0.6); stand(x, z, 0.3) })
   sow(900, 0.6, 15, 2.4, (x, z) => put('shrub', x, z, 0.75 + rand() * 0.8))
-  sow(200, -1.2, 9, 4, (x, z) => { put('cycad', x, z, 0.75 + rand() * 0.55); stand(x, z, 0.35) })
+  sow(200, 0.4, 9, 4, (x, z) => { put('cycad', x, z, 0.75 + rand() * 0.55); stand(x, z, 0.35) })
   sow(2600, -2.4, 6, 1, (x, z) => put('fern', x, z, 0.6 + rand() * 0.8))
   // The edge of the forest along the beach
   const fringe = (n: number, near: number, far: number, put_: (x: number, z: number) => void) => { for (let i = 0; i < n; i++) { const x = BEACH.x0 - near - rand() * (far - near), z = BEACH.z - 10 - rand() * 1100; if (edge(x, z) > near - 5 && Math.abs(z - SPIT.z) > 100) put_(x, z) } }

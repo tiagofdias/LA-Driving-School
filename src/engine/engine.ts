@@ -860,6 +860,7 @@ export class Engine {
     const was = this.stage.era?.id
     if (era && !this.stage.era) this.lookToday = this.ui.look
     era?.tale?.begin()
+    if (this.told) { this.told = false; this.reel = 0; this.emit({ film: false }) }
     if (this.ui.mirror || this.ui.hint) this.emit({ mirror: false, hint: null })
     this.stage.setEra(era)
     this.setLook(!era ? this.lookToday : era.look < 0 ? this.ui.look : era.look, true)
@@ -1338,15 +1339,15 @@ export class Engine {
   }
   private told = false
   /** The mirror: a second, small picture of what is behind the car, on top of the first. Turned around, as mirrors do. */
-  private readonly backwards = new PerspectiveCamera(24, 3, 0.2, 900)
+  private readonly backwards = new PerspectiveCamera(30, 3, 0.2, 900)
   private glass() {
     const { renderer, backwards: cam } = this, { pose } = this.drive, gl = renderer.getContext(), { state } = renderer
     const { canvas } = this.options, frame = canvas.closest('.city')?.querySelector<HTMLElement>('.mirror')
     if (!frame) return
-    const { offsetWidth: w, offsetHeight: h, offsetTop: top } = frame, left = (this.width - w) / 2
+    const { left, top, width: w, height: h } = frame.getBoundingClientRect()
     const [x, z] = placeFrom(pose, 0, -2.2), [lx, lz] = placeFrom(pose, 0, -12)
     cam.position.set(x, 1.45, z)
-    cam.lookAt(lx, 1.95, lz)
+    cam.lookAt(lx, 2.9, lz)
     cam.aspect = w / h
     cam.updateProjectionMatrix()
     cam.projectionMatrix.elements[0] *= -1

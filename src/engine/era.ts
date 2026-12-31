@@ -13,6 +13,8 @@ export interface Tale {
   mirror: boolean
   /** How much further up the driver looks, 0 to 1. */
   gaze: number
+  /** How far the camera turns to the left of the car, to follow something. */
+  turn: number
   hint: string | null
   /** 0 to 1. */
   shake: number

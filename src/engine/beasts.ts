@@ -219,13 +219,13 @@ export class Beast {
     this.turn('jaw', -this.mouth * 0.4)
   }
 
-  /** How much the body curves up (positive) or down, for a jump out of the water. */
-  arch = 0
+  /** How steeply the way goes up, for each distance ahead of the middle of the body. A jumping body bends along its way through the air. */
+  way: (ahead: number) => number = () => 0
   private swim(time: number) {
-    const a = time * 5
-    this.turn('neck', this.arch * 0.3, Math.sin(a + 0.8) * 0.05 + this.look * 0.5); this.turn('head', this.arch * 0.25 + this.mouth * 0.22, Math.sin(a + 1.2) * 0.06 + this.look * 0.5)
+    const a = time * 5, mid = this.way(0), pitch = (id: string) => this.way(-this.rest[id].z * 1.12 * this.size), neck = pitch('neck'), tail = [mid, 1, 2, 3, 4, 5].map((v, i) => i ? pitch(`tail${v}`) : v)
+    this.turn('neck', neck - mid, Math.sin(a + 0.8) * 0.05 + this.look * 0.5); this.turn('head', pitch('head') - neck + this.mouth * 0.22, Math.sin(a + 1.2) * 0.06 + this.look * 0.5)
     this.turn('jaw', -this.mouth * 0.62)
-    for (let i = 1; i <= 5; i++) this.turn(`tail${i}`, -this.arch * 0.26, Math.sin(a - i * 0.75) * (0.07 + i * 0.035))
+    for (let i = 1; i <= 5; i++) this.turn(`tail${i}`, tail[i] - tail[i - 1], Math.sin(a - i * 0.75) * (0.07 + i * 0.035))
     for (const s of ['L', 'R']) { const side = Math.sign(this.rest[`fin${s}`].x); this.turn(`fin${s}`, 0.15 * Math.sin(a), 0, side * (0.15 + 0.3 * Math.sin(a * 0.8))); this.turn(`tip${s}`, 0, 0, side * 0.3 * Math.sin(a * 0.8 - 0.8)); this.turn(`back${s}`, 0, 0, side * 0.25 * Math.sin(a * 0.8 + 1)) }
   }
 }

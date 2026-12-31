@@ -20,6 +20,8 @@ const ease = (k: number) => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k) }
 const WALK = 48 / MPH, MUD = 72 / MPH, SAND = 82 / MPH
 /** Where the ground begins to tremble, where it steps out, how long that film is, and where the sea takes part. */
 const DREAD = -165, OUT = -225, FILM = 5.4, LEAP = SPIT.z + 105
+/** The mosasaur's jump: how high it gets, how long it takes from the water to the top, and from the deep to the top. */
+const HIGH = 14.5, HANG = Math.sqrt(2 * HIGH / 9.8), RISE = Math.sqrt(2 * (HIGH + 10) / 9.8)
 
 type Phase = 'look' | 'dread' | 'film' | 'chase' | 'sand' | 'free'
 let zoo: Promise<{ zoo: Zoo; sheet: Awaited<ReturnType<typeof late>> }> | undefined
@@ -106,16 +108,16 @@ export async function createDino(base: string): Promise<Era> {
   // One of the giants stands right across the way, high enough for a car
   const giants = ([[1.3, 66, -Math.PI / 2, 1.06], [36, 28, -1.2, 1], [44, -52, -2.2, 0.92], [58, 92, -0.4, 0.96], [31, -20, -1.7, 0.42]] as const).map(([x, z, yaw, size], i) => { const who = add('longneck', size); who.place(X + x, z, yaw); return { who, drinks: i > 0, i } })
   const herd = ([[0, 0, 1], [-8.5, -3.4, 0.95], [-9.5, 3.8, 0.45], [-17, 0.6, 1.04], [-25, -3, 0.96], [-26.5, 2.2, 0.38], [-34, 1, 1]] as const).map(([dx, dz, size]) => ({ who: add('trike', size), dx, dz, size }))
-  const rex = add('rex'), mosa = add('mosa', 1.4)
+  const rex = add('rex'), mosa = add('mosa', 1.9)
 
   /* ------------------------------------------------------------------ the plot */
   let phase: Phase = 'look', t = 0, step = 0, bites = 0, bite = 0, rest = 0, side = 0, sideFor = 6, march = false, leap = -1, gone = false, from = 0, thump = 0, told = 0, tired = 0, stuck = 0
   const mouthAt = new Vector3()
   const tale: Tale = {
-    cap: WALK, shot: null, mirror: false, gaze: 0, hint: null, shake: 0, cries: [], say: null, push: null,
+    cap: WALK, shot: null, mirror: false, gaze: 0, turn: 0, hint: null, shake: 0, cries: [], say: null, push: null,
     begin() {
       phase = 'look'; t = step = bites = bite = rest = side = thump = told = tired = stuck = 0; sideFor = 6; march = gone = false; leap = -1
-      Object.assign(tale, { cap: WALK, shot: null, mirror: false, gaze: 0, hint: null, shake: 0, cries: [], say: null, push: null })
+      Object.assign(tale, { cap: WALK, shot: null, mirror: false, gaze: 0, turn: 0, hint: null, shake: 0, cries: [], say: null, push: null })
       for (const h of herd) { h.who.place(X - 17 + h.dx, -26 + h.dz, -Math.PI / 2 + (rand() - 0.5) * 0.2); h.who.speed = 0; h.who.low = 0.9 }
       rex.object.visible = mosa.object.visible = false
       rex.speed = 0
@@ -272,31 +274,41 @@ export async function createDino(base: string): Promise<Era> {
         if (phase === 'chase') { stuck = v < 1.5 ? stuck + dt : 0; tale.hint = stuck > 5 ? 'Stuck? Reset puts you back on the road' : t > 7.5 ? 'Do not stop' : null; if (z < BEACH.z - 30) { go('sand'); tale.say = { title: 'Hard sand', text: 'Now you can go faster. Watch the water.', long: 5 } } }
         if (phase === 'sand') {
           tale.hint = null
-          // The jump begins early enough to pass right over the car
-          if (leap < 0 && z < LEAP) { leap = 0; from = z - Math.max(v, 14) * 1.35 - 17; mosa.object.visible = true; cry('splash'); splash(X + coast(from) + 3, from, 130, 1.2) }
+          // The jump begins early enough to see all of it, and to drive through under the tail
+          if (leap < 0 && z < LEAP) { leap = 0; from = z - Math.max(v, 14) * RISE - 48; mosa.object.visible = true; cry('splash'); splash(X + coast(from) + 3, from, 130, 1.2) }
           if (t > 40 && leap < 0) tale.hint = 'Drive along the beach'
         }
         if (phase === 'free') tale.hint = v * MPH < 80 ? '88 mph takes you home' : null
       }
-      tale.mirror = (phase === 'chase' || phase === 'sand' || phase === 'free') && !(leap >= 0 && leap < 3)
-      tale.gaze = damp(tale.gaze, leap >= 0.1 && leap < 2.3 ? 1 : 0, 3, dt)
+      tale.mirror = (phase === 'chase' || phase === 'sand' || phase === 'free') && !(leap >= 0 && leap < RISE + 2.4)
+      const jumps = leap >= 0.3 && leap < RISE + 1.7
+      tale.gaze = damp(tale.gaze, jumps ? clamp((leap - RISE + 1.3) / 1.2, 0, 1) * 0.9 : 0, 4, dt)
+      tale.turn = damp(tale.turn, jumps && leap > 0.8 ? clamp(Math.atan2(car.x - mosa.x, car.z - mosa.z) * 0.8, -0.3, 0.95) : 0, jumps ? 5 : 2.5, dt)
       tale.cap = phase === 'free' ? 99 : z < BEACH.z ? SAND : phase === 'look' || phase === 'dread' ? WALK : MUD
 
       if (leap >= 0 && leap < 9) {
-        const LONG = 2.7, x0 = coast(from) + 4, x1 = SPIT.x + SPIT.rx - 7, was = leap
+        // It follows a high arc from deep water to deep water, and each part of its body follows the part in front
+        const x0 = coast(from) + 3, x1 = SPIT.x + SPIT.rx - 6, mid = (x0 + x1) / 2, half = (x0 - x1) / 2, was = leap
         leap += dt
-        const k = leap / LONG, y = 9.8 * LONG * LONG / 2 * k * (1 - k) - 1.4, x = lerp(x0, x1, k), up = Math.atan2(9.8 * LONG * (0.5 - k), (x0 - x1) / LONG)
-        mosa.arch = lerp(0.5, -0.9, clamp(k, 0, 1)); mosa.mouth = 0.9 * ease(k / 0.3) * ease((0.85 - k) / 0.3)
-        mosa.place(X + x, from, Math.PI / 2, k < 1 ? y : -1.4 - (leap - LONG) * 5)
+        const s = leap - RISE, x = mid - half * s / HANG, height = (x: number) => HIGH * (1 - ((x - mid) / half) ** 2), slope = (x: number) => 2 * HIGH * (x - mid) / half ** 2, y = height(x)
+        mosa.way = (ahead) => { let p = x; for (let i = 0; i < 6; i++) p -= ahead / 6 / Math.hypot(1, slope(p)); return Math.atan(slope(p)) }
+        mosa.mouth = 0.9 * ease((s + 1.3) / 0.7) * ease((1.3 - s) / 0.6)
+        mosa.place(X + x, from, Math.PI / 2, y)
         mosa.update(0, time)
-        mosa.object.rotation.set(0, Math.PI / 2, 0); mosa.object.rotateX(clamp(up, -1.1, 1.1)); mosa.object.rotateZ(k * 0.6)
-        if (leap < 0.5 || (k > 0.9 && k < 1.2)) splash(X + (leap < 0.5 ? x0 : x1 + 3), from, 5, 0.8)
-        // It loses a lot of water on the way
-        if (k < 1) for (let i = 0; i < 3; i++) drops.add(X + x + (rand() - 0.5) * 6, y + (rand() - 0.5) * 1.6, from + (rand() - 0.5) * 2.4, (x1 - x0) / LONG * 0.5, rand() * 2, 0, 0.25 + rand() * 0.4, 1.2)
-        if (was / LONG < 0.35 && k >= 0.35) cry('roar')
-        if (was / LONG < 1 && k >= 1) { cry('splash'); splash(X + x1, from, 170, 1.35); tale.shake = 0.9; if (phase === 'sand') { go('free'); tale.say = { title: 'That was a mosasaur', text: 'The road is free now. 88 mph takes you home. Look up if you need another reason.', long: 8 } } }
-        if (leap > 5) { leap = 9; mosa.object.visible = false }
-        if (tale.shake < 0.25 && k < 1) tale.shake = 0.25
+        mosa.object.rotation.set(0, Math.PI / 2, 0); mosa.object.rotateX(mosa.way(0))
+        // The sea boils where the body comes out and where it goes in again, for as long as it takes
+        const body = 14.5 / (half / HANG), out = s > -HANG - body * 0.7 && s < -HANG + body, back = s > HANG - body && s < HANG + body * 0.7
+        if (out) splash(X + x0, from, 9, 1)
+        if (back) splash(X + x1, from, 11, 1.1)
+        // Water runs off its back and its tail all the way
+        if (Math.abs(s) < HANG) for (let i = 0, n = 7 + 9 * clamp(-s / HANG + 0.4, 0, 1); i < n; i++) {
+          const far = (rand() - 0.62) * 22, a = mosa.way(far / 2), px = x - far * Math.cos(a), py = y + far * Math.sin(a) - rand() * 1.3
+          if (py > 0.5) drops.add(X + px, py, from + (rand() - 0.5) * 2.6, -half / HANG * 0.55 + (rand() - 0.5) * 2, slope(px) * 5 * rand(), (rand() - 0.5) * 1.5, 0.07 + rand() ** 2 * 0.3, 1.1)
+        }
+        if (was < RISE - 0.9 && leap >= RISE - 0.9) cry('roar')
+        if (was < RISE + HANG && leap >= RISE + HANG) { cry('splash'); splash(X + x1, from, 190, 1.5); tale.shake = 0.9; if (phase === 'sand') { go('free'); tale.say = { title: 'That was a mosasaur', text: 'The road is free now. 88 mph takes you home. Look up if you need another reason.', long: 8 } } }
+        if (leap > RISE * 2) { leap = 9; mosa.object.visible = false }
+        if (tale.shake < 0.25 && s < HANG) tale.shake = 0.25
       }
     },
   }

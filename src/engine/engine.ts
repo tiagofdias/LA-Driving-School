@@ -1755,7 +1755,7 @@ export class Engine {
       // Look where the car is going, not only where it points
       const drift = clamp(this.drive.slide * 0.03, -0.35, 0.35)
       this.camYaw += turnTo(this.camYaw, pose.yaw - drift) * (1 - Math.exp(-(2.6 + Math.min(Math.abs(speed), 14) * 0.28) * dt))
-      const a = this.camYaw + o.yaw, v = Math.min(Math.abs(speed) / 38, 1), dist = (tall ? 8 : 6.1) + (this.story?.back ?? 0) + v * 1.3 - clamp(this.drive.pull * 0.05, -0.5, 0.5)
+      const a = this.camYaw + o.yaw + (this.times.era?.tale?.turn ?? 0), v = Math.min(Math.abs(speed) / 38, 1), dist = (tall ? 8 : 6.1) + (this.story?.back ?? 0) + v * 1.3 - clamp(this.drive.pull * 0.05, -0.5, 0.5)
       const high = 2.05 + (this.story?.back ?? 0) * 0.3 + o.pitch * 7, [bx, bz] = forward(a)
       let room = 1
       const lift = this.story?.y ?? 0, gaze = this.story?.gaze ?? this.times.era?.tale?.gaze ?? 0
@@ -1767,7 +1767,7 @@ export class Engine {
       this.look.set(pose.x + bx * 3.5, 1.15 - o.pitch * 1.5 + lift + gaze * 1.7, pose.z + bz * 3.5)
       fov = (tall ? 62 : 50) + v * 17 + gaze * 13
     } else {
-      const seat = view === 'inside', a = pose.yaw + o.yaw, [lx, lz] = forward(a), [up, ahead] = this.car?.spec.hood ?? [1.3, 0.25]
+      const seat = view === 'inside', a = pose.yaw + o.yaw + (this.times.era?.tale?.turn ?? 0) * 0.7, [lx, lz] = forward(a), [up, ahead] = this.car?.spec.hood ?? [1.3, 0.25]
       const [ex, ez] = placeFrom(pose, seat ? -0.4 : 0, seat ? -0.36 : ahead), y = (seat ? 0.97 : up) + (this.story?.y ?? 0)
       this.eye.set(ex, y, ez)
       this.look.set(ex + lx * 4, y - 0.18 - o.pitch * 3 + (this.story?.gaze ?? 0) * 0.9, ez + lz * 4)

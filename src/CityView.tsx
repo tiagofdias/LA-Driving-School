@@ -129,7 +129,7 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
           </section>
         )}
 
-        {ui && outside && !report && <Hud scene={scene} ui={ui} say={say} map={canMap && mode === 'drive'} onMap={() => setSheet('map')} />}
+        {ui && outside && !report && <Hud scene={scene} ui={ui} say={say} map={canMap && mode === 'drive'} onMap={() => setSheet('map')} onPlaces={() => setSheet('places')} onBook={() => book()} />}
 
         {outside && examining && (
           <div className="exam-top">

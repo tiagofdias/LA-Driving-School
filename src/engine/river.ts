@@ -410,7 +410,7 @@ export class River extends Adventure {
     this.safe = Math.max(0, this.safe - dt)
     const A = rough(r.s), current = this.phase === 'won' ? 5 : arena ? 1.2 : 7.5 + 4.5 * Math.min(1, A) + (WEIRS.some((o) => Math.abs(r.s - o.s) < 16) ? 4 : 0)
     // Rudder
-    const steer = (now.left ? 1 : 0) - (now.right ? 1 : 0), fast = Math.hypot(this.vx, this.vz)
+    const steer = -now.side, fast = Math.hypot(this.vx, this.vz)
     this.turn = near(this.turn, flying ? this.turn * 0.4 : steer * (now.brake ? 2.1 : arena ? 1.6 : 1.35), steer ? 3.4 : 5, dt)
     let yaw = p.yaw + this.turn * dt
     if (!arena) { const off = turnTo(way, yaw); yaw += (steer ? 0 : -off * Math.min(1, dt * 0.9)) - (Math.abs(off) > 1 ? (off - Math.sign(off)) * Math.min(1, dt * 6) : 0) }

@@ -37,7 +37,7 @@ export interface Host {
 }
 /** Noises that a story can make. */
 export type Cry = 'meow' | 'hiss' | 'purr' | 'chirp' | 'squeak' | 'boing' | 'beep' | 'snap' | 'growl' | 'whoosh' | 'huh' | 'hey' | 'step' | 'glass' | 'door' | 'roar' | 'bellow' | 'stomp' | 'splash' | 'screech' | 'zip'
-export interface Now { time: number; blink: number; hit: Impact | null; gas: boolean; brake: boolean; left: boolean; right: boolean; hand: boolean; /** Holds the trigger of the laser. */ fire: boolean; veil: boolean; /** Sits in the time machine. */ timed: boolean }
+export interface Now { time: number; blink: number; hit: Impact | null; gas: boolean; brake: boolean; /** From -1 on the left to 1 on the right. A key is all the way, a thumb on the stick anything between. */ side: number; /** From -1, back, to 1, ahead. On foot only. */ ahead: number; hand: boolean; /** Holds the trigger of the laser. */ fire: boolean; veil: boolean; /** Sits in the time machine. */ timed: boolean }
 export const ease = (k: number) => { k = Math.min(1, Math.max(0, k)); return k * k * (3 - 2 * k) }
 
 /** A story that takes over the car for a while. One at a time, and never during an exam or a lesson. */

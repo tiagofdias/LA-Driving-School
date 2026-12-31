@@ -312,7 +312,7 @@ export class Sunken extends Adventure {
   private sail(dt: number, now: Now, host: Host) {
     const d = host.drive, p = { ...d.pose }, live = !now.veil
     this.tank = Math.max(0, this.tank - dt / BATTERY)
-    const steer = live ? (now.left ? 1 : 0) - (now.right ? 1 : 0) : 0, rise = live ? (now.hand ? 1 : 0) - (now.brake ? 1 : 0) : 0
+    const steer = live ? -now.side : 0, rise = live ? (now.hand ? 1 : 0) - (now.brake ? 1 : 0) : 0
     this.speed += ((now.gas && live ? 13.5 : 1.2) - this.speed) * (1 - Math.exp(-dt * (now.gas ? 0.9 : 0.6)))
     this.turning += (steer * 1.05 - this.turning) * (1 - Math.exp(-dt * 3))
     this.lift += (rise * 5 - this.lift) * (1 - Math.exp(-dt * 2.2))
@@ -390,7 +390,7 @@ export class Sunken extends Adventure {
     this.y = 0.35
     host.drive.speed = 0
     this.tank = Math.max(0, this.tank - dt / AIR)
-    const steer = live ? (now.left ? 1 : 0) - (now.right ? 1 : 0) : 0, rise = live ? (now.hand && !at ? 1 : 0) - (now.brake ? 1 : 0) : 0
+    const steer = live ? -now.side : 0, rise = live ? (now.hand && !at ? 1 : 0) - (now.brake ? 1 : 0) : 0
     me.v += ((now.gas && live ? (at ? 1.4 : 5.2) : 0.35) - me.v) * (1 - Math.exp(-dt * 1.8))
     me.up += (rise * 3 - me.up) * (1 - Math.exp(-dt * 2.6))
     me.w += (steer * 1.75 - me.w) * (1 - Math.exp(-dt * 4))

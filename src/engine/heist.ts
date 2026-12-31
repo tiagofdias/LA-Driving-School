@@ -510,10 +510,10 @@ export class Heist extends Adventure {
     const hero = this.hero!, floor = this.room!.floor
     if (now.hand && !this.pressed) this.down = !this.down
     this.pressed = now.hand
-    if (now.fire && (now.gas || now.left || now.right || now.brake)) this.down = false
+    if (now.fire && (now.ahead || now.side)) this.down = false
     this.low += ((this.down ? 1 : 0) - this.low) * Math.min(1, dt * 9)
-    const f = (now.gas ? 1 : 0) - (now.brake ? 1 : 0), s = (now.right ? 1 : 0) - (now.left ? 1 : 0), l = Math.hypot(f, s), a = this.cam + this.peek.yaw
-    const want = l ? (now.fire ? RUN : this.down ? SNEAK : WALK) : 0
+    const f = now.ahead, s = now.side, l = Math.hypot(f, s), a = this.cam + this.peek.yaw
+    const want = l ? (now.fire ? RUN : (this.down ? SNEAK : WALK) * Math.min(1, 0.35 + l * 0.75)) : 0
     this.v += clamp(want - this.v, -14 * dt, 9 * dt)
     if (l) {
       const dx = (-Math.sin(a) * f + Math.cos(a) * s) / l, dz = (-Math.cos(a) * f - Math.sin(a) * s) / l, to = Math.atan2(-dx, -dz), diff = turnTo(hero.yaw, to)

@@ -37,7 +37,7 @@ The menu jumps straight to any of these. "Read it as a page" shows the same cont
 
 Phones get pedals, steering and turn signals as buttons.
 
-The booking form has no backend. It produces the card and a calendar file, and asks the visitor to call.
+The booking form sends requests to a Google Sheet and emails the school, once the script in [`booking`](booking/README.md) is set up. Until then it only makes the card and a calendar file, and asks the visitor to call.
 
 ## Run it
 

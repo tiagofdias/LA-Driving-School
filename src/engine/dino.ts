@@ -17,7 +17,7 @@ const { clamp, damp, lerp } = MathUtils
 const turnTo = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a))
 const ease = (k: number) => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k) }
 /** Mud keeps a car below the speed of the time machine. The sand of the beach is hard. */
-const MUD = 72 / MPH, SAND = 82 / MPH
+const WALK = 48 / MPH, MUD = 72 / MPH, SAND = 82 / MPH
 /** Where the ground begins to tremble, where it steps out, how long that film is, and where the sea takes part. */
 const DREAD = -165, OUT = -225, FILM = 5.4, LEAP = SPIT.z + 105
 
@@ -73,13 +73,17 @@ export async function createDino(base: string): Promise<Era> {
   /* ------------------------------------------------------ rocks and trees */
   const furniture = new Props([]), want = (id: PropName, x: number, y: number, z: number, size: number, yaw = rand() * 6.28) => furniture.set(id, place(X + x, y, z, yaw, size))
   const rock = (x: number, z: number, big: number, hard = true) => { const id = (['mossy', 'slab', 'crag'] as const)[Math.floor(rand() * 3)]; want(id, x, -0.12 * big, z, big); if (hard) block(x, z, 1.7 * big, 1.7 * big) }
-  for (let i = 0, k = 0; i < 90 && k < 2000; k++) { const x = -90 + rand() * 150, z = 440 - rand() * 2300, d = edge(x, z); if (d < -1 || d > 9) continue; rock(x, z, 0.7 + rand() * 1.5); i++ }
+  for (let i = 0, k = 0; i < 90 && k < 2000; k++) { const x = -90 + rand() * 150, z = 440 - rand() * 2300, big = 0.7 + rand() * 1.5, d = edge(x, z); if (d < 1.5 + 0.85 * big || d > 10) continue; rock(x, z, big); i++ }
   for (let i = 0; i < 26; i++) { const a = i * 0.27 + rand() * 0.2, x = LAKE.x + Math.cos(a) * LAKE.rx * 1.05, z = LAKE.z + Math.sin(a) * LAKE.rz * 1.05; if (lake(x, z) > 0.97) rock(x, z, 0.5 + rand() * 0.8, false) }
   for (const [x, z, s] of [[-52, 70, 1.6], [-60, -66, 2], [-38, -96, 1.3], [-33, 118, 1.4], [30, -112, 1.5], [-57, 21, 1.1]]) rock(x, z, s)
   // Fallen trees reach into the way, so that it takes some steering
-  for (const [x, z, yaw] of [[-12.5, 318, 0.25], [13, 262, -0.3], [12.6, -420, 0.35], [-12.4, -505, -0.32], [12.8, -590, 0.28], [-12.6, -668, -0.3], [12.4, -752, 0.34], [-12.8, -842, -0.25]]) {
+  // Their tips point away from who comes along, so that nobody gets caught behind one.
+  const logs = new Map<Rect, P2[]>()
+  for (const [x, z, yaw] of [[-12.5, 318, 0.5], [13, 262, -0.55], [12.8, -420, -0.5], [-12.6, -505, 0.55], [13, -590, -0.5], [-12.8, -668, 0.5], [12.8, -752, -0.55], [-13, -842, 0.5]]) {
     want('trunk', x, 0.05, z, 1, yaw)
-    for (let i = -2; i <= 2; i++) { const [px, pz] = placeFrom({ x, z, yaw: yaw }, i * 1.8, 0); block(px, pz, 1.5, 1.3) }
+    const box = corners({ x, z, yaw }, 4.7, 0.6, 0.6), xs = box.map((p) => p[0]), zs = box.map((p) => p[1])
+    solids.push({ x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) })
+    logs.set(solids[solids.length - 1], box.map(([a, b]) => [X + a, b]))
   }
   for (let z = BEACH.z - 30; z > BEACH.end; z -= 26) { const x = BEACH.x0 - 1 - rand() * 4; if (Math.abs(z - SPIT.z) > 100 && rand() < 0.5) rock(x, z, 0.6 + rand() * 1.1, false); if (rand() < 0.3) want('rubble', coast(z) - 9 - rand() * 4, -0.15, z, 0.7 + rand() * 0.5) }
 
@@ -105,13 +109,13 @@ export async function createDino(base: string): Promise<Era> {
   const rex = add('rex'), mosa = add('mosa', 1.4)
 
   /* ------------------------------------------------------------------ the plot */
-  let phase: Phase = 'look', t = 0, step = 0, bites = 0, bite = 0, rest = 0, side = 0, sideFor = 6, march = false, leap = -1, gone = false, from = 0, thump = 0, told = 0, tired = 0
+  let phase: Phase = 'look', t = 0, step = 0, bites = 0, bite = 0, rest = 0, side = 0, sideFor = 6, march = false, leap = -1, gone = false, from = 0, thump = 0, told = 0, tired = 0, stuck = 0
   const mouthAt = new Vector3()
   const tale: Tale = {
-    cap: MUD, shot: null, mirror: false, gaze: 0, hint: null, shake: 0, cries: [], say: null, push: null,
+    cap: WALK, shot: null, mirror: false, gaze: 0, hint: null, shake: 0, cries: [], say: null, push: null,
     begin() {
-      phase = 'look'; t = step = bites = bite = rest = side = thump = told = tired = 0; sideFor = 6; march = gone = false; leap = -1
-      Object.assign(tale, { cap: MUD, shot: null, mirror: false, gaze: 0, hint: null, shake: 0, cries: [], say: null, push: null })
+      phase = 'look'; t = step = bites = bite = rest = side = thump = told = tired = stuck = 0; sideFor = 6; march = gone = false; leap = -1
+      Object.assign(tale, { cap: WALK, shot: null, mirror: false, gaze: 0, hint: null, shake: 0, cries: [], say: null, push: null })
       for (const h of herd) { h.who.place(X - 17 + h.dx, -26 + h.dz, -Math.PI / 2 + (rand() - 0.5) * 0.2); h.who.speed = 0; h.who.low = 0.9 }
       rex.object.visible = mosa.object.visible = false
       rex.speed = 0
@@ -121,7 +125,7 @@ export async function createDino(base: string): Promise<Era> {
   const go = (p: Phase) => { phase = p; t = 0; step = 0 }
   tale.begin()
 
-  const boxes = solids.map((s): P2[] => [[X + s.x0, s.z0], [X + s.x1, s.z0], [X + s.x1, s.z1], [X + s.x0, s.z1]]), close: P2[][] = []
+  const boxes = solids.map((s): P2[] => logs.get(s) ?? [[X + s.x0, s.z0], [X + s.x1, s.z0], [X + s.x1, s.z1], [X + s.x0, s.z1]]), close: P2[][] = []
   for (const s of solids) { s.x0 += X; s.x1 += X }
   const body: Pose = { x: 0, z: 0, yaw: 0 }
   const seen = (b: Beast, eye: Vector3, far: number) => { const d = Math.hypot(b.x - eye.x, b.z - eye.z); b.object.visible = d < far; b.far(d); return b.object.visible }
@@ -218,10 +222,11 @@ export async function createDino(base: string): Promise<Era> {
         who.update(dt, time)
         if (Math.hypot(who.x - car.x, who.z - car.z) < 26) for (const f of ['handL', 'handR', 'footL', 'footR']) { const b = who.bones[f]; if (!b) continue; b.getWorldPosition(mouthAt); const r = 0.62 * who.size; close.push([[mouthAt.x - r, mouthAt.z - r], [mouthAt.x + r, mouthAt.z - r], [mouthAt.x + r, mouthAt.z + r], [mouthAt.x - r, mouthAt.z + r]]) }
       }
-      if (told < 1 && z < 172) { told = 1; cry('bellow'); tale.say = { title: 'Mind the legs', text: 'The one on the road is 90 feet long. You fit under it. Slowly.', long: 7 } }
+      if (told < 1 && z < 185) { told = 1; cry('bellow'); tale.say = { title: 'Mind the legs', text: 'The one on the road is 90 feet long. You fit under it. Slowly.', long: 7 } }
 
       // The herd goes to the lake once somebody comes to see it
-      if (!march && z < 70) { march = true; cry('bellow'); tale.say = { title: 'Yield to the herd', text: 'Triceratops have the right of way. All of them.', long: 6 } }
+      if (!march && z < 135) march = true
+      if (told < 2 && z < 52) { told = 2; cry('bellow'); tale.say = { title: 'Yield to the herd', text: 'Triceratops have the right of way. All of them.', long: 6 } }
       for (const { who, dz, size, dx } of herd) {
         if (march) {
           const there = lake(who.x - X, who.z) < 1.12, scared = Math.hypot(who.x - car.x, who.z - car.z) < 12 && v > 7
@@ -264,7 +269,7 @@ export async function createDino(base: string): Promise<Era> {
       } else {
         rex.rear = 0
         if (!gone) hunt(dt, time, car, speed)
-        if (phase === 'chase') { tale.hint = t > 7.5 ? 'Do not stop' : null; if (z < BEACH.z - 30) { go('sand'); tale.say = { title: 'Hard sand', text: 'Now you can go faster. Watch the water.', long: 5 } } }
+        if (phase === 'chase') { stuck = v < 1.5 ? stuck + dt : 0; tale.hint = stuck > 5 ? 'Stuck? Reset puts you back on the road' : t > 7.5 ? 'Do not stop' : null; if (z < BEACH.z - 30) { go('sand'); tale.say = { title: 'Hard sand', text: 'Now you can go faster. Watch the water.', long: 5 } } }
         if (phase === 'sand') {
           tale.hint = null
           // The jump begins early enough to pass right over the car
@@ -275,7 +280,7 @@ export async function createDino(base: string): Promise<Era> {
       }
       tale.mirror = (phase === 'chase' || phase === 'sand' || phase === 'free') && !(leap >= 0 && leap < 3)
       tale.gaze = damp(tale.gaze, leap >= 0.1 && leap < 2.3 ? 1 : 0, 3, dt)
-      tale.cap = phase === 'free' ? 99 : z < BEACH.z ? SAND : MUD
+      tale.cap = phase === 'free' ? 99 : z < BEACH.z ? SAND : phase === 'look' || phase === 'dread' ? WALK : MUD
 
       if (leap >= 0 && leap < 9) {
         const LONG = 2.7, x0 = coast(from) + 4, x1 = SPIT.x + SPIT.rx - 7, was = leap

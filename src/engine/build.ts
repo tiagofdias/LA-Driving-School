@@ -5,6 +5,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { KERB } from './ground'
 import { built, builtMany, world } from './materials'
+import { picture } from './pictures'
 
 /** Small seeded generator, so the city looks the same on every visit. */
 export function seeded(seed: number) {
@@ -85,10 +86,16 @@ export class Chunks {
 
 /** A picture that is opened away from the game, so that it costs nothing until it goes to the graphics card. */
 export async function photo(name: string) {
-  const file = new Blob([await (await fetch(`${import.meta.env.BASE_URL}textures/${name}.webp`)).arrayBuffer()], { type: 'image/webp' })
-  const t = new Texture(await createImageBitmap(file, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }))
+  const t = new Texture(await picture(await (await fetch(`${import.meta.env.BASE_URL}textures/${name}.webp`)).arrayBuffer(), 'image/webp', true))
   t.flipY = false
   t.needsUpdate = true
+  return t
+}
+/** A photo of something painted: see scripts/build-paint.mjs. */
+export async function painting(name: string) {
+  const t = await photo(name)
+  t.colorSpace = SRGBColorSpace
+  t.anisotropy = 8
   return t
 }
 

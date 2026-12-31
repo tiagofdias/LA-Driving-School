@@ -484,20 +484,20 @@ export class Engine {
     for (const t of textures) {
       if (this.disposed) return
       await pause()
-      if (t.version && !this.renderer.properties.has(t) && t.image instanceof ImageBitmap && t.image.width * t.image.height > 3e6) await this.strips(t, t.image, pause)
+      if (t.version && !this.renderer.properties.has(t) && (t.image instanceof ImageBitmap || t.image instanceof HTMLCanvasElement) && t.image.width * t.image.height > 9e5) await this.strips(t, t.image, pause)
       else this.renderer.initTexture(t)
     }
   }
   /** A large picture goes over in strips, one per frame. */
-  private async strips(t: Texture, image: ImageBitmap, pause: () => Promise<unknown>) {
-    const { renderer } = this, { state } = renderer, gl = renderer.getContext() as WebGL2RenderingContext, { width, height } = image, rows = Math.max(256, Math.round(1.6e6 / width))
+  private async strips(t: Texture, image: ImageBitmap | HTMLCanvasElement, pause: () => Promise<unknown>) {
+    const { renderer } = this, { state } = renderer, gl = renderer.getContext() as WebGL2RenderingContext, { width, height } = image, rows = Math.max(64, Math.round(8e5 / width)), over = t.flipY && !(image instanceof ImageBitmap)
     // Only the room for it, without the picture
     t.source.dataReady = false
     renderer.initTexture(t)
     t.source.dataReady = true
     const { __webglTexture: to } = renderer.properties.get(t) as { __webglTexture: WebGLTexture }
     for (let y = 0; y < height; y += rows) {
-      const strip = await createImageBitmap(image, 0, y, width, Math.min(rows, height - y), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+      const high = Math.min(rows, height - y), strip = await createImageBitmap(image, 0, over ? height - y - high : y, width, high, { imageOrientation: over ? 'flipY' : 'from-image', premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
       if (y) await pause()
       if (this.disposed) return
       state.bindTexture(gl.TEXTURE_2D, to)
@@ -1229,8 +1229,10 @@ export class Engine {
       // Only the graphics card can tell what a picture costs it, whatever else is going on
       this.samples.push(ms)
       if (this.samples.length < 90) return
-      const gpu = this.meter.take(12)
+      const { pace } = this, now = performance.now(), late = this.samples.filter((t) => t > pace.due * 1.5).length / 90, gpu = this.meter.take(12)
       this.samples = []
+      // A faster pace may be tried all the same, and goes again if it was too much
+      if (late < 0.05 ? pace.hurry(now, gpu) : late > 0.3 && pace.trying && pace.ease(now)) return this.forget()
       if (gpu !== null && gpu > Math.max(this.pace.due, 14)) this.fit(gpu, Math.max(this.pace.due, 14))
       return
     }

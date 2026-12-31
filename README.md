@@ -98,6 +98,7 @@ The scripts that made the files are in `scripts`, and each one explains how to r
 | Trees | `build-trees.mjs` | [EZ-Tree](https://github.com/dgreenheck/ez-tree), MIT |
 | Facades | `build-facades.py` | Modelled and baked in Blender by the script, with wall materials and tower photos from [ambientCG](https://ambientcg.com) and photos of real rooms behind the glass from [Poly Haven](https://polyhaven.com/hdris), CC0 |
 | Shop signs, faded wall paint | `build-signs.mjs` | Lettered by the script with fonts from [Fontsource](https://fontsource.org), OFL |
+| Neon of 2085, old west boards, river murals | `build-paint.mjs` | Lettered by the script with Overpass and Rye from [Fontsource](https://fontsource.org), OFL |
 | Billboard photos | `build-road.py` | Panoramas from [Poly Haven](https://polyhaven.com/hdris), CC0 |
 | Cornices and other relief | `build-relief.mjs` | Cut from the same facades |
 | The buildings of the city and the skyline | `build-downtown.py` | [Downtown Los Angeles](https://sketchfab.com/3d-models/downtown-los-angeles-4b1be5196c0d44e39cf86aebcaf099d8) by ztrztr, CC BY 4.0. Moved onto our streets by the script. Windows, shops and moldings are ours |

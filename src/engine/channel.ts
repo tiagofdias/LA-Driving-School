@@ -2,7 +2,7 @@ import { BoxGeometry, BufferAttribute, BufferGeometry, CircleGeometry, CylinderG
 import { ease } from './adventure'
 import type { Assets } from './assets'
 import { Backdrop } from './backdrop'
-import { breathe, Builder, canvas, fitText, pick, place, printed, seeded } from './build'
+import { breathe, Builder, canvas, fitText, painting, pick, place, printed, seeded } from './build'
 import { facadeMaterial, T, Walls } from './buildings'
 import type { Era } from './era'
 import { block } from './landmarks'
@@ -350,12 +350,13 @@ async function murals(g: Group) {
     m.receiveShadow = true
     g.add(m)
   }
-  const words = (w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) => painted(canvas(w, h, (c) => { c.textAlign = 'center'; draw(c) }))
-  lay(new Mesh(new PlaneGeometry(46, 11.5), words(2048, 512, (c) => { c.lineJoin = 'round'; c.lineWidth = 34; c.strokeStyle = '#13265c'; c.font = '900 400px "Overpass Variable", sans-serif'; c.strokeText('LA RIVER', 1024, 400, 1900); const f = c.createLinearGradient(0, 60, 0, 440); f.addColorStop(0, '#ffcf3f'); f.addColorStop(0.55, '#ff7a3c'); f.addColorStop(1, '#d63b6b'); c.fillStyle = f; c.fillText('LA RIVER', 1024, 400, 1900) })), 190, 1, 0.52)
+  // Painted by scripts/build-paint.mjs
+  const words = async (name: string) => painted(await painting(name))
+  lay(new Mesh(new PlaneGeometry(46, 11.5), await words('river-name')), 190, 1, 0.52)
   await breathe()
-  lay(new Mesh(new PlaneGeometry(26, 8), words(1300, 400, (c) => { c.fillStyle = '#f1ede2'; fitText(c, 'WATER MAY RISE', 650, 170, 1240, 170, 900); fitText(c, 'WITHOUT WARNING', 650, 330, 1240, 150, 900) })), 66, -1, 0.5)
+  lay(new Mesh(new PlaneGeometry(26, 8), await words('river-rise')), 66, -1, 0.5)
   await breathe()
-  lay(new Mesh(new PlaneGeometry(20, 6), words(1000, 300, (c) => { c.fillStyle = '#f1ede2'; fitText(c, 'TOLD YOU', 500, 215, 900, 230, 900) })), 560, -1, 0.72)
+  lay(new Mesh(new PlaneGeometry(20, 6), await words('river-told')), 560, -1, 0.72)
   await breathe()
   const cat = (fur: string, eye: string, kind: number) => printed(canvas(512, 512, (c) => {
     c.fillStyle = '#77736b'; c.fillRect(0, 0, 512, 512); c.fillStyle = '#8d8980'; c.beginPath(); c.arc(256, 256, 246, 0, 7); c.fill(); c.strokeStyle = '#5a564f'; c.lineWidth = 14; c.beginPath(); c.arc(256, 256, 236, 0, 7); c.stroke()

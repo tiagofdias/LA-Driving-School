@@ -4,13 +4,14 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { loadFacades, type Facades } from './buildings'
 import { loadDowntown, type House } from './downtown'
 import { FIRST_CAST } from './first'
+import { picturesOf } from './pictures'
 import { shared, tiled } from './shared'
 import type { TreeModel } from './street'
 
 // Unpacking models happens on other processor cores
 // eslint-disable-next-line react-hooks/rules-of-hooks -- not a hook, only named like one
 MeshoptDecoder.useWorkers(2)
-export const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+export const gltf = picturesOf(new GLTFLoader().setMeshoptDecoder(MeshoptDecoder))
 
 export interface TrafficModel { name: string; geometry: BufferGeometry; /** The same car with few triangles. */ far: BufferGeometry; map: Texture | null }
 export interface Assets {

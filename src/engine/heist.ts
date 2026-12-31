@@ -464,7 +464,7 @@ export class Heist extends Adventure {
   }
   private dismiss() { for (const g of this.guards.splice(0)) { this.spare.push(g); for (const o of [g.who.object, g.torch, g.cone, g.ring]) o.visible = false } }
   /** Moves the beams, and says whether one of them touches the thief. */
-  private sweep(time: number) { const p = this.hero!; return this.beams?.sweep(time, p.x - X, p.z, 1.76 - this.low * 0.6) ?? false }
+  private sweep(time: number) { const p = this.hero!; return this.beams?.sweep(time, p.x - X, p.z, 1.8 - this.low * 0.42) ?? false }
   /** The statue on her feet, looking to the west. */
   private upright(x: number, y: number, z: number) {
     this.set.add(this.statue)
@@ -735,7 +735,7 @@ export class Heist extends Adventure {
       for (const at of [[-1.9, 4.4], [0.5, 8.1]] as P2[]) this.place({ way: [at] }, 'hunt').late = 0.3
       this.cam = 0.5
       host.film(false)
-      host.hint('Run with Shift, to the stairs on the left')
+      host.hint('Run to the stairs on the left')
       this.cry = 'hey'
     }
   }

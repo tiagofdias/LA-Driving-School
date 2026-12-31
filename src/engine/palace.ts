@@ -31,12 +31,12 @@ export const PLANS: Plan[] = [
   { id: 'billiards_room', enter: { x: 0, z: 3.3, yaw: 0 }, exit: { x: -0.75, z: -3.45, r: 0.55 }, guards: [{ way: [[-1.2, 1.2], [-1.2, -2.4], [1.25, -2.4], [1.25, 1.2]], wait: 1 }, { way: [[1.25, -2.4], [1.25, 1.2], [-1.2, 1.2], [-1.2, -2.4]], wait: 1 }], beams: [], hint: 'Two of them now. Stay low, with the billiard table between you' },
   {
     id: 'great_drawing_room', enter: { x: -1.4, z: 4.75, yaw: 0 }, exit: { x: -1.45, z: -4.65, r: 0.6 }, guards: [],
-    beams: [across(2.7, -2.45, 1.75, 1.2), post(-1.5, 1.3, 4.95, [0, 1.1, 0.95, 0]), post(0.7, 1.3, 4.98, [0, 1.1, 0.95, 0.5]), across(-0.5, -2.45, 3.1, 1.22), post(-1.9, -2.4, 4.92, [0, 0.75, 1.15, 0]), post(-0.3, -2.4, 4.95, [0, 0.75, 1.15, 0]), across(-3.5, -2.2, 0.35, 1.2)],
+    beams: [across(2.7, -2.45, 1.75, 1.5), post(-1.5, 1.3, 4.95, [0, 1.1, 0.95, 0]), post(0.7, 1.3, 4.98, [0, 1.1, 0.95, 0.5]), across(-0.5, -2.45, 3.1, 1.5), post(-1.9, -2.4, 4.92, [0, 0.75, 1.15, 0]), post(-0.3, -2.4, 4.95, [0, 0.75, 1.15, 0]), across(-3.5, -2.2, 0.35, 1.5)],
     hint: 'Do not touch the beams. Crouch under the flat ones, and time the others',
   },
   {
     id: 'picture_gallery', enter: { x: 0.5, z: 8.1, yaw: 0 }, exit: { x: 2.1, z: -1.4, r: 0.45 }, guards: [{ way: [[-2, 4.6], [-2, -5.2], [1.9, -5.2], [1.9, 5]], wait: 1.2 }],
-    beams: [across(1.4, 0.95, 3.45, 1.2), post(1.9, 0.35, 4.4, [0, 1, 0.95, 0]), post(1.9, -3.2, 4.4, [0, 1, 0.95, 0.5]), across(-4.1, 0.75, 3.2, 1.2)],
+    beams: [across(1.4, 0.95, 3.45, 1.5), post(1.9, 0.35, 4.4, [0, 1, 0.95, 0]), post(1.9, -3.2, 4.4, [0, 1, 0.95, 0.5]), across(-4.1, 0.75, 3.2, 1.5)],
     hint: 'There she is: the white dancer, on the right',
   },
   { id: 'dining_room', enter: { x: -1.75, z: 3.9, yaw: 0 }, exit: { x: -1.8, z: -3.55, r: 0.6 }, guards: [{ way: [[1.9, -3.2]], wait: 0.5 }, { way: [[-1.7, 4]], wait: 1.7 }], beams: [], hint: 'Run! Around the table, to the door on the other side' },

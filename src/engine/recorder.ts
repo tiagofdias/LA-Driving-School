@@ -10,6 +10,7 @@ interface Inside {
   meter: { take(least?: number): number | null }
   pace: { refresh: number; every: number }
   level: number
+  density(level: number): number
   busy: number
   story: object | null
   drive: { pose: { x: number; z: number }; speed: number }
@@ -82,7 +83,7 @@ export function record(engine: Engine) {
     return [
       `LA Driving School, ${since()} s, ${all.length} pictures`,
       `${card ? gl.getParameter(card.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)} | ${navigator.userAgent.replace(/^Mozilla\S+ /, '')} | ${navigator.hardwareConcurrency} cores | page ${innerWidth}x${innerHeight} at ${round(devicePixelRatio, 2)} | picture ${e.renderer.domElement.width}x${e.renderer.domElement.height}`,
-      `screen ${round(1000 / e.pace.refresh, 0)} Hz, every ${e.pace.every} | sharpness ${e.level} | graphics ${gpu === null ? 'unknown' : round(gpu)} ms`,
+      `screen ${round(1000 / e.pace.refresh, 0)} Hz, every ${e.pace.every} | sharpness ${e.level}, ${round(e.density(e.level), 2)} pixels per point | graphics ${gpu === null ? 'unknown' : round(gpu)} ms`,
       `ms between pictures: half ${at(0.5)}, 90% ${at(0.9)}, 99% ${at(0.99)}, 99.9% ${at(0.999)}, longest ${at(1 - 1e-9)}`,
       `lag felt at: ${places.join(', ') || 'never'}`, '', 'Slow pictures (gap, work, step, render, new programs/textures/shapes)',
       ...slow.filter((s) => worst.has(s) || felt(s.t)).map((s) => `${s.t} ${s.gap} ${s.work} ${s.step} ${s.render} ${s.made} ${s.where} | ${s.sent}`),

@@ -34,6 +34,7 @@ import { Times, type Where } from './times'
 import { breathe, nextFrame } from './build'
 import { Meter } from './meter'
 import { Pace } from './pace'
+import { Upscale } from './upscale'
 import { River } from './river'
 import { Small } from './small'
 import { Heist } from './heist'
@@ -141,8 +142,10 @@ const EYE = 1.64
 const SHARP = [1.4, 1.2, 1, 0.85, 0.72, 0.6, 0.5], USUAL = 2, NO_SHADOWS = SHARP.length - 1
 /** The most pixels drawn per frame, about 1440p, and the most per point of the page. */
 const PIXELS = 3_700_000, DENSE = 1.6
+/** Pixels per point of the page on the canvas of a phone. The city is drawn with fewer and then stretched, see upscale.ts. */
+const FINE = 2.25
 /** Where the last visit left the sharpness, so that nobody starts with a slow picture again. */
-const KEPT = 'la-sharpness-3'
+const KEPT = 'la-sharpness-3', KEPT_TOUCH = 'la-sharpness-touch-1'
 /** Milliseconds per frame that may go into preparing what comes next. */
 const SPARE = 4
 const { damp, clamp, lerp } = MathUtils
@@ -257,6 +260,10 @@ export class Engine {
   private blend = 1
   private readonly offset = { x: 0, y: 0 }
 
+  /** Phones and tablets. Their graphics chips slow down whenever they have little to do, so only a try shows what they can do. */
+  private readonly touch = window.matchMedia('(pointer: coarse)').matches
+  private readonly kept = this.touch ? KEPT_TOUCH : KEPT
+  private readonly upscale: Upscale | null
   private level = USUAL
   private readonly locked?: number
   private samples: number[] = []
@@ -278,10 +285,13 @@ export class Engine {
     const query = new URLSearchParams(location.search), wanted = query.get('quality')
     if (wanted !== null) this.level = this.locked = clamp((Number(wanted) || 0) + USUAL, 0, SHARP.length - 1)
     else {
-      if (window.matchMedia('(pointer: coarse)').matches) this.level = USUAL + 1
+      if (this.touch) this.level = USUAL + 1
       // Private windows may refuse
-      try { this.level = clamp(Number(localStorage.getItem(KEPT) ?? this.level) || 0, 0, SHARP.length - 1) } catch { /* starts as usual */ }
+      try { this.level = clamp(Number(localStorage.getItem(this.kept) ?? this.level) || 0, 0, SHARP.length - 1) } catch { /* starts as usual */ }
+      // One bad day, a hot phone or a low battery, does not count for the next visit
+      if (this.touch) this.level = Math.min(this.level, USUAL + 2)
     }
+    this.upscale = this.touch ? new Upscale(this.renderer) : null
     this.renderer.setOpaqueSort(this.nearFirst)
     // Asking whether a shader was built right makes the processor wait for the graphics card
     this.renderer.debug.checkShaderErrors = query.get('debug') === 'check'
@@ -1207,13 +1217,19 @@ export class Engine {
     this.applyLevel()
   }
   private applyLevel() {
-    this.renderer.setPixelRatio(this.density(this.level))
-    this.renderer.setSize(this.width, this.height, false)
+    // The canvas of a phone keeps its size, so its sharpness can change while somebody drives
+    const ratio = this.upscale ? this.fine : this.density(this.level), { renderer } = this, { width, height } = renderer.domElement
+    if (renderer.getPixelRatio() !== ratio || width !== Math.floor(this.width * ratio) || height !== Math.floor(this.height * ratio)) {
+      renderer.setPixelRatio(ratio)
+      renderer.setSize(this.width, this.height, false)
+    }
     this.stage?.setShadows(this.level < NO_SHADOWS, this.ready)
   }
+  private get fine() { return Math.min(window.devicePixelRatio, FINE, Math.sqrt(PIXELS / (this.width * this.height))) }
   /** Pixels drawn per point of the page. Very large windows get a cap on the number of pixels, not only on their density. */
   private density(level: number) {
     const most = Math.sqrt(PIXELS / (this.width * this.height)), usual = Math.min(window.devicePixelRatio, DENSE, most)
+    if (this.upscale) return Math.min(usual * SHARP[level], this.fine)
     return Math.min(usual * SHARP[level], Math.max(usual, Math.min(most, DENSE)))
   }
   /** The frame time that made the picture less sharp, until it is clear whether that helped. */
@@ -1224,7 +1240,7 @@ export class Engine {
   private smooth = 0
   /** Milliseconds that the samples took so far. */
   private took = 0
-  private readonly wait = { less: 900, more: 1500 }
+  private readonly wait = { less: 900, more: this.touch ? 240 : 1500 }
   /** Watches real frame times and gives up sharpness, never smoothness. */
   private loaded = false
   private watch(ms: number) {
@@ -1269,7 +1285,12 @@ export class Engine {
       if (pace.ease(now)) return this.forget()
     }
     if (late < 0.03 && pace.hurry(now, gpu)) return this.forget()
-    if (gpu !== null) {
+    // A phone that has to wait for its processor gains nothing from a blurry city
+    if (this.touch && gpu !== null && usual > 19.5) {
+      if (gpu < 12.5) return
+      if (this.smooth >= 0) { this.smooth = 0; return this.fit(gpu, 12.5) }
+    }
+    if (gpu !== null && !this.touch) {
       // The graphics card says how long it really needs, so nothing has to be tried out
       if ((usual > 19.5 || late > 0.15) && gpu > 12.5) this.fit(gpu, 12.5)
       // More than the screen can show only comes from time that is really left over. A new picture size takes a moment, so nobody may be driving
@@ -1286,7 +1307,7 @@ export class Engine {
       this.sharpen(this.level + (usual > 32 ? 2 : 1))
     } else {
       this.smooth = Math.max(0, this.smooth) + 40
-      if (this.level > USUAL && this.smooth > wait.more) { this.sharpen(this.level - 1); this.smooth = -1 }
+      if (this.level > (this.touch ? 0 : USUAL) && this.density(this.level - 1) > this.density(this.level) && this.smooth > wait.more) { this.sharpen(this.level - 1); this.smooth = -1 }
     }
   }
   /** What a picture would cost the graphics card with another sharpness. */
@@ -1301,7 +1322,7 @@ export class Engine {
   private forget() { this.samples = []; this.took = 0; this.meter.take() }
   private sharpen(level: number) {
     this.level = clamp(level, 0, SHARP.length - 1)
-    try { localStorage.setItem(KEPT, String(this.level)) } catch { /* only for this visit then */ }
+    try { localStorage.setItem(this.kept, String(this.level)) } catch { /* only for this visit then */ }
     this.applyLevel()
     this.forget()
   }
@@ -1346,12 +1367,26 @@ export class Engine {
     // Shadows move slowly enough to be drawn every other frame
     this.renderer.shadowMap.needsUpdate = this.stage.shadows && (this.odd = !this.odd)
     this.meter.begin()
-    this.renderer.render(this.stage.scene, this.camera)
-    if (this.ui.mirror && !this.times.trip) this.glass()
+    this.paint()
     this.meter.end()
     this.pace.worked(performance.now() - began)
   }
 
+  private paint() {
+    const { renderer, upscale } = this, ratio = renderer.getPixelRatio(), k = this.density(this.level) / ratio, small = upscale && k < 0.98
+    const { width, height } = renderer.domElement, w = Math.round(width * k), h = Math.round(height * k)
+    if (small) {
+      renderer.setViewport(0, 0, w / ratio, h / ratio)
+      renderer.setScissor(0, 0, w / ratio, h / ratio)
+      renderer.setScissorTest(true)
+    }
+    renderer.render(this.stage.scene, this.camera)
+    if (this.ui.mirror && !this.times.trip) this.glass(small ? k : 1)
+    if (!small) return
+    renderer.setScissorTest(false)
+    renderer.setViewport(0, 0, this.width, this.height)
+    upscale.draw(w, h)
+  }
   private odd = false
   private hitNow = 0
   private travel = 0
@@ -1395,7 +1430,7 @@ export class Engine {
   private told = false
   /** The mirror: a second, small picture of what is behind the car, on top of the first. Turned around, as mirrors do. */
   private readonly backwards = new PerspectiveCamera(30, 3, 0.2, 900)
-  private glass() {
+  private glass(k: number) {
     const { renderer, backwards: cam } = this, { pose } = this.drive, gl = renderer.getContext(), { state } = renderer
     const { canvas } = this.options, frame = canvas.closest('.city')?.querySelector<HTMLElement>('.mirror')
     if (!frame) return
@@ -1413,8 +1448,8 @@ export class Engine {
     flip()
     renderer.autoClear = false
     renderer.setScissorTest(true)
-    renderer.setViewport(left, this.height - top - h, w, h)
-    renderer.setScissor(left, this.height - top - h, w, h)
+    renderer.setViewport(left * k, (this.height - top - h) * k, w * k, h * k)
+    renderer.setScissor(left * k, (this.height - top - h) * k, w * k, h * k)
     renderer.clearDepth()
     renderer.shadowMap.needsUpdate = false
     renderer.render(this.stage.scene, cam)
@@ -1885,6 +1920,7 @@ export class Engine {
     document.removeEventListener('mousemove', this.onMouse)
     if (document.pointerLockElement === this.options.canvas) document.exitPointerLock()
     this.stage?.dispose()
+    this.upscale?.dispose()
     this.renderer.dispose()
   }
 }

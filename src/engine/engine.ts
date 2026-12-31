@@ -58,7 +58,8 @@ export type Mode = 'drive' | 'walk' | 'customs'
 export type View = 'chase' | 'hood' | 'inside'
 export type PlaceId = 'school' | 'customs' | 'yard' | 'exam'
 export type Action = 'moon' | 'out' | 'in' | 'yard' | 'parallel' | SpotId
-export type Key = 'gas' | 'brake' | 'left' | 'right' | 'hand' | 'run'
+/** `dash` is the Run button for fingers: it runs ahead without a second finger on another button. */
+export type Key = 'gas' | 'brake' | 'left' | 'right' | 'hand' | 'run' | 'dash'
 
 export interface Telemetry {
   mph: number; over: boolean; x: number; z: number; yaw: number; throttle: number; slip: number; hit: number; walking: boolean; blink: number
@@ -715,7 +716,7 @@ export class Engine {
     over: () => e.endStory(),
   } satisfies Host))(this)
   private narrate(dt: number, hit: Impact | null) {
-    const { held } = this, now: Now = { time: this.time, blink: this.ui.blink, hit, gas: held.has('gas'), brake: held.has('brake'), left: held.has('left'), right: held.has('right'), hand: held.has('hand'), fire: held.has('run'), veil: this.ui.veil, timed: !!this.car?.spec.time }
+    const { held } = this, now: Now = { time: this.time, blink: this.ui.blink, hit, gas: held.has('gas') || (held.has('dash') && !['brake', 'left', 'right'].some((k) => held.has(k as Key))), brake: held.has('brake'), left: held.has('left'), right: held.has('right'), hand: held.has('hand'), fire: held.has('run') || held.has('dash'), veil: this.ui.veil, timed: !!this.car?.spec.time }
     if (this.story) this.story.update(dt, now, this.host)
     else if (this.free && this.ui.mode === 'drive') for (const s of this.stories) if (s.watch(dt, this.drive, now, this.stage.light.night)) { this.story = s; s.begin(this.host); break }
   }

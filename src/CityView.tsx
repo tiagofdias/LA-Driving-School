@@ -153,6 +153,7 @@ export function CityView({ booking, onResults, onPage, onFail }: { booking: Book
           )}
           {ui.fight.beam !== undefined && <ul className="keys fight-keys keys-only"><li><kbd>W</kbd> Fire</li><li><kbd>S</kbd> Brace</li><li><kbd>A</kbd><kbd>D</kbd> Step aside</li><li><kbd>Space</kbd> Fire the headlights</li></ul>}
         </>)}
+        {ui?.mirror && !ui.film && <div className="mirror" data-off={!outside || !!sheet || undefined} aria-hidden="true"><span>Objects in mirror are closer than they appear</span></div>}
         {ui?.hint && outside && !sheet && <p className="story-hint" role="status">{ui.hint}</p>}
         {ui?.drill.id && outside && <DrillPanel scene={scene} ui={ui} />}
 

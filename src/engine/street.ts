@@ -181,7 +181,7 @@ function lampGlow(list: Matrix4[]) {
 /* ------------------------------------------------------------------- trees */
 
 /** Lets the evening sun shine through leaves. */
-const THROUGH = /* glsl */ `
+export const THROUGH = /* glsl */ `
   float behind = pow(max(dot(normalize(vW - cameraPosition), uSunDir), 0.0), 4.0);
   reflectedLight.directDiffuse += diffuseColor.rgb * uSun * uSunPower * (0.03 + 0.1 * behind);`
 const SWAY = 'float far = max(transformed.y - 3.0, 0.0); transformed.xz += sin(uTime * vec2(0.9, 0.7) + instanceMatrix[3].z + transformed.y * 0.15) * far * far * 0.0009;'
@@ -248,7 +248,7 @@ function palms(rand: Rand, frond: Texture, solids: Rect[]) {
 }
 
 /** Puts the largest triangles first, then lets the shadow draw only that share of them, and so does the picture beyond `far` metres. `step` corners stay together. */
-function lightShadow(geometry: BufferGeometry, share: number, bySize: boolean, far: number, left: number, step = bySize ? 3 : 6) {
+export function lightShadow(geometry: BufferGeometry, share: number, bySize: boolean, far: number, left: number, step = bySize ? 3 : 6) {
   const index = geometry.index!.array, p = geometry.attributes.position, n = Math.floor(index.length / step)
   const a = new Vector3(), b = new Vector3(), c = new Vector3(), v = (i: number, out: Vector3) => out.fromBufferAttribute(p, index[i])
   const size = (k: number) => v(k * step, a).sub(v(k * step + 1, b)).cross(v(k * step + 2, c).sub(b)).lengthSq()

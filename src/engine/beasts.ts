@@ -27,7 +27,7 @@ export async function loadBeasts(base: string, sheet: IUniform): Promise<Zoo> {
       else m.material = world(new MeshStandardMaterial({ roughness }), 'hide', {
         uniforms: { tJungle: sheet }, both: 'varying vec3 vRest, vRestN; varying vec2 vKind;',
         vertex: 'vRest = position; vRestN = normal; vKind = uv;',
-        head: `precision highp sampler2DArray; uniform sampler2DArray tJungle; vec2 slope, face; float wetness; ${BUMP}
+        head: `precision highp sampler2DArray; uniform sampler2DArray tJungle; vec2 slopeA, slopeB; float top; ${BUMP}
           vec4 scales(vec2 p) { return texture(tJungle, vec3(p, 8.0)); }`,
         albedo: /* glsl */ `
           vec3 w = pow(abs(normalize(vRestN)), vec3(4.0)); w /= w.x + w.y + w.z;
@@ -35,7 +35,7 @@ export async function loadBeasts(base: string, sheet: IUniform): Promise<Zoo> {
           vec2 a = vRest.zy * fine, b = vRest.xz * fine, c = vRest.xy * fine;
           vec4 skin = scales(a) * w.x + scales(b) * w.y + scales(c) * w.z; const float E = 0.006;
           vec2 da = vec2(scales(a + vec2(E, 0.0)).a - scales(a).a, scales(a + vec2(0.0, E)).a - scales(a).a), db = vec2(scales(b + vec2(E, 0.0)).a - scales(b).a, scales(b + vec2(0.0, E)).a - scales(b).a);
-          face = w.y > 0.5 ? vRest.xz : vRest.zy; slope = (w.y > 0.5 ? db : da) / E * 0.012;
+          top = smoothstep(0.4, 0.6, w.y); slopeA = da / E * 0.012; slopeB = db / E * 0.012;
           float cloud = texture2D(tNoise, vRest.zy * 0.11 + vRest.x * 0.05).r, spots = texture2D(tNoise, vRest.zx * 0.31 + vRest.y * 0.2).g, wrinkle = texture2D(tNoise, vec2(vRest.z * 0.9, vRest.y * 0.12)).r;
           if (swims) {
             // Dark above, pale below, with bands down the sides
@@ -48,11 +48,11 @@ export async function loadBeasts(base: string, sheet: IUniform): Promise<Zoo> {
             hide = mix(vec3(0.13, 0.1, 0.07), hide, smoothstep(0.3, 1.9, vRest.y + cloud));
             diffuseColor.rgb = hide * (0.5 + 0.8 * skin.r) * (0.72 + 0.5 * smoothstep(0.3, 0.6, wrinkle));
           }
-          if (vKind.x > 0.75) { diffuseColor.rgb = vec3(0.86, 0.8, 0.66); slope = vec2(0.0); }
-          else if (vKind.x > 0.45) { diffuseColor.rgb = vec3(0.46, 0.12, 0.11) * (0.6 + 0.8 * cloud); slope = vec2(0.0); }
-          else if (vKind.x > 0.15) { diffuseColor.rgb = vec3(0.03, 0.02, 0.012); slope = vec2(0.0); }`,
+          if (vKind.x > 0.75) { diffuseColor.rgb = vec3(0.86, 0.8, 0.66); slopeA = slopeB = vec2(0.0); }
+          else if (vKind.x > 0.45) { diffuseColor.rgb = vec3(0.46, 0.12, 0.11) * (0.6 + 0.8 * cloud); slopeA = slopeB = vec2(0.0); }
+          else if (vKind.x > 0.15) { diffuseColor.rgb = vec3(0.03, 0.02, 0.012); slopeA = slopeB = vec2(0.0); }`,
         surface: 'if (vKind.x > 0.15) roughnessFactor = 0.12;',
-        normal: 'normal = bumped(normal, -vViewPosition, slope * smoothstep(60.0, 8.0, length(vViewPosition)), face); N = inverseTransformDirection(normal, viewMatrix);',
+        normal: 'float near_ = smoothstep(60.0, 8.0, length(vViewPosition)); normal = normalize(mix(bumped(normal, -vViewPosition, slopeA * near_, vRest.zy), bumped(normal, -vViewPosition, slopeB * near_, vRest.xz), top)); N = inverseTransformDirection(normal, viewMatrix);',
         light: 'reflectedLight.indirectDiffuse *= 0.6 + 0.4 * smoothstep(-0.9, 0.5, N.y);',
       })
     })
@@ -95,6 +95,8 @@ export class Beast {
   /** Lifts the front of the body, for a roar. */
   rear = 0
   private stride: number
+  /** All of it, and the simple one for further away. */
+  private readonly skins: SkinnedMesh[] = []
   private readonly odd = Math.random()
 
   constructor(readonly kind: Kind, zoo: Zoo, readonly size = 1) {
@@ -103,9 +105,12 @@ export class Beast {
       const m = o as SkinnedMesh
       if ((o as Bone).isBone) { const id = o.name.slice(kind.length + 1); this.bones[id] = o as Bone; const p = o.position.clone(); let up = o.parent; while (up && (up as Bone).isBone) { p.add(up.position); up = up.parent } this.rest[id] = p }
       if (!m.isSkinnedMesh) return
-      m.castShadow = m.receiveShadow = true
+      this.skins.push(m)
+      m.receiveShadow = true
+      m.castShadow = kind !== 'ptera'
       m.boundingSphere = new Sphere(new Vector3(0, mid, 0), r)
     })
+    this.far(0)
     this.object.add(body)
     this.object.scale.setScalar(size)
     this.stride = this.odd
@@ -122,6 +127,8 @@ export class Beast {
     for (const front of [false, true]) { const pair = this.legs.filter((l) => l.front === front); if (pair.length === 2) { const z = (pair[0].hip.z + pair[1].hip.z) / 2 + (kind === 'stego' ? (front ? -0.35 : 0.1) : 0); if (kind === 'stego') for (const l of pair) l.sole.z = z } }
   }
 
+  /** How far away the camera is. */
+  far(d: number) { const near = d < 26 + 14 * this.size; this.skins.forEach((m, i) => { m.visible = (i === 0) === near }) }
   place(x: number, z: number, yaw: number, y = 0) { this.x = x; this.y = y; this.z = z; this.yaw = yaw; this.set() }
   private set() { this.object.position.set(this.x, this.y, this.z); this.object.rotation.y = this.yaw }
   private turn(id: string, x: number, y = 0, z = 0) { this.bones[id]?.rotation.set(x, y, z) }

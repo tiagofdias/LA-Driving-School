@@ -26,7 +26,8 @@ import { Fold } from './fold'
 import { Giants, type Fight } from './giants'
 import { loadTitans } from './titans'
 import { shared } from './shared'
-import type { Era } from './era'
+import type { Stowaway } from './dino'
+import type { Era, Tale } from './era'
 import { nausea, SICK, Sick, type Nausea } from './sick'
 import { Stage } from './stage'
 import { Times, type Where } from './times'
@@ -111,6 +112,8 @@ export interface Ui {
   era: Where
   /** What to do now, in the middle of a story. */
   hint: string | null
+  /** A mirror shows what is behind the car. */
+  mirror: boolean
   /** How much the police want this driver, in stars, and what the news calls it. */
   wanted: { stars: number; live?: string } | null
   /** Under water: in the car, or without it. */
@@ -194,7 +197,7 @@ export class Engine {
 
   private readonly ui: Ui = {
     mode: 'drive', intro: true, veil: false, film: false, prompt: null, view: 'chase', vehicle: 'centenario', loading: true, build: { ...STOCK }, doors: false, look: 0, blink: 0,
-    drill: { ...IDLE }, exam: QUIET, waypoint: null, egg: null, era: 'now', hint: null, wanted: null, dive: null, fight: null,
+    drill: { ...IDLE }, exam: QUIET, waypoint: null, egg: null, era: 'now', hint: null, mirror: false, wanted: null, dive: null, fight: null,
   }
 
   private time = 0
@@ -630,6 +633,7 @@ export class Engine {
   horn() {
     if (this.ui.mode !== 'drive' || !this.ready || this.ui.veil) return
     this.horned = 0.32
+    if (this.stowaway?.hatched) this.squeak = true
     this.story?.heard?.()
     if (this.times.era || this.times.trip) return
     this.exam.honk()
@@ -853,7 +857,10 @@ export class Engine {
   /** The world changes while the screen is dark. */
   private lookToday = 0
   private changeTime(era: Era | null, start: Pose) {
+    const was = this.stage.era?.id
     if (era && !this.stage.era) this.lookToday = this.ui.look
+    era?.tale?.begin()
+    if (this.ui.mirror || this.ui.hint) this.emit({ mirror: false, hint: null })
     this.stage.setEra(era)
     this.setLook(!era ? this.lookToday : era.look < 0 ? this.ui.look : era.look, true)
     this.drive.place(start)
@@ -862,8 +869,26 @@ export class Engine {
     this.orbit.yaw = this.orbit.pitch = 0
     this.boom = 1
     this.emit({ prompt: null, waypoint: null, blink: 0, view: 'chase', look: this.ui.look })
+    if (!era && was === 'dino') void this.smuggle()
     if (!era) { this.people.gather(start.x, start.z - 60); this.traffic.clear(start.x, start.z - 40, 0, 60) }
   }
+  /** Nobody checked the car before the drive home. */
+  private stowaway: Stowaway | null = null
+  private async smuggle() {
+    if (!this.car?.spec.time) return
+    if (!this.stowaway) {
+      const it = new (await import('./dino')).Stowaway()
+      await it.load(this.options.base)
+      await this.show(it.group)
+      if (this.disposed) return
+      this.stage.scene.add(it.group)
+      this.stowaway = it
+    }
+    this.stowaway.board()
+  }
+  /** The noise it makes, now and then or when somebody honks. */
+  private peep(): Cry | null { const s = this.stowaway; if (!s || !this.squeak) return null; this.squeak = false; return 'chirp' }
+  private squeak = false
   private arriveInTime(speed: number) {
     this.drive.place(this.drive.pose)
     this.drive.speed = speed
@@ -872,7 +897,7 @@ export class Engine {
     this.reel = 0
     const { era } = this.times
     this.eggLeft = 9
-    this.emit({ film: false, egg: !era ? { title: 'Back to the present', text: 'Same car, same city. Your lesson has not even started yet.' } : era.id === 'past' ? { title: 'Los Angeles, 1879', text: 'Mind the horses. Drive 88 mph again to get back.' } : { title: 'Los Angeles, 2085', text: 'Mind the traffic, also the one above you. Drive 88 mph again to get back.' } })
+    this.emit({ film: false, egg: !era ? { title: 'Back to the present', text: 'Same car, same city. Your lesson has not even started yet.' } : era.id === 'past' ? { title: 'Los Angeles, 1879', text: 'Mind the horses. Drive 88 mph again to get back.' } : era.id === 'dino' ? { title: 'Los Angeles, 66 million years ago', text: 'No signs, no lanes, no exits. Drive north and look around.' } : { title: 'Los Angeles, 2085', text: 'Mind the traffic, also the one above you. Drive 88 mph again to get back.' } })
   }
 
   /** Runs a jump cut behind a fade. With `arrive` the camera then comes down to the car in one long move, or makes the move it is given. */
@@ -1266,6 +1291,7 @@ export class Engine {
     this.renderer.shadowMap.needsUpdate = this.stage.shadows && (this.odd = !this.odd)
     this.meter.begin()
     this.renderer.render(this.stage.scene, this.camera)
+    if (this.ui.mirror && !this.times.trip) this.glass()
     this.meter.end()
     this.pace.worked(performance.now() - began)
   }
@@ -1286,6 +1312,7 @@ export class Engine {
     if (this.times.era) {
       this.people.ride(part)
       this.times.era.update(part, this.time, pose, this.drive.speed, this.camera.position)
+      if (this.times.era.tale && !this.times.trip) this.follow(this.times.era.tale)
       this.traffic.obstacles.length = this.folk.length = 0
       return
     }
@@ -1294,6 +1321,52 @@ export class Engine {
     this.traffic.update(part, this.time, pose)
     this.traffic.obstacles.length = 0
     this.folk = this.people.near(at.x, at.z, 7)
+  }
+
+  /** What the plot of another world asks for. */
+  private follow(tale: Tale) {
+    const { ui } = this, film = !!tale.shot
+    if (film !== this.told) {
+      this.told = film
+      if (film) { this.held.clear(); this.orbit.yaw = this.orbit.pitch = 0; this.roll(99); this.emit({ prompt: null, view: 'chase', blink: 0, egg: null }) } else { this.reel = 0; this.camYaw = this.drive.pose.yaw; this.cut(0.9); this.emit({ film: false }) }
+    }
+    if (tale.mirror !== ui.mirror || tale.hint !== ui.hint) this.emit({ mirror: tale.mirror, hint: tale.hint })
+    this.shake = Math.max(this.shake, tale.shake)
+    tale.shake = 0
+    if (tale.say) { const { title, text, long } = tale.say; tale.say = null; this.eggLeft = long ?? 7; this.emit({ egg: { title, text } }) }
+    if (tale.push) { const { side, ahead, bang } = tale.push; tale.push = null; this.drive.shove(side, ahead); this.hitNow = Math.max(this.hitNow, bang) }
+  }
+  private told = false
+  /** The mirror: a second, small picture of what is behind the car, on top of the first. Turned around, as mirrors do. */
+  private readonly backwards = new PerspectiveCamera(24, 3, 0.2, 900)
+  private glass() {
+    const { renderer, backwards: cam } = this, { pose } = this.drive, gl = renderer.getContext(), { state } = renderer
+    const { canvas } = this.options, frame = canvas.closest('.city')?.querySelector<HTMLElement>('.mirror')
+    if (!frame) return
+    const { offsetWidth: w, offsetHeight: h, offsetTop: top } = frame, left = (this.width - w) / 2
+    const [x, z] = placeFrom(pose, 0, -2.2), [lx, lz] = placeFrom(pose, 0, -12)
+    cam.position.set(x, 1.45, z)
+    cam.lookAt(lx, 1.95, lz)
+    cam.aspect = w / h
+    cam.updateProjectionMatrix()
+    cam.projectionMatrix.elements[0] *= -1
+    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert()
+    // Left and right change places, and with them the front and the back of every triangle
+    const turn = gl.frontFace, flip = () => { state.setFlipSided(true); state.setFlipSided(false) }
+    gl.frontFace = (m: number) => turn.call(gl, m === gl.CW ? gl.CCW : gl.CW)
+    flip()
+    renderer.autoClear = false
+    renderer.setScissorTest(true)
+    renderer.setViewport(left, this.height - top - h, w, h)
+    renderer.setScissor(left, this.height - top - h, w, h)
+    renderer.clearDepth()
+    renderer.shadowMap.needsUpdate = false
+    renderer.render(this.stage.scene, cam)
+    renderer.setScissorTest(false)
+    renderer.setViewport(0, 0, this.width, this.height)
+    renderer.autoClear = true
+    gl.frontFace = turn
+    flip()
   }
 
   private readonly frustum = new Frustum()
@@ -1329,12 +1402,13 @@ export class Engine {
     } else if (this.clip) this.playClip(this.clip, dt)
     else if (mode === 'drive') {
       const throttle = (h.has('gas') ? 1 : 0) - (h.has('brake') ? 1 : 0), steer = (h.has('left') ? 1 : 0) - (h.has('right') ? 1 : 0)
-      const halt = this.paused || this.ui.veil || this.ui.intro || this.drill.state.done || report || this.exam.boarding || this.exam.ill !== null || this.quake.holds || this.donut.holds || !!this.story?.holds
+      const halt = this.paused || this.ui.veil || this.ui.intro || this.drill.state.done || report || this.exam.boarding || this.exam.ill !== null || this.quake.holds || this.donut.holds || !!this.story?.holds || !!era?.tale?.shot
       // Someone who walks into a standing car does not push it away
       const folk = Math.abs(d.speed) < 0.2 || (this.story?.y ?? 0) > 20 ? [] : this.folk.filter((p) => Math.abs(p.x - d.pose.x) < 5 && Math.abs(p.z - d.pose.z) < 5).map((p): P2[] => [[p.x - 0.25, p.z - 0.25], [p.x + 0.25, p.z - 0.25], [p.x + 0.25, p.z + 0.25], [p.x - 0.25, p.z + 0.25]])
       const v = d.speed
       // A key is either up or down. During the exam it presses the pedal only halfway, or 35 would be gone in two seconds.
       const hit: Impact | null = this.story?.own ? null : d.step(dt, halt ? { throttle: Math.abs(d.speed) > 0.6 ? -Math.sign(d.speed) : 0, steer: 0, hand: true } : { throttle: throttle > 0 && this.exam.state.active && !this.careful ? 0.6 : throttle, steer, hand: h.has('hand') }, era?.ground ?? this.story?.ground ?? [], era?.close ?? [...((this.story?.y ?? 0) > 20 ? [] : this.traffic.boxes), ...this.stories.flatMap((s) => (s === this.story ? s.boxes : s.solid)), ...this.exam.solid.map((o) => o.box)], folk, this.careful && Math.abs(d.speed) < 3.2)
+      if (era?.tale) d.speed = Math.min(d.speed, era.tale.cap)
       if (hit?.what === 'car') this.traffic.bump(d.pose)
       if (hit) { this.shake = Math.min(1, hit.speed / 6); this.hitNow = Math.max(this.hitNow, hit.speed) }
       this.coneHits = this.cones.update(dt, d.pose, v)
@@ -1482,6 +1556,9 @@ export class Engine {
     times.fx.set(pose, times.charge, times.trip?.phase === 'run' ? clamp(times.trip.t / 1.6, 0, 1) : times.trip ? 0 : clamp((times.charge - 0.8) * 2, 0, 0.4), times.trip ? 0.7 : 1)
     this.seats(pose, mode)
     this.companion(dt, pose)
+    const news = this.stowaway?.update(dt, this.time, pose, this.drive.speed, !!this.car?.spec.time && mode !== 'customs' && !times.trip && !away)
+    if (news === 'egg') { this.eggLeft = 7; this.emit({ egg: { title: 'There is an egg on your car', text: 'It was not there in the morning. It is warm, and it moves.' } }) }
+    else if (news === 'hatch') { this.squeak = true; this.eggLeft = 9; this.emit({ egg: { title: 'It’s a Triceratops', text: 'It thinks the DeLorean is its mother. Honk to say hello.' } }) }
     const { sleep } = this.exam, seat = car?.spec.cabin ?? car?.spec.dark, side = -Math.sign(seat?.x ?? -1), [zx, zz] = placeFrom(pose, side * 1.05, 0)
     this.snore.update(dt, sleep ? this.look.clone().set(zx, 1.25, zz) : null, sleep)
     shared.uTime.value = this.time
@@ -1509,7 +1586,7 @@ export class Engine {
     this.options.events.telemetry({
       mph, over: !away && mph > LIMIT + 4, charge: Math.max(times.charge, this.story?.hum ?? 0), bang: times.fx.flash, x: walking ? this.foot.x : pose.x, z: walking ? this.foot.z : pose.z, yaw: walking ? this.foot.yaw : pose.yaw,
       throttle: this.held.has('gas') && mode === 'drive' && !silent && this.ill === null ? 1 : 0, sick: this.nausea?.flow ?? 0, horn: this.horned > 0 ? 1 : 0, quake: this.quake.force, ring: this.exam.rings || this.stories.some((s) => s.rings) ? 1 : 0, music: this.exam.loud, snore: this.exam.sleep > 0.6 ? Math.max(0, Math.sin(this.time * 1.9)) : 0, slip: this.slip, hit: this.hitNow, walking: silent, blink: this.ui.blink,
-      siren: clamp(1 - loud / 110, 0, 1), rotor: this.story?.rotor ?? 0, tank: this.sunken.tank, roar: this.story?.roar ?? 0, cry: this.story?.cry ?? null, deep: this.camera.position.y < shared.uSea.value.x,
+      siren: clamp(1 - loud / 110, 0, 1), rotor: this.story?.rotor ?? 0, tank: this.sunken.tank, roar: this.story?.roar ?? 0, cry: this.story?.cry ?? this.times.era?.tale?.cries.shift() ?? this.peep(), deep: this.camera.position.y < shared.uSea.value.x,
       route: this.ui.waypoint && this.route.length ? this.route : null, at: this.routeAt,
     })
     this.hitNow = 0
@@ -1610,7 +1687,7 @@ export class Engine {
     const cam = this.camera, o = this.orbit
     let fov: number, shift: P2 = [0, 0]
     for (const s of [this.sunken, this.heist]) Object.assign(s.peek, { yaw: o.yaw, pitch: o.pitch })
-    const shot = this.story?.shot(pose, tall) ?? this.quake.shot(pose, tall) ?? this.donut.shot(tall) ?? this.times.shot(tall)
+    const shot = this.story?.shot(pose, tall) ?? this.quake.shot(pose, tall) ?? this.donut.shot(tall) ?? this.times.shot(tall) ?? this.times.era?.tale?.shot
     const above = this.careful && mode === 'drive'
     if (above !== this.wasCareful) { this.wasCareful = above; if (!this.ui.veil) this.cut(); if (!above) this.camYaw = pose.yaw }
 
@@ -1680,7 +1757,7 @@ export class Engine {
       const a = this.camYaw + o.yaw, v = Math.min(Math.abs(speed) / 38, 1), dist = (tall ? 8 : 6.1) + (this.story?.back ?? 0) + v * 1.3 - clamp(this.drive.pull * 0.05, -0.5, 0.5)
       const high = 2.05 + (this.story?.back ?? 0) * 0.3 + o.pitch * 7, [bx, bz] = forward(a)
       let room = 1
-      const lift = this.story?.y ?? 0, gaze = this.story?.gaze ?? 0
+      const lift = this.story?.y ?? 0, gaze = this.story?.gaze ?? this.times.era?.tale?.gaze ?? 0
       while ((lift < 5 || this.times.era?.id === 'small') && room > 0.3 && this.blocked(pose.x - bx * dist * room, pose.z - bz * dist * room)) room -= 0.02
       // Closes in quickly and backs off slowly, but always in one movement
       this.boom = this.blend === 0 || dt === 0 ? room : damp(this.boom, room, room < this.boom ? 12 : 2.5, dt)

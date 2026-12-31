@@ -42,6 +42,8 @@ export const LOOKS: Look[] = [
   { name: 'Indoors', zenith: '#a9a59c', mid: '#aca394', horizon: '#ccbfa8', sun: '#ffd8a2', fog: '#cfc2ac', ground: '#75604c', sunPower: 6.2, sky: 1, elevation: 14, heading: 22, night: 0, exposure: 1.02, haze: 0.22, clouds: -1, wet: 0 },
   // A mansion at two in the morning, with the lamps turned down
   { name: 'Mansion', zenith: '#0a0f1e', mid: '#0b101f', horizon: '#141522', sun: '#8fa6e0', fog: '#05070d', ground: '#0a0806', sunPower: 0.06, sky: 0.7, elevation: 50, heading: 40, night: 1, exposure: 1.25, haze: 0, clouds: -1, wet: 0 },
+  // Warm, damp air, 66 million years ago
+  { name: 'Cretaceous', zenith: '#4f7fa6', mid: '#a3bfc4', horizon: '#f1dcb0', sun: '#ffe2b0', fog: '#c3c4a4', ground: '#4c4a2c', sunPower: 5, sky: 1, elevation: 38, heading: 48, night: 0, exposure: 0.88, haze: 1.05, clouds: 0.55, wet: 0 },
 ]
 /** How many of them belong to the city of today. */
 export const TODAY = 6

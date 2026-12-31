@@ -211,6 +211,14 @@ export class EngineSound {
     else if (what === 'step') this.hush(260, 0.09, 0.22)
     else if (what === 'door') { this.sing('sawtooth', [210, 260, 235, 300, 280], 0.7, 0.07, [900, 1500, 1200, 1900]); this.thud(0.2, 0.16) }
     else if (what === 'glass') { this.hush(5200, 0.9, 1.3); this.hush(2600, 0.4, 1.1); for (let i = 0; i < 9; i++) this.click(2600 + i * 700, this.ctx.currentTime + 0.05 + i * 0.07) }
+    else if (what === 'roar') {
+      // A deep chest, a torn throat, and a lot of air
+      this.sing('sawtooth', [70, 128, 150, 138, 96, 52], 2.5, 0.75, [260, 700, 980, 820, 420, 200]); this.sing('square', [35, 61, 76, 70, 47, 27], 2.5, 0.3, [180, 420, 560, 480, 260, 140])
+      this.hush(620, 2.3, 1.7, 26); this.hush(170, 2.5, 2.2, 13)
+    } else if (what === 'bellow') { this.sing('sawtooth', [78, 92, 104, 96, 70], 2.6, 0.26, [220, 380, 460, 360, 200]); this.sing('triangle', [156, 184, 208, 190, 140], 2.6, 0.12) }
+    else if (what === 'stomp') { this.thud(0.75, 0.5); this.hush(70, 0.3, 1.2) }
+    else if (what === 'splash') { this.hush(900, 1.7, 2.1); this.hush(2600, 1.1, 1.1); this.thud(0.9, 0.8) }
+    else if (what === 'screech') this.sing('sawtooth', [900, 1500, 1380, 1100, 700], 0.75, 0.1, [1800, 2900, 2700, 2000, 1500])
     else if (what === 'beep') { this.sing('sine', [880, 880, 1320, 1320, 1760, 1760], 0.5, 0.12) }
     else { this.thud(0.9, 0.12); this.click(3200) }
   }

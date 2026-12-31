@@ -107,7 +107,12 @@ function animal(name, mesh, BONES, W, place, mat, keep = Infinity) {
     .setAttribute('JOINTS_0', acc('VEC4', new Uint8Array(out.J))).setAttribute('WEIGHTS_0', acc('VEC4', new Float32Array(out.W)))
   if (mesh.U) prim.setAttribute('TEXCOORD_0', acc('VEC2', new Float32Array(out.U)))
   prims.push(prim)
-  top.addChild(all.createNode(`${name}-body`).setMesh(all.createMesh(name).addPrimitive(prim)).setSkin(skin))
+  // The same corners with fewer triangles, for animals further away
+  const [few] = MeshoptSimplifier.simplify(new Uint32Array(out.I), new Float32Array(out.P), 3, Math.floor(out.I.length * 0.2 / 3) * 3, 0.05)
+  const less = all.createPrimitive().setMaterial(mat).setIndices(acc('SCALAR', new Uint16Array(few)))
+  for (const id of prim.listSemantics()) less.setAttribute(id, prim.getAttribute(id))
+  console.log('  from afar', few.length / 3)
+  top.addChild(all.createNode(`${name}-body`).setMesh(all.createMesh(name).addPrimitive(prim).addPrimitive(less)).setSkin(skin))
   scene.addChild(top)
   const box = [0, 1, 2].map((k) => { let a = Infinity, b = -Infinity; for (let i = k; i < out.P.length; i += 3) { a = Math.min(a, out.P[i]); b = Math.max(b, out.P[i]) } return `${a.toFixed(2)}..${b.toFixed(2)}` })
   console.log(name, index.length / 3, 'triangles', map.size, 'corners', box.join(' | '))

@@ -1,7 +1,9 @@
 import { AdditiveBlending, DataTexture, DoubleSide, FloatType, Group, Mesh, NearestFilter, RedFormat, ShaderMaterial, Vector2, Vector3, Vector4, type BufferGeometry, type MeshStandardMaterial, type Texture } from 'three'
-import { gltf } from './assets'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import type { P2 } from './map'
 import type { Pose } from './physics'
+import { picturesOf } from './pictures'
 import { COMMON, END, LAMPS, shared } from './shared'
 
 /** The mansion stands far away from the city. Only one of its rooms is there at a time, always around this point. */
@@ -203,9 +205,11 @@ const surface = (map: Texture) => new ShaderMaterial({
 })
 
 export interface Room { group: Group; floor: Floor; free(): void }
-/** Brings in one room. Weaker devices get a smaller photo. */
+/** Weaker devices get a smaller photo. */
+const rooms = picturesOf(new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), matchMedia('(pointer: coarse)').matches ? 2048 : undefined)
+/** Brings in one room. */
 export async function loadRoom(id: RoomId): Promise<Room> {
-  const { scene } = await gltf.loadAsync(`${import.meta.env.BASE_URL}models/palace/${id}.glb`), group = new Group(), meshes: Mesh[] = []
+  const { scene } = await rooms.loadAsync(`${import.meta.env.BASE_URL}models/palace/${id}.glb`), group = new Group(), meshes: Mesh[] = []
   scene.updateMatrixWorld(true)
   let floor: Floor | null = null
   scene.traverse((o) => {
@@ -215,7 +219,6 @@ export async function loadRoom(id: RoomId): Promise<Room> {
   const freed: (() => void)[] = []
   for (const m of meshes) {
     const map = (m.material as MeshStandardMaterial).map!
-    if (matchMedia('(pointer: coarse)').matches) { const big = map.image as ImageBitmap; map.image = await createImageBitmap(big, { resizeWidth: 2048, resizeHeight: 2048, resizeQuality: 'medium' }); big.close(); map.needsUpdate = true }
     map.anisotropy = 8
     const mesh = new Mesh(m.geometry as BufferGeometry, surface(map))
     mesh.applyMatrix4(m.matrixWorld)

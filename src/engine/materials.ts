@@ -112,6 +112,11 @@ export const cloth = (map: Texture | null, normalMap: Texture | null, roughness:
   light: 'reflectedLight.indirectDiffuse *= 0.7 + 0.3 * smoothstep(0.0, 1.2, vW.y); reflectedLight.directDiffuse += diffuseColor.rgb * uSun * uSunPower * 0.05 * pow(1.0 - max(dot(N, normalize(cameraPosition - vW)), 0.0), 3.0);',
 })
 
+/** Black and drab stay what they are in blue light. */
+export const MUTED = 'reflectedLight.indirectDiffuse *= 0.7 + 0.3 * smoothstep(0.0, 1.2, vW.y); { vec3 k = diffuseColor.rgb / max(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)), 1e-4); reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, k * dot(reflectedLight.directDiffuse, vec3(0.34, 0.5, 0.16)), 0.75); reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, k * dot(reflectedLight.indirectDiffuse, vec3(0.34, 0.5, 0.16)), 0.8); }'
+/** The black clothes of the thief. */
+export const noir = (map: Texture | null, normalMap: Texture | null, roughness: number) => world(new MeshStandardMaterial({ map: map ?? WHITE, normalMap: normalMap ?? FLAT_, roughness }), 'noir', { light: MUTED })
+
 /**
  * Everything built from simple shapes: rooms, street furniture, cornices. Color, glow and "indoors" come with each corner.
  * Rooms carry their own light, whatever the time of day.

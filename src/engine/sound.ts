@@ -219,6 +219,7 @@ export class EngineSound {
     else if (what === 'stomp') { this.thud(0.75, 0.5); this.hush(70, 0.3, 1.2) }
     else if (what === 'splash') { this.hush(900, 1.7, 2.1); this.hush(2600, 1.1, 1.1); this.thud(0.9, 0.8) }
     else if (what === 'screech') this.sing('sawtooth', [900, 1500, 1380, 1100, 700], 0.75, 0.1, [1800, 2900, 2700, 2000, 1500])
+    else if (what === 'zip') { const t = this.ctx.currentTime; this.hush(3400, 1.25, 0.5, 34); for (let i = 0; i < 46; i++) this.click(2500 + i * 34, t + i * 0.026) }
     else if (what === 'beep') { this.sing('sine', [880, 880, 1320, 1320, 1760, 1760], 0.5, 0.12) }
     else { this.thud(0.9, 0.12); this.click(3200) }
   }

@@ -22,8 +22,7 @@ const ROOMS = {
   billiards_room: { turn: 16.8, scale: 0.355, floor: 0.89 },
   smoking_room: { turn: 88.6, scale: 1, floor: 0.257 },
   great_drawing_room: { turn: 48.1, scale: 1, floor: 0.476 },
-  // The painting with its frame: which wall it hangs on, where, and how wide and high it is
-  picture_gallery: { turn: 0.5, scale: 28, floor: 0.0185, prize: { x: 3.2, z: -1.408, y: 1.885, w: 1.68, h: 1.66 } },
+  picture_gallery: { turn: 0.5, scale: 28, floor: 0.0185 },
   dining_room: { turn: 27.1, scale: 1, floor: 0.38 },
   morning_room: { turn: 68.7, scale: 1, floor: 0.257 },
 }
@@ -105,26 +104,6 @@ for (const [id, room] of Object.entries(ROOMS)) {
     }
   }
   const map = Array.from({ length: w * h }, (_, c) => (high[c] > 3 ? 2 : low[c] > 3 || !ground[c] ? 1 : 0))
-  /* The painting alone, seen straight from the front, from the full photo */
-  if (room.prize) {
-    const { data, info } = await sharp(from.getRoot().listTextures()[0].getImage(), { limitInputPixels: false }).removeAlpha().raw().toBuffer({ resolveWithObject: true }), { prize: q } = room, size = 1024, near = new Float32Array(size * size).fill(1e9), out = Buffer.alloc(size * size * 3)
-    for (let i = 0; i < kept.length; i += 3) {
-      const v = [kept[i], kept[i + 1], kept[i + 2]].map((k) => [((P[k * 3 + 2] - mz - q.z) / q.w + 0.5) * size, (0.5 - (P[k * 3 + 1] - q.y) / q.h) * size, P[k * 3] - mx, U[k * 2], U[k * 2 + 1]]), [a, b, c] = v
-      if (Math.min(a[2], b[2], c[2]) < q.x) continue
-      const area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]), lo = (k) => Math.max(0, Math.floor(Math.min(a[k], b[k], c[k]))), hi = (k) => Math.min(size - 1, Math.ceil(Math.max(a[k], b[k], c[k])))
-      if (Math.abs(area) < 1e-6) continue
-      for (let y = lo(1); y <= hi(1); y++) for (let x = lo(0); x <= hi(0); x++) {
-        const px = x + 0.5, py = y + 0.5, k1 = ((px - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (py - a[1])) / area, k2 = ((b[0] - a[0]) * (py - a[1]) - (px - a[0]) * (b[1] - a[1])) / area, k0 = 1 - k1 - k2
-        if (Math.min(k0, k1, k2) < -0.01) continue
-        const at = (n) => a[n] * k0 + b[n] * k1 + c[n] * k2, d = at(2)
-        if (d >= near[y * size + x]) continue
-        near[y * size + x] = d
-        const tx = Math.min(info.width - 1, Math.max(0, Math.round(at(3) * info.width))), ty = Math.min(info.height - 1, Math.max(0, Math.round(at(4) * info.height)))
-        data.copy(out, (y * size + x) * 3, (ty * info.width + tx) * 3, (ty * info.width + tx) * 3 + 3)
-      }
-    }
-    await sharp(out, { raw: { width: size, height: size, channels: 3 } }).webp({ quality: 84 }).toFile('public/textures/painting.webp')
-  }
   /* 4. Fewer triangles */
   const [index, error] = MeshoptSimplifier.simplifyWithAttributes(new Uint32Array(kept), new Float32Array(P), 3, new Float32Array(N), 3, [0.15, 0.15, 0.15], null, (room.keep ?? KEEP) * 3, 0.02, ['Prune'])
   const all = new Document(), buffer = all.createBuffer(), scene = all.createScene(id), acc = (type, array) => all.createAccessor().setType(type).setArray(array).setBuffer(buffer), ids = new Map(), out = { P: [], N: [], U: [], I: [] }

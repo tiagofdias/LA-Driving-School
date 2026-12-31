@@ -4,7 +4,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import rye from '@fontsource/rye/files/rye-latin-400-normal.woff2?url'
 import { gltf, loadPerson, type Traveler } from './assets'
-import { canvas, instanced, pick, place, seeded, type Rand } from './build'
+import { breathe, canvas, instanced, pick, place, seeded, type Rand } from './build'
 import { late } from './buildings'
 import type { Era } from './era'
 import { Horse, loadHorses, type Stable } from './horses'
@@ -378,6 +378,7 @@ export async function createWest(base: string, people: People): Promise<Era> {
   const plates: BufferGeometry[] = []
   for (const h of TOWN) {
     const x = h.side * FRONT, yaw = -h.side * Math.PI / 2, b = near(x, h.z).at(x, 0, h.z, yaw)
+    await breathe()
     house(b, h, rand)
     // The boardwalk in front, with its edge towards the street
     const out = FRONT - STREET, half = h.w / 2 + 0.6
@@ -408,6 +409,7 @@ export async function createWest(base: string, people: People): Promise<Era> {
       block(h.side * (STREET - 0.6), h.z, 0.4, 4)
     }
   }
+  await breathe()
   /* Outside the town */
   const land = new Timber()
   land.at(27, 0, 158); waterTower(land); block(27, 158, 5.4, 5.4)
@@ -428,6 +430,7 @@ export async function createWest(base: string, people: People): Promise<Era> {
     land.box(-1.16, 1.16, 0.44, 0.5, -0.32, 0.32, W.none, { tint: '#26343a', rough: 0.05 })
     block(x, z, x === -26 ? 2.5 : 0.9, x === -26 ? 0.9 : 2.5)
   }
+  await breathe()
   const fence = (ax: number, az: number, bx: number, bz: number) => {
     const l = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(l / 2.8))
     land.at(0, 0, 0)
@@ -441,6 +444,7 @@ export async function createWest(base: string, people: People): Promise<Era> {
   for (const s of [-1, 1]) { land.rod(s * 10.2, 0, 0, 0.24, 7.4, W.logs, { tint: '#e8c9a8' }, 12, 0.19); land.beam([s * 10.2, 5, 0], [s * 8.4, 6.6, 0], 0.18, W.logs); block(s * 10.2, 146, 0.7, 0.7) }
   land.beam([-11.2, 6.75, 0], [11.2, 6.75, 0], 0.32, W.logs, { tint: '#e8c9a8' })
   // Telegraph line
+  await breathe()
   const wires: BufferGeometry[] = []
   const poles = [500, 455, 410, 365, 320, 275, 230, 185, -60, -105, -150, -195, -240, -285, -340, -385, -430, -475, -520, -565, -610, -655, -700]
   poles.forEach((z, i) => {
@@ -453,6 +457,7 @@ export async function createWest(base: string, people: People): Promise<Era> {
     if (to === undefined || z - to > 60) return
     for (const x of [-0.8, 0.8]) wires.push(new TubeGeometry(new CatmullRomCurve3([0, 0.25, 0.5, 0.75, 1].map((t) => new Vector3(19 + x, 6.66 - 3 * t * (1 - t), z + (to - z) * t))), 10, 0.012, 3))
   })
+  await breathe()
   // The graveyard on the way out of town
   for (let i = 0; i < 14; i++) {
     const x = -24 - (i % 5) * 3.1 + rand(), z = -84 - Math.floor(i / 5) * 4.4 + rand()
@@ -462,7 +467,7 @@ export async function createWest(base: string, people: People): Promise<Era> {
   }
   fence(-42, -76, -20, -76); fence(-20, -76, -20, -98)
   // Rails across the road
-  for (let x = -640; x < 640; x += 0.72) { if (Math.abs(x) > 200 && x % 1.5 > 0.8) continue; land.at(x, 0, -312, (rand() - 0.5) * 0.05); land.box(-0.12, 0.12, 0, 0.13, -1.35, 1.35, W.dark, { turn: true }) }
+  for (let x = -640; x < 640; x += 0.72) { if (Math.abs(x) > 200 && x % 1.5 > 0.8) continue; await breathe(); land.at(x, 0, -312, (rand() - 0.5) * 0.05); land.box(-0.12, 0.12, 0, 0.13, -1.35, 1.35, W.dark, { turn: true }) }
   land.at(0, 0, -312)
   for (const s of [-1, 1]) land.box(-640, 640, 0.1, 0.2, s * 0.74 - 0.04, s * 0.74 + 0.04, W.none, { tint: '#6d5a4c', metal: 0.85, rough: 0.42 })
   land.box(-6, 6, 0.02, 0.17, -0.62, 0.62, W.pale, { tint: '#c9b197' })
@@ -477,7 +482,8 @@ export async function createWest(base: string, people: People): Promise<Era> {
   land.at(17, 0, 45, -2.5); wagon(land, false); block(17, 45, 3.6, 4.4)
   land.at(24, 0, 214, 2.1); wagon(land, true); block(24, 214, 4.4, 4)
 
-  still.add(...[...pieces.values(), land].map((b) => b.mesh(wood)))
+  for (const b of [...pieces.values(), land]) { await breathe(); still.add(b.mesh(wood)) }
+  await breathe()
   const wire = new Mesh(mergeGeometries(wires), world(new MeshStandardMaterial({ color: '#241d18', roughness: 0.6 }), 'wire'))
   still.add(wire)
 
@@ -493,14 +499,17 @@ export async function createWest(base: string, people: People): Promise<Era> {
   still.add(stand.mesh(wood))
   block(-15.5, 168, 6.4, 1.6)
 
+  await breathe()
   /* Plants and rocks. The street and the way in stay free. */
   const free = (x: number, z: number, r: number) => Math.abs(x) > 15.5 + r && !(Math.abs(x) < 42 && z > -60 && z < 136) && !solids.some((s) => X + x > s.x0 - r && X + x < s.x1 + r && z > s.z0 - r && z < s.z1 + r) && !(x < -18 && x > -54 && z > 184 && z < 244) && Math.abs(z + 312) > 6
   const scatter = (n: number, r: number, reach: number, put: (x: number, z: number) => void) => { for (let i = 0, k = 0; i < n && k < n * 6; k++) { const x = (rand() - 0.5) * 2 * reach, z = 560 - rand() * 1460; if (!free(x, z, r)) continue; put(x, z); i++ } }
   scatter(260, 0.6, 110, (x, z) => want(pick(['bush', 'rooibos', 'rooibos', 'scrub', 'scrub', 'grass', 'grass'] as const, rand), x, -0.02, z, undefined, 0.8 + rand() * 0.8))
   for (let i = 0; i < 90; i++) { const s = i % 2 ? 1 : -1, z = 560 - rand() * 1460; if (z < 140 && z > -50) continue; want(pick(['grass', 'scrub', 'grass'] as const, rand), s * (9.5 + rand() * 6), 0, z, undefined, 0.6 + rand() * 0.6) }
+  await breathe()
   scatter(46, 1.8, 90, (x, z) => { const s = 0.7 + rand() * 1.1; want(pick(['boulder', 'rock'] as const, rand), x, -0.15, z, undefined, s); block(x, z, 2 * s, 2 * s) })
   scatter(90, 0.6, 120, (x, z) => want('stone', x, -0.06, z, undefined, 0.5 + rand() * 1.2))
   scatter(9, 2, 80, (x, z) => { want('log', x, -0.05, z); block(x, z, 1.4, 1.4) })
+  await breathe()
   // A line of rocks says where the land ends
   for (let z = 560; z > -900; z -= 7.5) for (const s of [-1, 1]) want(rand() < 0.6 ? 'boulder' : 'rock', s * (98 + rand() * 7), -0.3, z + rand() * 5, undefined, 1.1 + rand() * 1.5)
   const kinds: [number, [number, number, number][]][] = [[5.4, [[1.9, 0.2, 2.1], [2.4, 3.3, 1.5]]], [4.2, [[1.7, 1.9, 1.3]]], [6.6, [[2.2, 0.8, 2.6], [2.7, 3.7, 2.2], [3.3, 2.1, 1.3]]], [2.4, []]], cacti = [true, false].flatMap((fine) => kinds.map(([h, arms]) => saguaro(h, arms, fine)))
@@ -509,6 +518,7 @@ export async function createWest(base: string, people: People): Promise<Era> {
   for (const [x, z] of [[14, 300], [-15.5, 262], [16.5, 236], [-14.5, 345], [-18, -130], [17, -170]]) { grown[Math.abs(z) % 3].push(place(x, 0, z, z, 1.1)); block(x, z, 0.8, 0.8) }
   cacti.forEach((g, i) => { const m = instanced(g, built, grown[i]); m.castShadow = i < 4; m.receiveShadow = true; m.frustumCulled = false; still.add(m) })
 
+  await breathe()
   /* Ground and mountains */
   const dirt = new Mesh(new PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), world(new MeshStandardMaterial({ roughness: 0.95 }), 'desert', {
     uniforms: { tWest: sheet },
@@ -540,12 +550,15 @@ export async function createWest(base: string, people: People): Promise<Era> {
   }))
   dirt.receiveShadow = true
   still.add(dirt)
-  const rocks = [
-    mesa(-420, -1250, 190, 210, 3), mesa(330, -1500, 150, 260, 11), mesa(40, -2100, 260, 230, 23, 1.6), mesa(-900, -700, 210, 190, 31), mesa(820, -620, 170, 240, 41), mesa(700, 260, 200, 180, 53, 1.3), mesa(-760, 330, 180, 230, 61),
-    mesa(-1500, -1900, 420, 300, 71, 1.5), mesa(1500, -2000, 380, 330, 83, 1.4), mesa(-300, 1500, 260, 220, 97, 1.5), mesa(620, 1700, 200, 260, 101), mesa(-1700, 500, 360, 280, 113), mesa(1800, 300, 340, 300, 127),
+  await breathe()
+  const rocks: BufferGeometry[] = [], around: Parameters<typeof mesa>[] = [
+    [-420, -1250, 190, 210, 3], [330, -1500, 150, 260, 11], [40, -2100, 260, 230, 23, 1.6], [-900, -700, 210, 190, 31], [820, -620, 170, 240, 41], [700, 260, 200, 180, 53, 1.3], [-760, 330, 180, 230, 61],
+    [-1500, -1900, 420, 300, 71, 1.5], [1500, -2000, 380, 330, 83, 1.4], [-300, 1500, 260, 220, 97, 1.5], [620, 1700, 200, 260, 101], [-1700, 500, 360, 280, 113], [1800, 300, 340, 300, 127],
     // Needles next to the big ones
-    mesa(-205, -1080, 26, 150, 131), mesa(520, -1290, 32, 190, 137), mesa(560, -520, 24, 130, 149), mesa(-620, 70, 30, 150, 151),
+    [-205, -1080, 26, 150, 131], [520, -1290, 32, 190, 137], [560, -520, 24, 130, 149], [-620, 70, 30, 150, 151],
   ]
+  for (const m of around) { await breathe(); rocks.push(mesa(...m)) }
+  await breathe()
   const stone = new Mesh(mergeGeometries(rocks), world(new MeshStandardMaterial({ roughness: 0.95 }), 'mesa', {
     uniforms: { tWest: sheet }, air: 0.4,
     head: `precision highp sampler2DArray; uniform sampler2DArray tWest; vec2 slope, face; ${BUMP}
@@ -571,11 +584,13 @@ export async function createWest(base: string, people: People): Promise<Era> {
   }))
   stone.frustumCulled = false
   still.add(stone)
+  await breathe()
 
   // Every model that stands around is placed with its real position already
   const things = furniture.fill(props.scene)
   things.position.x = -X
   still.add(things)
+  await breathe()
   group.add(still, mill)
 
   /* ---------------------------------------------------------- who lives here */
@@ -592,22 +607,25 @@ export async function createWest(base: string, people: People): Promise<Era> {
   }
   let n = 0
   const folk: { who: Person; doing: string }[] = []
-  const post = (x: number, z: number, yaw: number, doing: string, y = DECK) => { const who = cowboy(n++); who.y = y; who.place(X + x, z, yaw); who.play(doing); folk.push({ who, doing }) }
-  post(-12.3, 84.5, -0.4, 'talk'); post(-12.7, 86, 2.6, 'idle'); post(-12.6, 76.6, -1.4, 'look'); post(12.4, 111, 1.4, 'idle'); post(12.6, 74.6, 1.6, 'look'); post(-12.6, 43, -1.6, 'idle')
-  post(12.2, 27.6, 0.5, 'talk'); post(12.8, 26.2, 3.3, 'idle'); post(-12.4, 14.6, -1.2, 'look'); post(-19, 206, -2, 'idle', 0); post(21.6, 211, 1.2, 'look', 0); post(12.4, -25, 1.6, 'idle'); post(-12.5, 116.5, -1.7, 'talk')
+  const post = async (x: number, z: number, yaw: number, doing: string, y = DECK) => { await breathe(); const who = cowboy(n++); who.y = y; who.place(X + x, z, yaw); who.play(doing); folk.push({ who, doing }) }
+  await post(-12.3, 84.5, -0.4, 'talk'); await post(-12.7, 86, 2.6, 'idle'); await post(-12.6, 76.6, -1.4, 'look'); await post(12.4, 111, 1.4, 'idle'); await post(12.6, 74.6, 1.6, 'look'); await post(-12.6, 43, -1.6, 'idle')
+  await post(12.2, 27.6, 0.5, 'talk'); await post(12.8, 26.2, 3.3, 'idle'); await post(-12.4, 14.6, -1.2, 'look'); await post(-19, 206, -2, 'idle', 0); await post(21.6, 211, 1.2, 'look', 0); await post(12.4, -25, 1.6, 'idle'); await post(-12.5, 116.5, -1.7, 'talk')
 
   const herd: { horse: Horse; still: 'idle' | 'graze' }[] = [], add = (stable: Stable, coat: 'brown' | 'light', size = 1) => { const h = new Horse(coat, stable, size); life.add(h.object); return h }
   for (const [x, z, yaw, coat, still] of [
     [-9.0, 81, Math.PI / 2 - 0.1, 'brown', 'idle'], [-9.0, 78.9, Math.PI / 2 + 0.12, 'light', 'idle'], [9.0, 113, -Math.PI / 2 + 0.1, 'brown', 'idle'], [-9.0, 13, Math.PI / 2, 'light', 'idle'], [9.0, 31, -Math.PI / 2 - 0.1, 'brown', 'idle'],
     [-34, 222, 2.2, 'brown', 'graze'], [-41, 231, 0.4, 'light', 'graze'], [-29, 233, -1.2, 'brown', 'idle'], [-46, 220, 1.7, 'light', 'graze'],
-  ] as const) { const h = add(stable, coat, 0.97 + rand() * 0.06); h.place(X + x, z, yaw); h.speed = 0; herd.push({ horse: h, still }); if (Math.abs(x) < 20) block(x, z, 2.4, 0.9) }
+  ] as const) { await breathe(); const h = add(stable, coat, 0.97 + rand() * 0.06); h.place(X + x, z, yaw); h.speed = 0; herd.push({ horse: h, still }); if (Math.abs(x) < 20) block(x, z, 2.4, 0.9) }
 
-  const riders: Rider[] = ([[4.2, 60, -1, 1.5, 'brown'], [-4.4, -20, 1, 1.4, 'light'], [6.6, -130, -1, 3.2, 'light'], [-6.4, 250, 1, 3.4, 'brown'], [-3.8, 130, 1, 1.5, 'brown']] as const).map(([lane, z, way, pace, coat]) => {
+  const riders: Rider[] = []
+  for (const [lane, z, way, pace, coat] of [[4.2, 60, -1, 1.5, 'brown'], [-4.4, -20, 1, 1.4, 'light'], [6.6, -130, -1, 3.2, 'light'], [-6.4, 250, 1, 3.4, 'brown'], [-3.8, 130, 1, 1.5, 'brown']] as const) {
+    await breathe()
     const horse = add(stable, coat)
     horse.place(X + lane, z, way < 0 ? 0 : Math.PI)
     horse.rider = cowboy(n++)
-    return { horse, lane, way: way as 1 | -1, pace, hurry: 0 }
-  })
+    riders.push({ horse, lane, way, pace, hurry: 0 })
+  }
+  await breathe()
   // Two horses and a covered wagon
   {
     const cart = new Group(), b = new Timber(), horse = add(stable, 'brown'), mate = add(stable, 'light')

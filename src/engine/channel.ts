@@ -137,7 +137,7 @@ const concreteMaterial = (map: Texture) => world(new MeshStandardMaterial({ roug
 
 /* --------------------------------------------------------------------- water */
 
-function water() {
+async function water() {
   const p: number[] = [], flow: number[] = [], more: number[] = [], across = 27, wide = 66, step = 1.3, n = Math.round((LAST - FROM) / step), parts = 14, group = new Group()
   const material = new ShaderMaterial({
     uniforms: { ...shared, ...tide }, transparent: true, depthWrite: true,
@@ -207,6 +207,7 @@ function water() {
       }`,
   })
   for (let k = 0; k < parts; k++) {
+    await breathe()
     const a = Math.round((n * k) / parts), b = Math.round((n * (k + 1)) / parts), g = new BufferGeometry(), index: number[] = []
     p.length = flow.length = more.length = 0
     for (let i = a; i <= b; i++) {
@@ -454,7 +455,8 @@ export async function createRiver(assets: Assets): Promise<Era> {
   b.add(new BoxGeometry(11, 6.5, 14).translate(0, y + 3.1, 8.2), '#a9a192', { rough: 0.9 })
   b.box(-3.6, 3.6, y - 0.4, y + 5.1, 1, 1.1, '#050505')
   still.add(b.mesh())
-  const flood = water()
+  await breathe()
+  const flood = await water()
   group.add(still, flood, backdrop.group)
   return {
     id: 'river', year: 1938, look: -1, group, still,

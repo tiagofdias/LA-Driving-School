@@ -72,7 +72,7 @@ React renders the interface. Everything 3D is plain three.js in `src/engine`, lo
 - Shadows close to the car are drawn all the time. Those of the rest of the city are drawn once for every position of the sun (`drawCity` in `stage.ts`). Windows sink into the flat wall with distance, so nothing pops in.
 - `engine.ts` ties it together. It loads and compiles everything before the first frame, so nothing has to be prepared while driving. That only holds while new models use shaders that exist already: `complete` in `materials.ts` fills missing textures with plain ones, so all cars and all furniture share a few. Background loading rests during the films at LA Customs. The buildings start with small pictures (`facade-*-small.webp`) and get the sharp ones a moment later. It also lowers the resolution if frames take too long, and takes that back if it did not help.
 
-Useful while developing: `?quality=0` (full detail) to `?quality=4` (lowest) fixes the detail level, `?view=page` opens the plain page, and `?debug` puts the engine on `window.engine`. `?debug=check` also reports shader errors and measures the cars again (see `fit.json`).
+Useful while developing: `?quality=0` (full detail) to `?quality=4` (lowest) fixes the detail level, `?view=page` opens the plain page, and `?debug` puts the engine on `window.engine`. `?debug=check` also reports shader errors and measures the cars again (see `fit.json`). `?lag` records every frame while you play: press 9 when it stutters, then copy the result.
 
 ## Models and textures
 

@@ -2,7 +2,7 @@ import {
   AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, DynamicDrawUsage, Float32BufferAttribute, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, ShaderMaterial, TorusGeometry, Vector3,
 } from 'three'
 import type { Assets, Role } from './assets'
-import { Builder, canvas, FONT, pick, place, seeded } from './build'
+import { breathe, Builder, canvas, FONT, pick, place, seeded } from './build'
 import type { Era } from './era'
 import type { P2 } from './map'
 import { built, world } from './materials'
@@ -199,7 +199,9 @@ export async function createFuture(assets: Assets, people: People): Promise<Era>
   for (let i = 0; i < 46; i++) { const n = i % 2; put((rand() - 0.5) * 620, n ? -1060 - rand() * 420 : 720 + rand() * 340, 34 + rand() * 40, 130 + rand() * 330, 34 + rand() * 40) }
   put(0, -1010, 60, 430, 60, 3)
   put(0, 690, 54, 330, 54, 4)
+  await breathe()
   const wall = glass(), city = towers(list, wall)
+  await breathe()
 
   /* Neon */
   const flat = { pos: [] as number[], uv: [] as number[], at: [] as number[] }, m = new Matrix4()
@@ -209,6 +211,7 @@ export async function createFuture(assets: Assets, people: People): Promise<Era>
     // Standing out from the wall, so that drivers can read them
     if (rand() < 0.75) { const s = 0.9 + rand() * 1.1, x = side * (WALL - s * 0.6 - 0.2), y = 6.5 + s * 4 + rand() * 9; for (const back of [0, Math.PI]) sign(flat, (n + 3) % SIGNS.length, true, place(x, y, z - 6 + (back ? -0.03 : 0.03), back), s) }
   }
+  await breathe()
   const neonG = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(flat.pos, 3)).setAttribute('uv', new Float32BufferAttribute(flat.uv, 2)).setAttribute('aAt', new Float32BufferAttribute(flat.at, 1))
   const neon = new Mesh(neonG, new ShaderMaterial({
     transparent: true, depthWrite: false, blending: AdditiveBlending, uniforms: { ...shared, map: { value: signSheet() } },
@@ -222,10 +225,12 @@ export async function createFuture(assets: Assets, people: People): Promise<Era>
       }`,
   }))
   neon.renderOrder = 4
+  await breathe()
 
   /* Things on and over the street */
   const b = new Builder(), steel = { rough: 0.35, metal: 0.7 }
   for (let z = 540; z > -880; z -= 36) for (const s of [-1, 1]) {
+    await breathe()
     b.beam([s * 18.9, 0, z], [s * 17.6, 8.2, z], 0.11, '#5a606c', steel, 10)
     b.beam([s * 17.6, 8.2, z], [s * 9.2, 9.7, z], 0.08, '#5a606c', steel, 10)
     b.box(s * 9 - 1.6, s * 9 + 1.6, 9.52, 9.6, z - 0.16, z + 0.16, '#dff0ff', 5)
@@ -233,6 +238,7 @@ export async function createFuture(assets: Assets, people: People): Promise<Era>
   }
   // Bridges between the towers
   for (const [z, y, h] of [[470, 34, 7], [318, 52, 9], [196, 30, 6], [44, 44, 8], [-118, 33, 6], [-246, 58, 10], [-398, 38, 7], [-560, 48, 8], [-742, 35, 7]]) {
+    await breathe()
     list.length = 0
     b.box(-WALL - 6, WALL + 6, y - 0.6, y, z - 4, z + 4, '#2a2e37', steel)
     b.box(-WALL - 6, WALL + 6, y + h, y + h + 0.6, z - 4.2, z + 4.2, '#2a2e37', steel)
@@ -244,18 +250,21 @@ export async function createFuture(assets: Assets, people: People): Promise<Era>
   const TRACK = { x: 20.6, y: 13.5 }
   b.box(TRACK.x - 0.7, TRACK.x + 0.7, TRACK.y - 0.9, TRACK.y, -960, 620, '#3a404c', steel)
   for (const s of [-1, 1]) b.box(TRACK.x + s * 0.72 - 0.04, TRACK.x + s * 0.72 + 0.04, TRACK.y - 0.45, TRACK.y - 0.33, -960, 620, '#33d6ff', 3)
-  for (let z = 600; z > -950; z -= 48) { b.rod(TRACK.x, 0, z, 0.55, TRACK.y - 0.9, '#444b58', steel, 14, 0.4); b.add(new TorusGeometry(0.56, 0.04, 6, 24).rotateX(Math.PI / 2).translate(TRACK.x, 2.4, z), '#33d6ff', 4) }
+  for (let z = 600; z > -950; z -= 48) { await breathe(); b.rod(TRACK.x, 0, z, 0.55, TRACK.y - 0.9, '#444b58', steel, 14, 0.4); b.add(new TorusGeometry(0.56, 0.04, 6, 24).rotateX(Math.PI / 2).translate(TRACK.x, 2.4, z), '#33d6ff', 4) }
   // Edges of the pavement, planters under the palms
   for (const s of [-1, 1]) b.box(s * ROAD - 0.05, s * ROAD + 0.05, 0.01, 0.05, -900, 600, s > 0 ? '#28c4ff' : '#ff2f86', 3.6)
   const greens: Matrix4[] = []
   for (let z = 531; z > -880; z -= 18) for (const s of [-1, 1]) {
     const x = s * 20.9
     if (s > 0) continue
+    await breathe()
     greens.push(place(x, 0.4, z, rand() * 6.3, 1, 0.75 + rand() * 0.35, 1))
     b.rod(x, 0, z, 0.85, 0.5, '#23272f', { rough: 0.5 }, 20)
     b.add(new TorusGeometry(0.86, 0.035, 6, 28).rotateX(Math.PI / 2).translate(x, 0.5, z), '#9d5bff', 4)
   }
+  await breathe()
   const furniture = b.mesh()
+  await breathe()
   furniture.castShadow = false
 
   /* Everything above also stands upside down below the street. The wet road lets it through, which is all a mirror does. */
@@ -290,6 +299,7 @@ export async function createFuture(assets: Assets, people: People): Promise<Era>
   still.add(city, neon, furniture, street, palmTrees(rand, assets.frond, greens))
   group.add(still, mirror)
 
+  await breathe()
   /* A car as big as a house, made of light, over the roof of the school */
   const big = assets.traffic.find((t) => t.name === 'aventador')!, holo = new Group(), film = new ShaderMaterial({
     transparent: true, depthWrite: false, side: 2, blending: AdditiveBlending, uniforms: shared,
@@ -318,15 +328,19 @@ export async function createFuture(assets: Assets, people: People): Promise<Era>
   const t = new Builder()
   for (let i = 0; i < 5; i++) {
     const z = i * 19
+    await breathe()
     t.add(new CylinderGeometry(1.35, 1.35, 18.4, 28).rotateX(Math.PI / 2).scale(1, 1.05, 1).translate(0, 1.7, z), '#c8d0da', { rough: 0.22, metal: 0.6 })
     for (const s of [-1, 1]) for (let k = 0; k < 9; k++) t.box(s * 1.31 - 0.06, s * 1.31 + 0.06, 1.75, 2.4, z - 8.4 + k * 1.95, z - 6.95 + k * 1.95, '#ffe2b8', 2.2)
     t.box(-1.42, 1.42, 1.28, 1.36, z - 9.1, z + 9.1, '#28c4ff', 3)
   }
+  await breathe()
   const train = t.mesh()
+  await breathe()
   train.castShadow = false
   train.frustumCulled = false
   group.add(train)
 
+  await breathe()
   /* Cars, most of them in the air */
   const models = ['mclaren', 'aventador', 'centenario', 'porsche'].map((n) => assets.traffic.find((q) => q.name === n)!)
   interface Air { kind: number; x: number; y: number; z: number; v: number; across: boolean; yaw: number; span: number; from: number; low: boolean; lift: number }
@@ -344,6 +358,7 @@ export async function createFuture(assets: Assets, people: People): Promise<Era>
     group.add(mesh)
     return { kind, far, mesh, paint }
   }))
+  await breathe()
   const coats = cars.map(() => { const c = pick(PAINTS, rand); return [1, 3, 5].map((i) => (parseInt(c.slice(i, i + 2), 16) / 255) ** 2.2) })
   const flare = new InstancedMesh(new PlaneGeometry(1, 1), new ShaderMaterial({
     transparent: true, depthWrite: false, blending: AdditiveBlending, uniforms: shared,
@@ -369,6 +384,7 @@ export async function createFuture(assets: Assets, people: People): Promise<Era>
   life.position.x = -X
   group.add(life)
   for (let i = 0; i < 16 && cast.length; i++) {
+    await breathe()
     const role = cast[i % cast.length], who = people.guest(role, assets.people.get(role)!), side = i % 2 ? 1 : -1, way = rand() < 0.5 ? 1 : -1
     who.y = 0
     who.place(X + side * (14.6 + rand() * 3), 420 - i * 34 - rand() * 14, way > 0 ? Math.PI : 0)
